@@ -29,6 +29,8 @@ public:
     virtual bool decodeNext(QImage *out) = 0;
     virtual bool rewind() = 0;
     virtual const media::ClipInfo &info() const = 0;
+    /// 刚解出的那一帧应停留的毫秒数；0 = 使用素材固定 fps（非 GIF 解码器）。
+    virtual int currentFrameDelayMs() const { return 0; }
 };
 
 class WebmDecoder : public ClipDecoder {
@@ -76,11 +78,12 @@ public:
             return false;
         }
         m_firstPending = true;
-        const int delay = m_reader->nextImageDelay();
+        m_firstDelayMs = normalizeDelay(m_reader->nextImageDelay());
+        m_lastDelayMs = m_firstDelayMs;
         m_info = media::ClipInfo{};
         m_info.width = m_first.width();
         m_info.height = m_first.height();
-        m_info.fps = delay > 0 ? 1000.0 / delay : 10.0;
+        m_info.fps = 1000.0 / m_firstDelayMs;
         m_info.hasAlpha = m_first.hasAlphaChannel();
         m_info.codec = QStringLiteral("gif");
         m_info.durationSeconds =
@@ -91,11 +94,13 @@ public:
         m_reader.reset();
         m_first = QImage();
         m_firstPending = false;
+        m_lastDelayMs = 0;
     }
     bool decodeNext(QImage *out) override {
         if (m_firstPending) {
             *out = m_first;
             m_firstPending = false;
+            m_lastDelayMs = m_firstDelayMs;
             return true;
         }
         if (m_reader == nullptr)
@@ -105,21 +110,31 @@ public:
         if (frame.isNull())
             return false;
         *out = frame;
+        m_lastDelayMs = normalizeDelay(m_reader->nextImageDelay());
         return true;
     }
     bool rewind() override {
         m_reader.reset(new QImageReader(m_path));
         m_first = m_reader->read();
         m_firstPending = !m_first.isNull();
+        if (m_firstPending) {
+            m_firstDelayMs = normalizeDelay(m_reader->nextImageDelay());
+            m_lastDelayMs = m_firstDelayMs;
+        }
         return m_firstPending;
     }
+    int currentFrameDelayMs() const override { return m_lastDelayMs; }
     const media::ClipInfo &info() const override { return m_info; }
 
 private:
+    static int normalizeDelay(int delay) { return delay > 0 ? delay : 100; }
+
     QString m_path;
     std::unique_ptr<QImageReader> m_reader;
     QImage m_first;
     bool m_firstPending = false;
+    int m_firstDelayMs = 100;
+    int m_lastDelayMs = 0;
     media::ClipInfo m_info;
 };
 
@@ -131,10 +146,15 @@ std::unique_ptr<ClipDecoder> makeDecoder(const QString &path) {
 }
 }  // namespace
 
+struct QueuedFrame {
+    QImage image;
+    int delayMs = 0;  ///< 0 = 用素材固定 fps；GIF 逐帧延迟写这里
+};
+
 struct ClipPlayer::Shared {
     std::mutex mutex;
     std::condition_variable cv;
-    std::deque<QImage> queue;
+    std::deque<QueuedFrame> queue;
     bool abort = false;
     bool eof = false;
     bool failed = false;
@@ -230,14 +250,20 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
     m_info = info;
     m_loop = loop;
     m_fps = info.fps > 1.0 && info.fps < 240.0 ? info.fps : 24.0;
+    m_lastFrameDelayMs = 0;
 
     auto state = std::make_shared<Shared>();
     state->path = path;
     state->loop = loop;
     state->frameLimit = frameLimit;
     const bool seeded = !cachedFirst.isNull();
-    if (seeded)
-        state->queue.push_back(cachedFirst);
+    if (seeded) {
+        int seededDelay = 0;
+        if (QFileInfo(path).suffix().compare(QLatin1String("gif"), Qt::CaseInsensitive) == 0
+            && m_fps > 1.0)
+            seededDelay = qMax(1, qRound(1000.0 / m_fps));
+        state->queue.push_back(QueuedFrame{cachedFirst, seededDelay});
+    }
     m_state = state;
 
     m_worker = std::thread([state, seeded]() {
@@ -320,7 +346,7 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
                 });
                 if (state->abort)
                     break;
-                state->queue.push_back(frame);
+                state->queue.push_back(QueuedFrame{frame, clip->currentFrameDelayMs()});
                 ++produced;
                 if (state->frameLimit > 0 && produced >= state->frameLimit)
                     state->eof = true;
@@ -340,7 +366,7 @@ void ClipPlayer::setSpeed(double speed) {
         speed = 1.0;
     m_speed = qBound(0.1, speed, 8.0);
     if (m_timer != nullptr && m_timer->isActive())
-        m_timer->setInterval(intervalMs());
+        m_timer->setInterval(nextIntervalFor(m_lastFrameDelayMs));
 }
 
 int ClipPlayer::intervalMs() const {
@@ -349,11 +375,18 @@ int ClipPlayer::intervalMs() const {
     return qMax(1, static_cast<int>(1000.0 / effectiveFps + 0.5));
 }
 
+int ClipPlayer::nextIntervalFor(int frameDelayMs) const {
+    if (frameDelayMs > 0)
+        return qMax(1, static_cast<int>(frameDelayMs / qMax(0.1, m_speed) + 0.5));
+    return intervalMs();
+}
+
 void ClipPlayer::onTick() {
     if (m_state == nullptr)
         return;
     auto state = m_state;
-    QImage frame;
+    QueuedFrame queued;
+    bool hasFrame = false;
     bool hasFailed = false;
     bool finished = false;
     QString error;
@@ -363,16 +396,19 @@ void ClipPlayer::onTick() {
         error = state->error;
         if (!hasFailed) {
             if (!state->queue.empty()) {
-                frame = state->queue.front();
+                queued = state->queue.front();
                 state->queue.pop_front();
+                hasFrame = true;
             }
             finished = state->eof && state->queue.empty();
         }
     }
     state->cv.notify_all();
 
-    if (!frame.isNull())
-        emit frameReady(frame);
+    if (hasFrame && !queued.image.isNull()) {
+        m_lastFrameDelayMs = queued.delayMs;
+        emit frameReady(queued.image);
+    }
     if (hasFailed) {
         finishWorker();
         emit failed(error);
@@ -381,7 +417,10 @@ void ClipPlayer::onTick() {
     if (finished) {
         finishWorker();
         emit clipFinished();
+        return;
     }
+    if (hasFrame)
+        m_timer->setInterval(nextIntervalFor(queued.delayMs));
 }
 
 }  // namespace pet

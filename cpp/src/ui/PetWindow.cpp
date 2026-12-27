@@ -77,6 +77,8 @@ constexpr int kCornerMarginY = 96;
 constexpr int kDragThreshold = 5;
 constexpr int kHeadTopY = 60;  // 画布坐标（640×360）；manifest 缺失时的气泡锚点
 constexpr int kPhysicsTickMs = 16;
+constexpr double kPhysicsSubstepSec = 0.008;  // 旧版 _tick_throw_physics 分段积分上限
+constexpr double kThrowSlowAnimSpeed = 400.0;  // 旧版 THROW_SLOW_ANIM_SPEED
 
 /// 动画叶子菜单（M4-T29，旧版 anim_menu_stay_open）：stayOpen 时点击带
 /// animStayOpen 属性的叶子只触发动作、不收起菜单（可连点多个动作连播）。
@@ -216,6 +218,9 @@ int PetWindow::displayWidth() const {
 }
 int PetWindow::displayHeight() const {
     return qRound(CharacterLibrary::kCanvasHeight * m_scale);
+}
+double PetWindow::playerSpeed() const {
+    return m_player != nullptr ? m_player->speed() : 0.0;
 }
 
 void PetWindow::setPetScale(double scale) {
@@ -1075,6 +1080,8 @@ bool PetWindow::playClip(const QString &path, bool loop, Mode mode) {
         return false;
     m_idleTimer->stop();
     m_mediaPrewarmTimer->stop();
+    // 切换素材即复位播放速率到用户倍率（旧版 _switch 口径；飞行期另由物理 tick 叠加）。
+    m_player->setSpeed(qBound(0.1, m_cfg.playbackSpeed, 8.0));
     QString error;
     if (!m_player->playFile(path, loop, 0, &error)) {
         qWarning().noquote() << "播放动画失败：" << error;
@@ -1098,8 +1105,10 @@ void PetWindow::prewarmMedia() {
     if (m_mediaPrewarm == QLatin1String("minimal") || !mediacache::sharedDecodeEnabled())
         return;
     QStringList paths;
-    if (!m_library.idleClip().path.isEmpty())
-        paths << m_library.idleClip().path;
+    for (const CharacterClip &clip : m_library.idleClips()) {
+        if (!clip.path.isEmpty())
+            paths << clip.path;
+    }
     if (m_mediaPrewarm == QLatin1String("full")) {
         for (const auto &clip : m_library.clickClips())
             paths << clip.path;
@@ -1161,8 +1170,25 @@ void PetWindow::rescheduleIdleRollFromCurrent() {
         m_idleTimer->stop();
 }
 
+CharacterClip PetWindow::pickIdleClip() const {
+    const QList<CharacterClip> idles = m_library.idleClips();
+    if (idles.isEmpty())
+        return m_library.idleClip();
+    if (idles.size() == 1)
+        return idles.first();
+    QString exclude;
+    for (const CharacterClip &clip : idles) {
+        if (clip.path == m_currentClipPath) {
+            exclude = clip.name;
+            break;
+        }
+    }
+    return pickClip(idles, exclude);
+}
+
 void PetWindow::playIdle() {
-    const QString idlePath = m_library.idleClip().path;
+    const CharacterClip chosen = pickIdleClip();
+    const QString idlePath = chosen.path;
     if (idlePath.isEmpty())
         return;
     if (m_mode == Mode::Idle && m_currentClipPath == idlePath && m_player->isPlaying()) {
@@ -1173,6 +1199,7 @@ void PetWindow::playIdle() {
         qWarning() << "待机动画无法播放，保留当前画面";
         return;
     }
+    m_lastAnim = chosen.name;
     rescheduleIdleRollFromCurrent();
 }
 
@@ -1290,9 +1317,10 @@ bool PetWindow::playAnimationByName(const QString &name) {
     m_clickReactionActive = false;
     m_clickBubbleActive = false;
 
-    // 待机（单素材）：同素材续播只重开掷骰计时。
-    const CharacterClip idle = m_library.idleClip();
-    if (!idle.name.isEmpty() && idle.name == name) {
+    // 待机（多素材池）：任一带 manifest 名的待机片段都按待机循环处理。
+    for (const CharacterClip &idle : m_library.idleClips()) {
+        if (idle.name != name)
+            continue;
         if (m_mode != Mode::Idle || m_currentClipPath != idle.path ||
             !m_player->isPlaying()) {
             if (!playClip(idle.path, /*loop=*/true, Mode::Idle))
@@ -1528,6 +1556,24 @@ void PetWindow::onClipFrame(const QImage &frame) {
 }
 
 void PetWindow::onClipFinished() {
+    if (m_mode == Mode::Thrown) {
+        // 飞行途中动作播完（旧版 _on_anim_ended throw 分支）：高速固定切悬空
+        // 动画循环；低速段先尝试切到已热目标，全冷则续播当前 clip。
+        const double speed = std::hypot(m_throwVx, m_throwVy);
+        if (speed < kThrowSlowAnimSpeed && tryThrowLowSpeedSwitch())
+            return;
+        QString flightPath;
+        if (!m_library.dragClip().path.isEmpty())
+            flightPath = m_library.dragClip().path;
+        else if (!m_library.idleClips().isEmpty())
+            flightPath = m_library.idleClips().first().path;
+        if (!flightPath.isEmpty() && flightPath != m_currentClipPath
+            && playClip(flightPath, /*loop=*/true, Mode::Thrown))
+            return;
+        if (!m_currentClipPath.isEmpty())
+            playClip(m_currentClipPath, /*loop=*/true, Mode::Thrown);
+        return;
+    }
     // 动画间隔氛围步播完（M4-T49）：间隔未到就续播下一段氛围步，到点回待机掷骰链。
     if (m_gapStartedAt >= 0.0 && m_mode == Mode::Idle) {
         if ((nowSeconds() - m_gapStartedAt) < m_animationGapSeconds && playGapStep())
@@ -1964,11 +2010,13 @@ void PetWindow::onLowFpsTick() {
 bool PetWindow::playGapStep() {
     // 氛围步池 = 待机 + 转向，滤掉与移动素材同名者（旧版 _gap_pool）。
     QList<CharacterClip> pool;
-    if (!m_library.idleClip().path.isEmpty())
-        pool.append(m_library.idleClip());
     QStringList moveNames;
     for (const CharacterClip &c : m_library.moveClips())
         moveNames.append(c.name);
+    for (const CharacterClip &c : m_library.idleClips()) {
+        if (!moveNames.contains(c.name))
+            pool.append(c);
+    }
     for (const CharacterClip &c : m_library.turnClips()) {
         if (!moveNames.contains(c.name))
             pool.append(c);
@@ -2014,6 +2062,7 @@ void PetWindow::startThrow(double vx, double vy) {
     m_throwVx = vx;
     m_throwVy = vy;
     m_throwBounced = false;
+    m_throwSlowSwitched = false;
     m_mode = Mode::Thrown;
     m_lastPhysicsNs = m_clock.nsecsElapsed();
     m_physicsTimer->start(kPhysicsTickMs);
@@ -2120,6 +2169,60 @@ void PetWindow::endThrowEgg() {
     update();
 }
 
+bool PetWindow::tryThrowLowSpeedSwitch() {
+    // 旧版 _throw_low_speed_switch：低速滚动段允许切到动作/待机/转向/移动，
+    // 但只碰首帧已热的目标（避免 GUI 同步冷解码）；全冷则原地续播当前 clip。
+    if (m_library.idleClips().isEmpty() && m_library.turnClips().isEmpty())
+        return false;
+    auto isWarm = [this](const CharacterClip &clip) {
+        return clip.path == m_currentClipPath || mediacache::hasFirstFrame(clip.path);
+    };
+    auto pickWarm = [&](const QList<CharacterClip> &pool) -> CharacterClip {
+        QList<CharacterClip> warm;
+        for (const CharacterClip &clip : pool) {
+            if (clip.path != m_currentClipPath && isWarm(clip))
+                warm.append(clip);
+        }
+        if (warm.isEmpty())
+            return {};
+        return pickClip(warm, QString());
+    };
+    const double roll = QRandomGenerator::global()->generateDouble();
+    QList<CharacterClip> targetPool;
+    if (roll < movement::kProbIdle)
+        targetPool = m_library.idleClips();
+    else if (roll < movement::kProbTurn)
+        targetPool = m_library.turnClips();
+    else if (roll < movement::kProbAction)
+        targetPool = m_library.randomClips();
+    else
+        targetPool = m_library.moveClips();
+    CharacterClip next = pickWarm(targetPool);
+    if (next.path.isEmpty()) {
+        QList<CharacterClip> fallback;
+        for (const CharacterClip &clip : m_library.idleClips()) {
+            if (clip.path != m_currentClipPath && isWarm(clip))
+                fallback.append(clip);
+        }
+        for (const CharacterClip &clip : m_library.turnClips()) {
+            if (clip.path != m_currentClipPath && isWarm(clip))
+                fallback.append(clip);
+        }
+        if (!fallback.isEmpty())
+            next = pickClip(fallback, QString());
+    }
+    if (!next.path.isEmpty()) {
+        if (playClip(next.path, /*loop=*/true, Mode::Thrown)) {
+            m_lastAnim = next.name;
+            return true;
+        }
+    }
+    // 池整体失温：续播当前 clip（刚播完必热），不碰冷目标。
+    if (!m_currentClipPath.isEmpty() && playClip(m_currentClipPath, /*loop=*/true, Mode::Thrown))
+        return true;
+    return false;
+}
+
 void PetWindow::onPhysicsTick() {
     const qint64 nowNs = m_clock.nsecsElapsed();
     double dt = static_cast<double>(nowNs - m_lastPhysicsNs) / 1e9;
@@ -2151,16 +2254,37 @@ void PetWindow::onPhysicsTick() {
         state.vx = m_throwVx;
         state.vy = m_throwVy;
         state.bounced = m_throwBounced;
-        state = physics::throwStep(state, dt, m_throwBounds);
+        // 旧版 8ms 最大子步：高速抛掷单 tick 分多段积分，避免穿墙/边界过冲。
+        double remaining = dt;
+        bool bouncedAny = false;
+        while (remaining > 1e-6) {
+            const double stepDt = qMin(kPhysicsSubstepSec, remaining);
+            state = physics::throwStep(state, stepDt, m_throwBounds);
+            bouncedAny = bouncedAny || state.bounced;
+            remaining -= stepDt;
+            state.bounced = bouncedAny;
+            if (physics::isAtRest(state, m_throwBounds.bottom))
+                break;
+        }
+        state.bounced = bouncedAny;
         m_throwPx = state.px;
         m_throwPy = state.py;
         m_throwVx = state.vx;
         m_throwVy = state.vy;
-        m_throwBounced = state.bounced;
+        m_throwBounced = bouncedAny;
         applyVirtualFramePos(QPointF(m_throwPx, m_throwPy));
+        const double speed = std::hypot(state.vx, state.vy);
+        // 飞行期动画随速度加速（叠加在用户播放速率之上；旧版 flight_anim_speed）。
+        if (!m_throwSlowSwitched && speed < kThrowSlowAnimSpeed) {
+            m_throwSlowSwitched = true;
+            tryThrowLowSpeedSwitch();
+        }
+        const double userSpeed = qBound(0.1, m_cfg.playbackSpeed, 8.0);
+        const double flightSpeed = userSpeed * physics::flightAnimSpeed(speed);
+        if (m_player->isPlaying() && std::abs(m_player->speed() - flightSpeed) > 0.05)
+            m_player->setSpeed(flightSpeed);
         // 扔蛋彩蛋（M4-T10-4）：飞行中整帧旋转头随速度方向；低速触界回正。
         if (m_throwEggActive) {
-            const double speed = std::hypot(state.vx, state.vy);
             const bool touching = state.px <= m_throwBounds.left + 1.0 ||
                                   state.px >= m_throwBounds.right - 1.0 ||
                                   state.py <= m_throwBounds.top + 1.0 ||
@@ -2177,6 +2301,7 @@ void PetWindow::onPhysicsTick() {
             m_mode = Mode::Idle;
             m_suggestedPos = framePos();
             m_throwEggActive = false;  // 落地停稳兜底回正（旧 _stop_physics 口径）
+            m_player->setSpeed(userSpeed);  // 落地复位到用户播放速率
             emit positionCommitted(framePos());
             qInfo().noquote() << QStringLiteral("抛掷落地：%1,%2").arg(framePos().x()).arg(framePos().y());
             playIdle();
@@ -2573,8 +2698,7 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
                 QAction *catAct = sub->addMenu(category);
                 catAct->setText(label);
             };
-            if (!m_library.idleClip().name.isEmpty())
-                addCategory(QStringLiteral("待机"), {m_library.idleClip()});
+            addCategory(QStringLiteral("待机"), m_library.idleClips());
             addCategory(QStringLiteral("转向"), m_library.turnClips());
             addCategory(QStringLiteral("移动"), m_library.moveClips());
             addCategory(QStringLiteral("点击回应"), m_library.clickClips());

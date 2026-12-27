@@ -45,6 +45,8 @@ public:
     bool isLooping() const { return m_loop; }
     QString currentPath() const { return m_path; }
     media::ClipInfo clipInfo() const { return m_info; }
+    /// 最近发出的一帧的逐帧延迟（GIF 用；0 表示沿用素材固定 fps）。
+    int currentFrameDelayMs() const { return m_lastFrameDelayMs; }
 
     /// 同步探测：打开片段读元信息，可选解码首帧（自检/单测/缩略图用）。
     static bool probe(const QString &path, media::ClipInfo *info,
@@ -63,6 +65,7 @@ private:
 
     void finishWorker();
     int intervalMs() const;
+    int nextIntervalFor(int frameDelayMs) const;
 
     std::shared_ptr<Shared> m_state;
     std::thread m_worker;
@@ -70,6 +73,7 @@ private:
     bool m_loop = false;
     double m_fps = 24.0;
     double m_speed = 1.0;
+    int m_lastFrameDelayMs = 0;
     QString m_path;
     media::ClipInfo m_info;
 };

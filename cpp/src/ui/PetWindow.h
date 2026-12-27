@@ -175,6 +175,10 @@ public:
     bool beginMove(const QString &clipName = QString());
 
     Mode mode() const { return m_mode; }
+    /// 当前播放器速率倍率（测试观察飞行加速/复位用）。
+    double playerSpeed() const;
+    /// 当前动画素材路径（测试观察多待机池/低速切换用）。
+    QString currentClipPath() const { return m_currentClipPath; }
     /// 当前朝向："left"（原图）或 "right"（水平镜像）。
     QString facingName() const { return m_facing; }
     /// 当前显示大小倍率 / 窗口像素尺寸（M4-T23，旧版 scale 口径）。
@@ -384,6 +388,10 @@ private:
     // 使头部跟随速度方向；低速触碰边界回正。普通手动甩出不触发（旧版口径：
     // 非击飞来源维持现状）。
     void endThrowEgg();
+    /// 待机池随机挑选（多待机素材时排除当前，旧版 `_pick(self.idles)`）。
+    CharacterClip pickIdleClip() const;
+    /// 弹射低速段一次过渡：只切首帧已热的目标（动作/待机/转向/移动），全冷则续播当前。
+    bool tryThrowLowSpeedSwitch();
 
     QString m_assetsDir;
     QString m_userDataDir;  ///< 用户角色包根（M4-T10-7；CharacterLibrary 搜索顺序第一位）
@@ -466,6 +474,7 @@ private:
     double m_throwVx = 0.0;
     double m_throwVy = 0.0;
     bool m_throwBounced = false;
+    bool m_throwSlowSwitched = false;  ///< 弹射低速段只切一次（旧版 _throw_slow_switched）
     physics::ThrowBounds m_throwBounds;
     qint64 m_lastPhysicsNs = 0;
 

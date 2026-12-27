@@ -84,6 +84,8 @@ public:
     QRect headBox() const { return m_headBox; }
 
     const CharacterClip &idleClip() const { return m_idle; }
+    /// 全部待机素材（旧版 `cats['idles']`：idle/ 下可有多个候选，随机挑选）。
+    const QList<CharacterClip> &idleClips() const { return m_idles; }
     const QList<CharacterClip> &clickClips() const { return m_clicks; }
     const CharacterClip &dragClip() const { return m_drag; }
     const QList<CharacterClip> &turnClips() const { return m_turns; }
@@ -120,6 +122,7 @@ private:
     QRect m_bodyBox;
     QRect m_headBox;
     CharacterClip m_idle;
+    QList<CharacterClip> m_idles;
     QList<CharacterClip> m_clicks;
     CharacterClip m_drag;
     QList<CharacterClip> m_turns;

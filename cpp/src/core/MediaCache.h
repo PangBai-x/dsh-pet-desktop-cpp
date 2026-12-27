@@ -18,6 +18,8 @@ QImage firstFrame(const QString &path, media::ClipInfo *info = nullptr,
                   QString *error = nullptr);
 void prewarm(const QStringList &paths);
 void clear();
+/// 该路径首帧是否已在共享缓存里（弹射低速段「只切热目标」闸门用）。
+bool hasFirstFrame(const QString &path);
 
 int frameCount();
 qint64 bytesUsed();

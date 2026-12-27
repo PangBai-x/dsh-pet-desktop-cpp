@@ -105,7 +105,7 @@ QString CharacterLibrary::canonicalId(const QString &id) {
 
 int CharacterLibrary::totalClipCount() const {
     return m_clicks.size() + m_turns.size() + m_moves.size() + m_random.size()
-           + (m_idle.path.isEmpty() ? 0 : 1) + (m_drag.path.isEmpty() ? 0 : 1);
+           + m_idles.size() + (m_drag.path.isEmpty() ? 0 : 1);
 }
 
 bool CharacterLibrary::load(const QString &assetsDir, const QString &characterId,
@@ -233,9 +233,37 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
     }
 
     const QDir videos(m_videosDir);
-    const QList<CharacterClip> idle = listWebm(QDir(videos.filePath(QStringLiteral("idle"))));
-    if (!idle.isEmpty())
-        m_idle = idle.first();
+    // manifest.json（可选）：显示名/配色/身体框 + 分类字段；先读它，
+    // 与旧版 catalog.load_character_manifest 同序（videos/manifest.json →
+    // 角色目录/manifest.json）。
+    QJsonObject manifest;
+    const QStringList manifestCandidates = {
+        QDir(m_videosDir).filePath(QStringLiteral("manifest.json")),
+        QDir(QDir(m_videosDir).absoluteFilePath(QStringLiteral("..")))
+            .filePath(QStringLiteral("manifest.json"))};
+    for (const QString &manifestPath : manifestCandidates) {
+        QFile manifestFile(manifestPath);
+        if (!manifestFile.exists() || !manifestFile.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonDocument doc = QJsonDocument::fromJson(manifestFile.readAll());
+        if (doc.isObject()) {
+            manifest = doc.object();
+            break;
+        }
+    }
+    m_displayName = m_characterId;
+    if (!manifest.isEmpty()) {
+        const QString name = manifest.value(QStringLiteral("name")).toString().trimmed();
+        if (!name.isEmpty())
+            m_displayName = name;
+        m_themeColor = manifest.value(QStringLiteral("theme_color")).toString().trimmed();
+        m_bodyBox = boxFromJson(manifest, QStringLiteral("body_box"));
+        m_headBox = boxFromJson(manifest, QStringLiteral("head_box"));
+    }
+
+    m_idles = listWebm(QDir(videos.filePath(QStringLiteral("idle"))));
+    if (!m_idles.isEmpty())
+        m_idle = m_idles.first();
     m_clicks = listWebm(QDir(videos.filePath(QStringLiteral("click"))));
     const QList<CharacterClip> drag = listWebm(QDir(videos.filePath(QStringLiteral("drag"))));
     if (!drag.isEmpty())
@@ -247,16 +275,17 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
     // 旧结构 idle_turn（待机 + 转向合并目录）：按关键词拆回待机 / 转向（旧版 build_categories）。
     const QList<CharacterClip> idleTurn =
         listWebm(QDir(videos.filePath(QStringLiteral("idle_turn"))));
-    if (m_idle.path.isEmpty() && !idleTurn.isEmpty()) {
-        CharacterClip pick = idleTurn.first();
+    if (m_idles.isEmpty() && !idleTurn.isEmpty()) {
+        QList<CharacterClip> candidates;
         for (const CharacterClip &clip : idleTurn) {
             if (nameMatches(clip.name, {QStringLiteral("待机"), QStringLiteral("idle"),
-                                         QStringLiteral("呼吸")})) {
-                pick = clip;
-                break;
-            }
+                                         QStringLiteral("呼吸")}))
+                candidates.append(clip);
         }
-        m_idle = pick;
+        if (candidates.isEmpty())
+            candidates.append(idleTurn.first());
+        m_idles = candidates;
+        m_idle = m_idles.first();
     }
     if (m_turns.isEmpty() && !idleTurn.isEmpty()) {
         for (const CharacterClip &clip : idleTurn) {
@@ -268,8 +297,9 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
             }
         }
         if (m_turns.isEmpty() && idleTurn.size() > 1) {
+            const QString idleName = m_idles.isEmpty() ? QString() : m_idles.first().name;
             for (const CharacterClip &clip : idleTurn) {
-                if (clip.name != m_idle.name) {
+                if (clip.name != idleName) {
                     m_turns.append(clip);
                     break;
                 }
@@ -277,11 +307,128 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
         }
     }
 
-    if (m_idle.path.isEmpty()) {
+    // 全量片段（含扁平目录 root 文件与未知分类）：manifest 分类字段与关键词
+    // 兜底都基于它解析（旧版 catalog.build_categories 的 `names` 口径）。
+    const QList<CharacterClip> allClips = listWebmRecursive(videos);
+    auto findClip = [&allClips](const QString &value) -> CharacterClip {
+        const QString raw = value.trimmed();
+        if (raw.isEmpty())
+            return {};
+        const QString stem = QFileInfo(raw).completeBaseName();
+        for (const CharacterClip &clip : allClips) {
+            if (clip.name == stem || clip.name == raw || clip.path == raw)
+                return clip;
+        }
+        return {};
+    };
+    auto manifestClips = [&manifest, &findClip](const QString &key) {
+        QList<CharacterClip> out;
+        const QJsonValue value = manifest.value(key);
+        QJsonArray array;
+        if (value.isArray())
+            array = value.toArray();
+        else if (value.isString())
+            array.append(value);
+        for (const QJsonValue &item : array) {
+            if (!item.isString())
+                continue;
+            const CharacterClip clip = findClip(item.toString());
+            if (clip.path.isEmpty())
+                continue;
+            bool duplicate = false;
+            for (const CharacterClip &existing : out) {
+                if (existing.path == clip.path) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate)
+                out.append(clip);
+        }
+        return out;
+    };
+    // manifest 补充/覆盖（仅在目录分类为空时生效，旧版 build_categories 口径）。
+    if (!manifest.isEmpty()) {
+        if (m_idles.isEmpty()) {
+            m_idles = manifestClips(QStringLiteral("idles"));
+            if (m_idles.isEmpty()) {
+                const CharacterClip one = findClip(manifest.value(QStringLiteral("idle")).toString());
+                if (!one.path.isEmpty())
+                    m_idles.append(one);
+            }
+        }
+        if (m_turns.isEmpty()) {
+            m_turns = manifestClips(QStringLiteral("turns"));
+            if (m_turns.isEmpty()) {
+                const CharacterClip one = findClip(manifest.value(QStringLiteral("turn")).toString());
+                if (!one.path.isEmpty())
+                    m_turns.append(one);
+            }
+        }
+        if (m_moves.isEmpty())
+            m_moves = manifestClips(QStringLiteral("moves"));
+        if (m_clicks.isEmpty())
+            m_clicks = manifestClips(QStringLiteral("clicks"));
+        if (m_drag.path.isEmpty()) {
+            const CharacterClip one = findClip(manifest.value(QStringLiteral("drag")).toString());
+            if (!one.path.isEmpty())
+                m_drag = one;
+        }
+    }
+    // 关键词兜底（扁平目录自定义角色：文件名如「待机.webm / 点击回应.webm」）。
+    auto firstMatching = [&allClips](const QStringList &keywords) -> CharacterClip {
+        for (const CharacterClip &clip : allClips) {
+            if (nameMatches(clip.name, keywords))
+                return clip;
+        }
+        return {};
+    };
+    if (m_idles.isEmpty()) {
+        const CharacterClip clip =
+            firstMatching({QStringLiteral("待机"), QStringLiteral("idle"), QStringLiteral("呼吸")});
+        if (!clip.path.isEmpty())
+            m_idles.append(clip);
+    }
+    if (m_turns.isEmpty()) {
+        const CharacterClip clip = firstMatching(
+            {QStringLiteral("转向"), QStringLiteral("转身"), QStringLiteral("东张西望"),
+             QStringLiteral("turn"), QStringLiteral("回头"), QStringLiteral("转")});
+        if (!clip.path.isEmpty())
+            m_turns.append(clip);
+    }
+    if (m_drag.path.isEmpty()) {
+        const CharacterClip clip = firstMatching(
+            {QStringLiteral("拖拽"), QStringLiteral("拖"), QStringLiteral("悬空"),
+             QStringLiteral("drag"), QStringLiteral("抓")});
+        if (!clip.path.isEmpty())
+            m_drag = clip;
+    }
+    if (m_moves.isEmpty()) {
+        for (const CharacterClip &clip : allClips) {
+            if (nameMatches(clip.name,
+                            {QStringLiteral("走"), QStringLiteral("跑"), QStringLiteral("移动"),
+                             QStringLiteral("move"), QStringLiteral("walk"), QStringLiteral("run"),
+                             QStringLiteral("踏步"), QStringLiteral("奔跑")}))
+                m_moves.append(clip);
+        }
+    }
+    if (m_clicks.isEmpty()) {
+        for (const CharacterClip &clip : allClips) {
+            if (nameMatches(clip.name,
+                            {QStringLiteral("点击"), QStringLiteral("回应"),
+                             QStringLiteral("click"), QStringLiteral("response")}))
+                m_clicks.append(clip);
+        }
+    }
+    // 安全回退：没有任何 idle 时取第一个动画，避免启动崩溃（旧版同口径）。
+    if (m_idles.isEmpty() && !allClips.isEmpty())
+        m_idles.append(allClips.first());
+    if (m_idles.isEmpty()) {
         if (error != nullptr)
             *error = QStringLiteral("缺少待机动画：%1/idle").arg(m_videosDir);
         return false;
     }
+    m_idle = m_idles.first();
 
     // 旧版 catalog.build_categories：random/ 与**未知分类目录**（含角色包自带的
     // events/*）都进随机动作池——按 videos 下一级目录名归类，目录内容递归收集。
@@ -298,25 +445,26 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
         for (const CharacterClip &clip : listWebmRecursive(QDir(sub.absoluteFilePath())))
             appendRandom(clip);
     }
+    // 扁平目录（文件直接放 videos/ 根）：未归入核心分类的进随机动作池。
+    const QList<CharacterClip> rootClips = listWebm(videos);
+    auto inCore = [this](const CharacterClip &clip) {
+        if (clip.path == m_drag.path)
+            return true;
+        for (const auto *list : {&m_idles, &m_turns, &m_moves, &m_clicks}) {
+            for (const CharacterClip &existing : *list) {
+                if (existing.path == clip.path)
+                    return true;
+            }
+        }
+        return false;
+    };
+    for (const CharacterClip &clip : rootClips) {
+        if (!inCore(clip))
+            appendRandom(clip);
+    }
     // 文件名含「原地」的移动素材只播姿态、不位移（用户反馈：原地动画带着窗口跑是 bug 观感）。
     demoteInPlaceMoves();
     loadNoMirror(m_videosDir, &m_noMirror);
-
-    // manifest.json（可选）：显示名与身体/头部框（包像素 = 640×360 画布坐标）。
-    m_displayName = m_characterId;
-    QFile manifestFile(QDir(m_videosDir).filePath(QStringLiteral("manifest.json")));
-    if (manifestFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument doc = QJsonDocument::fromJson(manifestFile.readAll());
-        if (doc.isObject()) {
-            const QJsonObject obj = doc.object();
-            const QString name = obj.value(QStringLiteral("name")).toString().trimmed();
-            if (!name.isEmpty())
-                m_displayName = name;
-            m_themeColor = obj.value(QStringLiteral("theme_color")).toString().trimmed();
-            m_bodyBox = boxFromJson(obj, QStringLiteral("body_box"));
-            m_headBox = boxFromJson(obj, QStringLiteral("head_box"));
-        }
-    }
 
     // move_strides.json（可选）：每移动动画的步幅与圈内逐帧位移曲线。
     // "_comment" 等非对象/无 stride 项直接忽略（与旧版库加载口径一致）。
@@ -403,6 +551,7 @@ bool CharacterLibrary::loadFromPack(const QString &packDir, QString *error) {
         }
         const CharacterClip clip{entry.name, clipDir};
         if (entry.category == QLatin1String("idle")) {
+            m_idles.append(clip);
             if (m_idle.path.isEmpty())
                 m_idle = clip;
         } else if (entry.category == QLatin1String("click")) {

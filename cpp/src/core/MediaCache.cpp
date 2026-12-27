@@ -129,4 +129,9 @@ void prewarm(const QStringList &paths) {
     }
 }
 
+bool hasFirstFrame(const QString &path) {
+    QMutexLocker locker(&g_mutex);
+    return g_sharedDecode && g_cache.contains(path);
+}
+
 }  // namespace pet::mediacache

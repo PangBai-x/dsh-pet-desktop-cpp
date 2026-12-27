@@ -514,6 +514,8 @@ private slots:
     void chatInputMultiLinePasteAndChips();
     // 4.4.201 第十二轮旧版差距收尾：贴边身体框落位 / 菜单删子菜单保子项 / 交互身份精确关闭
     void legacyParityRound44P1();
+    // 4.4.202 第十三轮旧版差距收尾：多待机动画池 / 抛掷飞行加速 / GIF 逐帧延时 / manifest 分类与扁平目录
+    void legacyParityRound45P2A();
 };
 
 void TestCore::initTestCase() {
@@ -1973,12 +1975,14 @@ void TestCore::petWindowDragPhysicsThrow() {
     // 下方慢速拖拽后松手（低于死区）：原地放下、不进入抛掷、位置落盘。
     QSignalSpy committed(&window, &pet::PetWindow::positionCommitted);
     const QPoint beforeSlow = window.framePos();
-    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230, 130));
+    // 身体框贴边后窗口内可见角色可能被绘制偏移挪开：点击按当前内容中心算。
+    const QPoint clickLocal = window.contentRect().center() - window.pos();
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, clickLocal);
     for (int step = 1; step <= 4; ++step) {
-        QTest::mouseMove(&window, QPoint(230 + step * 8, 130));
+        QTest::mouseMove(&window, clickLocal + QPoint(step * 8, 0));
         QTest::qWait(120);
     }
-    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230 + 4 * 8, 130));
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, clickLocal + QPoint(4 * 8, 0));
     QCOMPARE(window.mode(), pet::PetWindow::Mode::Idle);
     QVERIFY(window.framePos().x() > beforeSlow.x());
     QTRY_VERIFY_WITH_TIMEOUT(committed.count() >= 1, 2000);
@@ -2256,7 +2260,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.101"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.102"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -14064,12 +14068,13 @@ void TestCore::outsideClickDismissClosesMenus() {
 void TestCore::gifCharacterClipDecodesFrames() {
     using namespace pet;
     // 最小 2 帧 1×1 透明 GIF89a（第 1 帧透明索引 0，第 2 帧红色索引 1）。
+    // 两帧 GCE 延迟故意不同：50ms（0x0005）与 300ms（0x001E），验证逐帧延时。
     const QByteArray gifBytes = QByteArray::fromHex(
         "47494638396101000100800000000000FF0000"
-        "21F904010A000000"
+        "21F9040105000000"
         "2C000000000100010000"
         "0202440100"
-        "21F904010A000000"
+        "21F904011E000000"
         "2C000000000100010000"
         "02024C0100"
         "3B");
@@ -14107,12 +14112,18 @@ void TestCore::gifCharacterClipDecodesFrames() {
     pet::ClipPlayer player;
     QString playError;
     QSignalSpy frames(&player, &pet::ClipPlayer::frameReady);
+    QList<int> frameDelays;
+    QObject::connect(&player, &pet::ClipPlayer::frameReady, [&]() {
+        frameDelays.append(player.currentFrameDelayMs());
+    });
     QVERIFY2(player.playFile(gifPath, true, 3, &playError), qPrintable(playError));
     QTRY_VERIFY_WITH_TIMEOUT(frames.size() >= 2, 3000);
     const QImage f1 = frames.at(0).at(0).value<QImage>();
     const QImage f2 = frames.at(1).at(0).value<QImage>();
     QCOMPARE(f1.pixelColor(0, 0).alpha(), 0);
     QCOMPARE(f2.pixelColor(0, 0).red(), 255);
+    QVERIFY2(frameDelays.value(0) == 50, qPrintable(QString::number(frameDelays.value(0))));
+    QVERIFY2(frameDelays.value(1) == 300, qPrintable(QString::number(frameDelays.value(1))));
     player.stop();
 }
 
@@ -14285,6 +14296,140 @@ void TestCore::legacyParityRound44P1() {
                                                  QStringLiteral("s1"), ids));
         QCOMPARE(queue.allItems().size(), 1);
         QCOMPARE(queue.allItems().first().id, b.id);
+    }
+}
+
+void TestCore::legacyParityRound45P2A() {
+    using namespace pet;
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+
+    // ── 1) 多待机素材池：xiaoke 的 idle/ 两条都进池；playAnimationByName 可播任一条 ──
+    {
+        CharacterLibrary lib;
+        QString loadError;
+        QVERIFY2(lib.load(assets, QStringLiteral("xiaoke"), &loadError), qPrintable(loadError));
+        QCOMPARE(lib.idleClips().size(), 2);
+        QStringList names;
+        for (const CharacterClip &clip : lib.idleClips())
+            names << clip.name;
+        QVERIFY(names.contains(QStringLiteral("待机休闲")));
+        QVERIFY(names.contains(QStringLiteral("东张西望")));
+        QCOMPARE(lib.idleClip().name, lib.idleClips().first().name);
+        QVERIFY(names.contains(lib.idleClip().name));
+
+        PetWindow window(assets);
+        Config cfg = Config::defaults();
+        cfg.character = QStringLiteral("xiaoke");
+        cfg.clickSoundEnabled = false;
+        cfg.selfTalkEnabled = false;
+        cfg.edgeProbeEnabled = false;
+        window.applyConfig(cfg);
+        window.show();
+        QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+        QVERIFY(window.playAnimationByName(QStringLiteral("东张西望")));
+        QVERIFY(window.currentClipPath().endsWith(QStringLiteral("东张西望.webm")));
+        QVERIFY(window.playAnimationByName(QStringLiteral("待机休闲")));
+        QVERIFY(window.currentClipPath().endsWith(QStringLiteral("待机休闲.webm")));
+        window.close();
+    }
+
+    // ── 2) manifest 分类字段（无分类目录时按 manifest idle/turn/moves/clicks/drag 归类）──
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString videos = QDir(tmp.path()).filePath(QStringLiteral("characters/m1/videos"));
+        QVERIFY(QDir().mkpath(videos));
+        auto touch = [&videos](const QString &name) {
+            QFile f(QDir(videos).filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        };
+        touch(QStringLiteral("foo.webm"));
+        touch(QStringLiteral("bar.webm"));
+        touch(QStringLiteral("mv.webm"));
+        touch(QStringLiteral("cl.webm"));
+        touch(QStringLiteral("dr.webm"));
+        {
+            QFile mf(QDir(videos).filePath(QStringLiteral("manifest.json")));
+            QVERIFY(mf.open(QIODevice::WriteOnly));
+            const QJsonObject obj{
+                {QStringLiteral("idle"), QStringLiteral("foo")},
+                {QStringLiteral("turn"), QStringLiteral("bar")},
+                {QStringLiteral("moves"), QJsonArray{QStringLiteral("mv")}},
+                {QStringLiteral("clicks"), QJsonArray{QStringLiteral("cl")}},
+                {QStringLiteral("drag"), QStringLiteral("dr")}};
+            mf.write(QJsonDocument(obj).toJson());
+        }
+        CharacterLibrary lib;
+        QString loadError;
+        QVERIFY2(lib.load(tmp.path(), QStringLiteral("m1"), &loadError), qPrintable(loadError));
+        QCOMPARE(lib.idleClip().name, QStringLiteral("foo"));
+        QCOMPARE(lib.turnClips().size(), 1);
+        QCOMPARE(lib.turnClips().first().name, QStringLiteral("bar"));
+        QCOMPARE(lib.moveClips().size(), 1);
+        QCOMPARE(lib.moveClips().first().name, QStringLiteral("mv"));
+        QCOMPARE(lib.clickClips().size(), 1);
+        QCOMPARE(lib.clickClips().first().name, QStringLiteral("cl"));
+        QCOMPARE(lib.dragClip().name, QStringLiteral("dr"));
+    }
+
+    // ── 3) 扁平目录自定义角色：root 下文件按文件名关键词归类，未识别进随机动作池 ──
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString videos = QDir(tmp.path()).filePath(QStringLiteral("characters/flat/videos"));
+        QVERIFY(QDir().mkpath(videos));
+        auto touch = [&videos](const QString &name) {
+            QFile f(QDir(videos).filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        };
+        touch(QStringLiteral("待机.webm"));
+        touch(QStringLiteral("点击回应.webm"));
+        touch(QStringLiteral("走两步.webm"));
+        touch(QStringLiteral("神秘动作.webm"));
+        CharacterLibrary lib;
+        QString loadError;
+        QVERIFY2(lib.load(tmp.path(), QStringLiteral("flat"), &loadError), qPrintable(loadError));
+        QCOMPARE(lib.idleClip().name, QStringLiteral("待机"));
+        QCOMPARE(lib.clickClips().size(), 1);
+        QCOMPARE(lib.clickClips().first().name, QStringLiteral("点击回应"));
+        QCOMPARE(lib.moveClips().size(), 1);
+        QCOMPARE(lib.moveClips().first().name, QStringLiteral("走两步"));
+        QCOMPARE(lib.randomClips().size(), 1);
+        QCOMPARE(lib.randomClips().first().name, QStringLiteral("神秘动作"));
+    }
+
+    // ── 4) 抛掷飞行期动画加速叠加用户播放速率，落地复位（旧版 flight_anim_speed）──
+    {
+        PetWindow window(assets);
+        Config cfg = Config::defaults();
+        cfg.clickSoundEnabled = false;
+        cfg.selfTalkEnabled = false;
+        cfg.edgeProbeEnabled = false;
+        cfg.dragPhysics = true;
+        cfg.playbackSpeed = 1.5;
+        cfg.throwStrength = QStringLiteral("crazy");
+        window.applyConfig(cfg);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+        const QScreen *screen = QGuiApplication::primaryScreen();
+        QVERIFY(screen != nullptr);
+        const QRect avail = screen->availableGeometry();
+        window.move(avail.center() - QPoint(window.width() / 2, window.height() / 2));
+        QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230, 130));
+        for (int step = 1; step <= 10; ++step) {
+            QTest::mouseMove(&window, QPoint(230 + step * 40, 130));
+            QTest::qWait(16);
+        }
+        QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230 + 10 * 40, 130));
+        QTRY_COMPARE_WITH_TIMEOUT(window.mode(), pet::PetWindow::Mode::Thrown, 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.playerSpeed() > 1.6, 1000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.mode(), pet::PetWindow::Mode::Idle, 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(std::abs(window.playerSpeed() - 1.5) < 0.06, 2000);
+        window.close();
     }
 }
 

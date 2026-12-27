@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 374 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 375 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -387,6 +387,7 @@
 | R42 / 12-27 · C++（Qt 6.12）重构 M4-T112——逐事件自定义台词框 / 本地情绪音色服务尝试链 / 设置页独立进程隔离 / 搜索别名补齐（4.4.199） | 2026-12-27 | R42 第十轮旧版差距 4 项收尾（4.4.199） | v4.4.199 |
 | R43 / 12-27 · C++（Qt 6.12）重构 M4-T113——配置目录跨进程写锁与锁内三路合并 / macOS Dock 右键菜单 / 点外部关闭菜单守卫 / GIF 形象播放路线（4.4.200） | 2026-12-27 | R43 第十一轮旧版差距 4 项收尾（4.4.200） | v4.4.200 |
 | R44 / 12-27 · C++（Qt 6.12）重构 M4-T114——身体框贴边落位 / 菜单编排删除子菜单保留子项 / 并发交互提醒按身份精确收尾（4.4.201） | 2026-12-27 | R44 第十二轮旧版差距 3 项收尾（4.4.201） | v4.4.201 |
+| R45 / 12-27 · C++（Qt 6.12）重构 M4-T115——多待机动画池 / 抛掷飞行动画加速 / GIF 逐帧延时 / manifest 分类与扁平目录兜底（4.4.202） | 2026-12-27 | R45 第十三轮旧版差距 P2 4 项收尾（4.4.202） | v4.4.202 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3063,6 +3064,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **菜单编排删除子菜单保留子项（旧版 `settings_menu_layout_editor` 口径）**：`MenuLayoutEditor::deleteSelected` 删除带子项的 submenu 时先暂存节点与子项，确认框明确「其中的菜单项会保留并移到根菜单」，删除子菜单后在原位置插入子项并更新选中路径；普通叶节点维持原有的邻项选中行为。
 - **并发审批/问题提醒按来源+会话+同字段身份精确收尾（旧版 `_matching_interaction_ids` / `_resolve_identity_less_interaction` / `_on_user_action`）**：`AlertItem` 携带 `interactionKind`/`source`/`sessionId`/`requestId`/`rpcId`/`approvalId`/`callId`；`AlertQueue` 新增 `allItems` / `matchingInteractionIds` / `identityLessInteractionIds` / `resolveMatchingInteraction` / `resolveIdentityLessInteraction`（同字段才相等、会话未知兼容、多候选歧义只留 warning 不动任何一条、带 id 未匹配绝不回退）；`AppController::resolveInteractionAlerts` 改身份匹配并覆盖 `approval/requested`、`approval/resolved`、`cordis/request-run-resolved`（kind=cordis）、`question/resolved`、`interaction/resolved(kind)`、`user_action`（`approval_decided`/`approval_resolved`/`question_resolved`），已知桥接事件表补齐 `approval/requested`/`approval/resolved`/`user_action` 等，避免误报未知事件。
 - **测试与验证**：`test_core` 新增 `legacyParityRound44P1`（身体贴边纯几何 + 真实窗口拖到左缘 + 删除子菜单保留子项 + 并发审批唯一匹配/歧义保护）；同步更新 `edgeProbeAndMenuSettings`、`petWindowCaptureHeadroomKeepsFeet` 等窗口测试改用虚拟帧位置断言，并将 `todoPanelSavesAndResetsFiredSlots` 的固定 `09:30` 改为「一小时后」消除时间相关 flaky；全量构建通过；十二套 QtTest **313 passed / 0 failed / 4 skipped**（162/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.201、`cpp/CMakeLists.txt` 0.15.101 与 `test_core` 版本断言同步。
+
+### ▌R45 · 第十三轮旧版差距 P2 4 项收尾（4.4.202）
+
+**R45 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T115——多待机动画池 / 抛掷飞行动画加速 / GIF 逐帧延时 / manifest 分类与扁平目录兜底（4.4.202）**。用户口径「逐个开始做吧」（承接 R44 第十二轮 P1 三项之后，第十一轮只读差集排查的 P2 批；排除已退役功能与 Python 架构专属项）：
+
+- **多待机动画池（旧版 `pet/window.py::self.idles` + `_pick` + 动画菜单）**：`CharacterLibrary` 新增 `idleClips()`，`loadWebmTree` 扫描 `idle/` 下全部片段（`m_idle` 取第一条），`totalClipCount` 按全池计数，`loadFromPack` 的 idle 分类也追加进池；`PetWindow::pickIdleClip` 从池内随机选并避开当前片段，`playIdle` / `playGapStep` / `playAnimationByName` / `prewarmMedia` 遍历全池；右键「动画」菜单新增「待机」分类列出全部待机片段。
+- **抛掷飞行期动画加速（旧版 `_tick_throw_physics` + `flight_anim_speed` + `THROW_SLOW_ANIM_SPEED=400` + `_on_anim_ended` 抛掷分支）**：`PetWindow::onPhysicsTick` Thrown 分支按 8ms 最大子步推进物理（避免掉帧穿墙），飞行速度经 `physics::flightAnimSpeed(speed)` 叠加用户 `playbackSpeed` 设置播放器速率（`ClipPlayer::setSpeed` 支持 GIF 逐帧延时重算）；速度低于 400 px/s 时每抛一次仅尝试一次 `tryThrowLowSpeedSwitch()`，只在已预热片段（`MediaCache::hasFirstFrame` 或当前片段）里按 30%/10%/40%/20% 权重切待机/转向/随机动作/移动，无可用片段则重启当前片段；`onClipFinished` 抛掷分支低速继续切换、否则循环拖拽/待机片段；落地、`stopPhysics` 与 `playClip` 复位用户播放速率，`startThrow` 重置低速切换标记。
+- **GIF 逐帧延时（旧版 `GifClip` 的 QMovie 自然帧延时）**：`ClipDecoder` 新增 `currentFrameDelayMs()`；`GifDecoder` 以 `QImageReader::nextImageDelay()` 记录每帧延时（`<=0` 归一到 100ms）并作为 `ClipInfo.fps` 初值；`ClipPlayer` 帧队列改为 `QueuedFrame{image, delayMs}`，worker 随帧入队延时，GUI 按帧延时 / 用户倍率设置定时器（缓存首帧起播也按 GIF fps 推导延时，非 GIF 为 0 走固定 fps）；`PetWindow` 抛掷飞行加速因而能影响 GIF 逐帧节奏。
+- **manifest 分类与扁平目录兜底（旧版 `pet/catalog.py::build_categories`）**：`CharacterLibrary::loadWebmTree` 先读 `videos/manifest.json`（兼容上级 `manifest.json`）里的 display name/theme/body/head，分类目录优先；分类为空时用 manifest 的 `idles`/`turns`/`moves`/`clicks` 数组与 `idle`/`turn`/`drag` 字段按文件名/路径匹配补齐；无分类目录的扁平自定义角色再按文件名关键词（待机/呼吸、转向/转身/东张西望、拖/悬空/抓、走/跑/移动/踏步、点击/回应 等中英文）归类；完全未归类时首个片段兜底进待机，根目录未识别片段追加进随机动作池，原已知/未知子目录随机收集逻辑保留。
+- **测试与验证**：`test_core` 新增 `legacyParityRound45P2A`（xiaoke 两条待机全入池且可分别按名播放 / manifest 分类字段映射 / 扁平目录关键词归类 + 未识别进随机池 / 抛掷 `playbackSpeed=1.5` 时飞行速率 >1.6 且落地复位 1.5），`gifCharacterClipDecodesFrames` 改为 50ms + 300ms 两帧并断言 `currentFrameDelayMs()` 依次为 50/300，`petWindowDragPhysicsThrow` 的慢速拖拽点击改为按当前 `contentRect().center() - pos()` 定位（身体贴边绘制偏移后固定 (230,130) 可能落在透明处导致偶发失败）；全量构建通过；十二套 QtTest **314 passed / 0 failed / 4 skipped**（163/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.202、`cpp/CMakeLists.txt` 0.15.102 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
