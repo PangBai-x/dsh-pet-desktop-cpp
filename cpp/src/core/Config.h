@@ -135,6 +135,7 @@ struct Config {
     /// 台词语音预缓存（旧版键 self_talk_voice_precache_enabled，默认关）：
     /// 后台用报时同款 TTS 把全局台词 + 点击绑定台词落成缓存，点击朗读优先命中本地。
     bool selfTalkVoicePrecacheEnabled = false;
+    bool settingsProcessIsolation = true;  ///< 设置页独立进程（旧版 settings_process_isolation，默认开）
     /// 朝向（"left" / "right"，旧版键 facing，默认 "left" 即不镜像；right 水平镜像）。
     QString facing = QStringLiteral("left");
     /// 自动走动禁止（旧版键 no_move，默认 false）。

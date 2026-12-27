@@ -154,6 +154,40 @@ QSet<QString> publicDialogueEvents()
             QStringLiteral("bridge.unknown")};
 }
 
+QString dialogueEventLabel(const QString &key)
+{
+    static const QHash<QString, QString> labels = {
+        {QStringLiteral("start"), QStringLiteral("开始工作")},
+        {QStringLiteral("thinking"), QStringLiteral("思考")},
+        {QStringLiteral("activity.read"), QStringLiteral("读取文件")},
+        {QStringLiteral("activity.search"), QStringLiteral("搜索或查找")},
+        {QStringLiteral("activity.edit"), QStringLiteral("编辑代码")},
+        {QStringLiteral("activity.run"), QStringLiteral("运行或测试")},
+        {QStringLiteral("activity.default"), QStringLiteral("其他工具操作")},
+        {QStringLiteral("agent.attention"), QStringLiteral("需要用户处理")},
+        {QStringLiteral("agent.error"), QStringLiteral("Agent 出错")},
+        {QStringLiteral("agent.missing"), QStringLiteral("未找到 Agent")},
+        {QStringLiteral("bridge.install.pending"), QStringLiteral("安装桥接中")},
+        {QStringLiteral("bridge.install.success"), QStringLiteral("桥接安装成功")},
+        {QStringLiteral("bridge.install.failed"), QStringLiteral("桥接安装失败")},
+        {QStringLiteral("bridge.uninstall.failed"), QStringLiteral("桥接卸载失败")},
+        {QStringLiteral("approval.tool"), QStringLiteral("审批工具")},
+        {QStringLiteral("approval.generic"), QStringLiteral("审批提示")},
+        {QStringLiteral("question.empty"), QStringLiteral("等待选择")},
+        {QStringLiteral("question.one"), QStringLiteral("单个用户问题")},
+        {QStringLiteral("question.many"), QStringLiteral("多个用户问题")},
+        {QStringLiteral("model_access.one"), QStringLiteral("模型访问失败（单次）")},
+        {QStringLiteral("model_access.many"), QStringLiteral("模型访问失败（连续）")},
+        {QStringLiteral("llm_error.api"), QStringLiteral("AI 服务错误")},
+        {QStringLiteral("done.success"), QStringLiteral("任务完成")},
+        {QStringLiteral("done.attention"), QStringLiteral("任务暂停待确认")},
+        {QStringLiteral("failure.retry"), QStringLiteral("重试后失败")},
+        {QStringLiteral("failure.tool"), QStringLiteral("工具执行失败")},
+        {QStringLiteral("failure.generic"), QStringLiteral("执行失败")},
+    };
+    return labels.value(key, key);
+}
+
 QJsonObject defaultPhrases()
 {
     QJsonObject result;

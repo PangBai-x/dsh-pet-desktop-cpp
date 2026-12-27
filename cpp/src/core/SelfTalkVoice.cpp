@@ -5,6 +5,7 @@
 #include <QFileInfo>
 
 #include "core/ClickTalk.h"
+#include "core/LocalEmotionTts.h"
 
 namespace pet::selftalkvoice {
 
@@ -35,9 +36,23 @@ bool isCached(const QString &cacheDir, const QString &text, const EdgeTtsOptions
     const QFileInfo edge(edgeCachePath(cacheDir, trimmed, options));
     if (edge.isFile() && edge.size() > 0)
         return true;
-    for (const QString &ext : {QStringLiteral("mp3"), QStringLiteral("wav")}) {
-        const QFileInfo classic(classicCachePath(cacheDir, trimmed, ext));
-        if (classic.isFile() && classic.size() > 0)
+    return isClassicCached(cacheDir, trimmed);
+}
+
+bool isClassicCached(const QString &cacheDir, const QString &text) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return false;
+    const QString classic = classicCachePath(cacheDir, trimmed);
+    if (classic.isEmpty())
+        return false;
+    const QFileInfo info(classic);
+    const QDir dir = info.dir();
+    const QString stem = info.completeBaseName();
+    const QFileInfoList candidates =
+        dir.entryInfoList({stem + QStringLiteral(".*")}, QDir::Files | QDir::Hidden);
+    for (const QFileInfo &candidate : candidates) {
+        if (LocalEmotionTts::hasPlayableAudio(candidate.absoluteFilePath()))
             return true;
     }
     return false;
@@ -48,6 +63,16 @@ QStringList pendingLines(const QString &cacheDir, const QStringList &globalTexts
     QStringList pending;
     for (const QString &line : clicktalk::collectAllLines(globalTexts, profiles)) {
         if (!isCached(cacheDir, line, options))
+            pending.append(line);
+    }
+    return pending;
+}
+
+QStringList pendingClassicLines(const QString &cacheDir, const QStringList &globalTexts,
+                                const QJsonObject &profiles) {
+    QStringList pending;
+    for (const QString &line : clicktalk::collectAllLines(globalTexts, profiles)) {
+        if (!isClassicCached(cacheDir, line))
             pending.append(line);
     }
     return pending;

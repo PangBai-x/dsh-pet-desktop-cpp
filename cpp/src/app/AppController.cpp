@@ -91,6 +91,7 @@
 #include "core/ChatSessionPins.h"
 #include "core/ChatHistoryCache.h"
 #include "core/SelfTalkVoice.h"
+#include "core/SettingsProcess.h"
 #include "ui/FunImageWindow.h"
 #include "ui/MenuCheckLayer.h"
 #include "ui/NotificationPopup.h"
@@ -831,6 +832,11 @@ bool AppController::start() {
         options.pitch = m_config.config().edgeTtsPitch;
         m_edgeTts->setOptions(options);
     }
+    m_localEmotionTts = new LocalEmotionTts(this);
+    connect(m_localEmotionTts, &LocalEmotionTts::healthChecked, this,
+            &AppController::onLocalEmotionHealthChecked);
+    connect(m_localEmotionTts, &LocalEmotionTts::result, this,
+            &AppController::onLocalEmotionResult);
     connect(m_edgeTts, &EdgeTts::finished, this, [this](const EdgeTtsResult &result) {
         auto done = std::move(m_voiceFallbackDone);
         m_voiceFallbackDone = nullptr;
@@ -1791,7 +1797,74 @@ void AppController::saveFacing(const QString &facing) {
     qInfo().noquote() << "朝向已保存：" << normalized;
 }
 
+bool AppController::tryOpenSettingsProcess(const QString &page) {
+    if (!m_config.config().settingsProcessIsolation)
+        return false;
+    const QString dataDir = m_paths.dataDir;
+    if (m_settingsChildWatch == nullptr) {
+        m_settingsChildWatch = new QTimer(this);
+        m_settingsChildWatch->setInterval(1000);
+        connect(m_settingsChildWatch, &QTimer::timeout, this,
+                &AppController::onSettingsChildWatch);
+    }
+    if (m_settingsChildActive) {
+        showBubbleFor(QStringLiteral("设置页已经打开啦，先关闭它再试～"), 3000);
+        return true;
+    }
+    if (settingsprocess::isRunning(dataDir)) {
+        // 外部拉起的设置进程：按单实例口径不重复拉起，但同样抑制普通气泡并盯住它。
+        m_settingsChildActive = true;
+        m_settingsLaunchClock.invalidate();
+        m_settingsChildWatch->start();
+        if (m_window != nullptr)
+            m_window->setBubbleSuppressed(true);
+        qInfo().noquote() << "独立设置进程已在运行，不重复拉起";
+        return true;
+    }
+    QStringList args{QStringLiteral("--settings"), QStringLiteral("--data-dir"), dataDir};
+    if (!m_paths.assetsDir.isEmpty())
+        args << QStringLiteral("--assets-dir") << m_paths.assetsDir;
+    if (!page.isEmpty())
+        args << QStringLiteral("--settings-page") << page;
+    const QString program = QCoreApplication::applicationFilePath();
+    if (!settingsprocess::launchDetached(program, args, QString())) {
+        qWarning() << "独立设置进程拉起失败，回退进程内设置页";
+        return false;
+    }
+    m_settingsChildActive = true;
+    m_settingsLaunchClock.start();
+    m_settingsChildWatch->start();
+    if (m_window != nullptr)
+        m_window->setBubbleSuppressed(true);
+    qInfo().noquote() << "已拉起独立设置进程：" << program;
+    return true;
+}
+
+void AppController::onSettingsChildWatch() {
+    const QString dataDir = m_paths.dataDir;
+    const QString command = settingsprocess::consumeCommand(dataDir);
+    if (command == QLatin1String("apply_settings_reset")) {
+        qInfo().noquote() << "收到独立设置进程指令 → 按默认值对齐运行态";
+        if (m_config.load())
+            applySettings(m_config.config());
+    }
+    if (!m_settingsChildActive)
+        return;
+    // 子进程刚拉起时还没建 settings.lock：给 2.5s 宽限，避免连点双开/误判已关闭。
+    if (m_settingsLaunchClock.isValid() && m_settingsLaunchClock.elapsed() < 2500)
+        return;
+    if (settingsprocess::isRunning(dataDir))
+        return;
+    m_settingsChildActive = false;
+    m_settingsLaunchClock.invalidate();
+    if (m_settingsChildWatch != nullptr)
+        m_settingsChildWatch->stop();
+    restoreAfterSuppression();  // 抑制解除后恢复粘滞/排队提醒
+}
+
 void AppController::openSettings() {
+    if (tryOpenSettingsProcess())
+        return;
     if (m_settings != nullptr) {
         m_settings->showNormal();
         m_settings->raise();
@@ -4629,6 +4702,25 @@ void AppController::startSelfTalkPrecache(const QString &reason) {
         qInfo().noquote() << "台词语音预缓存：已连接 DSH，跳过";
         return;
     }
+    // 可选自建情绪音色服务（DSH_PET_TTS_URL）：先探活，在线优先走它；离线落回 edge 链。
+    const QString endpoint = LocalEmotionTts::envEndpoint();
+    if (!endpoint.isEmpty() && m_localEmotionTts != nullptr) {
+        if (m_localEmotionTts->isBusy())
+            return;
+        m_selfTalkServerEndpoint = endpoint;
+        qInfo().noquote() << "台词语音预缓存：探测本地情绪音色服务" << endpoint
+                          << (reason.isEmpty() ? QString() : QStringLiteral("（%1）").arg(reason));
+        m_localEmotionTts->checkEndpoint(endpoint);
+        return;
+    }
+    m_selfTalkServerMode = false;
+    startSelfTalkPrecacheEdge(reason);
+}
+
+void AppController::startSelfTalkPrecacheEdge(const QString &reason) {
+    const Config &cfg = m_config.config();
+    if (!cfg.selfTalkVoicePrecacheEnabled || m_edgeTts == nullptr || m_voice == nullptr)
+        return;
     EdgeTtsOptions options;
     options.voice = cfg.edgeTtsVoice;
     options.rate = cfg.edgeTtsRate;
@@ -4646,14 +4738,65 @@ void AppController::startSelfTalkPrecache(const QString &reason) {
     pumpSelfTalkPrecache();
 }
 
-void AppController::pumpSelfTalkPrecache() {
-    if (m_selfTalkPrecacheQueue.isEmpty() || m_edgeTts == nullptr || m_voice == nullptr)
+void AppController::onLocalEmotionHealthChecked(bool ready, const QString &endpoint) {
+    if (endpoint != m_selfTalkServerEndpoint)
         return;
     const Config &cfg = m_config.config();
-    if (!cfg.selfTalkVoicePrecacheEnabled) {
-        m_selfTalkPrecacheQueue.clear();
+    if (!cfg.selfTalkVoicePrecacheEnabled || m_voice == nullptr)
+        return;
+    if (!ready) {
+        m_selfTalkServerMode = false;
+        m_selfTalkServerQueue.clear();
+        qWarning().noquote() << "台词语音预缓存：本地 TTS 服务" << endpoint
+                             << "不可用，改用配置的合成后端";
+        startSelfTalkPrecacheEdge(QStringLiteral("本地服务不可用兜底"));
         return;
     }
+    m_selfTalkServerMode = true;
+    const QStringList pending = selftalkvoice::pendingClassicLines(
+        m_voice->cacheDir(), cfg.selfTalkTexts, cfg.characterProfiles);
+    for (const QString &line : pending) {
+        if (!m_selfTalkServerQueue.contains(line))
+            m_selfTalkServerQueue.append(line);
+    }
+    qInfo().noquote() << "台词语音预缓存：本地情绪音色服务就绪，待合成"
+                      << m_selfTalkServerQueue.size() << "句";
+    pumpSelfTalkPrecache();
+}
+
+void AppController::onLocalEmotionResult(bool ok, const QString &text,
+                                         const QString &audioPath, const QString &message) {
+    if (ok)
+        qInfo().noquote() << "台词语音预缓存完成：" << text << "（本地情绪音色服务，"
+                          << audioPath << "）";
+    else
+        qWarning().noquote() << "台词语音预缓存失败：" << text << "（" << message << "）";
+    pumpSelfTalkPrecache();
+}
+
+void AppController::pumpSelfTalkPrecache() {
+    const Config &cfg = m_config.config();
+    if (!cfg.selfTalkVoicePrecacheEnabled || m_voice == nullptr)
+        return;
+    if (m_selfTalkServerMode) {
+        if (m_localEmotionTts == nullptr || m_localEmotionTts->isBusy())
+            return;
+        while (!m_selfTalkServerQueue.isEmpty()) {
+            const QString line = m_selfTalkServerQueue.takeFirst();
+            if (selftalkvoice::isClassicCached(m_voice->cacheDir(), line))
+                continue;
+            if (!m_localEmotionTts->synthesize(m_selfTalkServerEndpoint, line, m_voice->cacheDir())) {
+                qWarning().noquote() << "台词语音预缓存：本地情绪音色服务忙，稍后重试：" << line;
+                m_selfTalkServerQueue.prepend(line);
+                return;
+            }
+            qInfo().noquote() << "台词语音预缓存：开始合成（本地情绪音色服务）" << line;
+            return;
+        }
+        return;
+    }
+    if (m_selfTalkPrecacheQueue.isEmpty() || m_edgeTts == nullptr)
+        return;
     if (m_edgeTts->isBusy() || m_voice->isBusy())
         return;
     EdgeTtsOptions options;

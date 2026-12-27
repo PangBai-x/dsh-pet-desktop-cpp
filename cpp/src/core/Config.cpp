@@ -119,6 +119,7 @@ QJsonObject Config::toJson() const {
     root.insert(QStringLiteral("character_profiles"), characterProfiles);
     root.insert(QStringLiteral("character_aliases"), charalias::toJson(characterAliases));
     root.insert(QStringLiteral("self_talk_voice_precache_enabled"), selfTalkVoicePrecacheEnabled);
+    root.insert(QStringLiteral("settings_process_isolation"), settingsProcessIsolation);
     root.insert(QStringLiteral("click_sound_volume"), clickSoundVolume);
     root.insert(QStringLiteral("click_show_self_talk"), clickShowSelfTalk);
     root.insert(QStringLiteral("self_talk_enabled"), selfTalkEnabled);
@@ -476,6 +477,9 @@ Config Config::fromJson(const QJsonObject &obj) {
             charalias::cleanAliases(obj.value(QStringLiteral("character_aliases")));
         cfg.selfTalkVoicePrecacheEnabled =
             obj.value(QStringLiteral("self_talk_voice_precache_enabled")).toBool(false);
+        if (obj.value(QStringLiteral("settings_process_isolation")).isBool())
+            cfg.settingsProcessIsolation =
+                obj.value(QStringLiteral("settings_process_isolation")).toBool(true);
     cfg.clickSoundVolume = qBound(0, intOr(obj.value(QStringLiteral("click_sound_volume")), 70), 100);
     if (obj.value(QStringLiteral("click_show_self_talk")).isBool())
         cfg.clickShowSelfTalk = obj.value(QStringLiteral("click_show_self_talk")).toBool();

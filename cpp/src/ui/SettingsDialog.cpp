@@ -38,6 +38,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
+#include <QToolButton>
 #include <QStackedWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -2026,6 +2027,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         proForm->addRow(m_proScreenDryRun);
 
         m_proScreenPreset = new QComboBox(proHost);
+        m_proScreenPreset->setObjectName(QStringLiteral("proScreenPreset"));
         m_proScreenPreset->addItem(QStringLiteral("安静（停留 90s · 冷却 10 分钟 · 每日 8 次）"),
                                    QStringLiteral("quiet"));
         m_proScreenPreset->addItem(QStringLiteral("均衡（停留 45s · 冷却 5 分钟 · 每日 15 次）"),
@@ -2048,10 +2050,12 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         auto *proParamsLayout = new QHBoxLayout(proParamsRow);
         proParamsLayout->setContentsMargins(0, 0, 0, 0);
         m_proScreenDwell = new QSpinBox(proParamsRow);
+        m_proScreenDwell->setObjectName(QStringLiteral("proScreenDwell"));
         m_proScreenDwell->setRange(15, 600);
         m_proScreenDwell->setValue(current.proactiveScreenDwellSeconds);
         m_proScreenDwell->setSuffix(QStringLiteral(" 秒"));
         m_proScreenCooldown = new QDoubleSpinBox(proParamsRow);
+        m_proScreenCooldown->setObjectName(QStringLiteral("proScreenCooldown"));
         m_proScreenCooldown->setRange(0.5, 120.0);
         m_proScreenCooldown->setDecimals(1);
         m_proScreenCooldown->setSingleStep(0.5);
@@ -2364,6 +2368,20 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                       QJsonDocument(current.dialoguePhrases).toJson(QJsonDocument::Indented));
         m_dialoguePhrasesEdit->setPlainText(m_dialoguePhrasesInitial);
         m_dialogueLayers.insert(QStringLiteral("global"), m_dialoguePhrasesInitial);
+        if (m_currentDialogueScope != QLatin1String("global")) {
+            // 上次编辑层是某 Agent：该层初始 JSON 取 agents[<scope>]，逐事件框才不会读空。
+            const QJsonObject agentLayer = current.dialoguePhrases
+                                               .value(QStringLiteral("agents"))
+                                               .toObject()
+                                               .value(m_currentDialogueScope)
+                                               .toObject();
+            const QString agentJson = agentLayer.isEmpty()
+                                          ? QStringLiteral("{}")
+                                          : QString::fromUtf8(QJsonDocument(agentLayer)
+                                                                 .toJson(QJsonDocument::Indented));
+            m_dialogueLayers.insert(m_currentDialogueScope, agentJson);
+            m_dialoguePhrasesEdit->setPlainText(agentJson);
+        }
         connect(m_dialogueScope, &QComboBox::currentIndexChanged, this,
                 &SettingsDialog::onDialogueScopeChanged);
         connect(m_dialogueMode, &QComboBox::currentIndexChanged, this, [this](int) {
@@ -2372,6 +2390,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                                             == QLatin1String("custom"));
         });
         styleForm->addRow(QStringLiteral("自定义台词 JSON"), m_dialoguePhrasesEdit);
+        connect(m_dialoguePhrasesEdit, &QPlainTextEdit::textChanged, this,
+                &SettingsDialog::reloadPhraseEditsFromJson);
         // 弹窗文案模板（JSON）导入导出（M4-T61，旧版 persona-phrases/v1）。
         m_templateImportEdit = new QPlainTextEdit(styleHost);
         m_templateImportEdit->setObjectName(QStringLiteral("dialogueTemplateImportEdit"));
@@ -2398,6 +2418,54 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "也兼容旧扁平 { \"事件\": [\"文案\"] }。可用占位符 {name}（Agent 名）/{tool}；"
             "事件名见旧版台词事件表（thinking/start/done.success/agent.attention/…）。"
             "每事件最多 8 条、每条 240 字；保存时自动校验并清洗。")));
+
+        // ---- 逐事件文案（R42，旧版「自定义台词（逐事件文案）」默认折叠可折叠组）----
+        // 每个事件一个文本框；与上面的自定义台词 JSON 同源同步，保留 JSON/模板导入导出能力。
+        QWidget *phrasesHost = formHost(this);
+        auto *phrasesLayout = new QVBoxLayout(phrasesHost);
+        phrasesLayout->setContentsMargins(0, 0, 0, 0);
+        m_phrasesToggle = new QToolButton(phrasesHost);
+        m_phrasesToggle->setObjectName(QStringLiteral("dialoguePhrasesGroupToggle"));
+        m_phrasesToggle->setCheckable(true);
+        m_phrasesToggle->setChecked(false);
+        m_phrasesToggle->setArrowType(Qt::DownArrow);
+        m_phrasesToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        m_phrasesToggle->setText(QStringLiteral("自定义台词（逐事件文案）"));
+        m_phrasesToggle->setToolTip(QStringLiteral(
+            "每个事件各说什么，逐条改；留空的事件沿用基础模式台词。搜索命中时自动展开。"));
+        phrasesLayout->addWidget(m_phrasesToggle);
+        m_phrasesBody = new QWidget(phrasesHost);
+        auto *phrasesForm = new QFormLayout(m_phrasesBody);
+        phrasesForm->setContentsMargins(12, 0, 0, 0);
+        for (const QString &key : persona::phraseKeys()) {
+            auto *edit = new QPlainTextEdit(m_phrasesBody);
+            edit->setObjectName(QStringLiteral("phraseEdit_") + key);
+            edit->setMinimumHeight(48);
+            edit->setMaximumHeight(120);
+            const QString hint = personatemplate::dialogueParamsHint(key);
+            edit->setPlaceholderText(
+                hint.isEmpty()
+                    ? QStringLiteral("留空使用基础模式台词；本事件无可替换参数")
+                    : QStringLiteral("留空使用基础模式台词；本事件支持：") + hint);
+            auto *row = new QWidget(m_phrasesBody);
+            row->setObjectName(QStringLiteral("phraseRow_") + key);
+            row->setToolTip(QStringLiteral("留空则使用基础模式台词。可用参数：")
+                            + (hint.isEmpty() ? QStringLiteral("无") : hint));
+            auto *rowLayout = new QVBoxLayout(row);
+            rowLayout->setContentsMargins(0, 0, 0, 0);
+            rowLayout->setSpacing(3);
+            rowLayout->addWidget(new QLabel(persona::dialogueEventLabel(key), row));
+            rowLayout->addWidget(edit);
+            phrasesForm->addRow(row);
+            m_phraseEdits.insert(key, edit);
+            m_phraseRows.insert(key, row);
+            connect(edit, &QPlainTextEdit::textChanged, this,
+                    &SettingsDialog::syncJsonFromPhraseEdits);
+        }
+        phrasesLayout->addWidget(m_phrasesBody);
+        m_phrasesBody->setVisible(false);
+        connect(m_phrasesToggle, &QToolButton::toggled, m_phrasesBody, &QWidget::setVisible);
+        reloadPhraseEditsFromJson();
 
         // ---- Agent 联动 ----
         QWidget *linkHost = formHost(this);
@@ -2468,6 +2536,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_pages->addWidget(makePage(
             QStringLiteral("Agent 联动"),
             {makeCard(QStringLiteral("表达风格"), styleHost),
+             makeCard(QStringLiteral("自定义台词（逐事件文案）"), phrasesHost),
              makeCard(QStringLiteral("Agent 联动"), linkHost)}));
     }
 
@@ -2773,6 +2842,8 @@ void SettingsDialog::rebuildTranslationCards() {
         auto *credLabel = new QLabel(fieldName, frame);
         credLabel->setMinimumWidth(96);
         auto *credEdit = new QLineEdit(frame);
+        credEdit->setObjectName(
+            QStringLiteral("translationCredEdit_%1_%2").arg(card.type).arg(i));
         credEdit->setPlaceholderText(fieldName);
         credEdit->setText(card.cred);
         credRow->addWidget(credLabel);
@@ -3079,6 +3150,72 @@ QJsonObject SettingsDialog::mergedDialoguePhrases(QString *error) const {
     return layered;
 }
 
+void SettingsDialog::reloadPhraseEditsFromJson() {
+    if (m_phraseEdits.isEmpty() || m_dialoguePhrasesEdit == nullptr)
+        return;
+    m_syncingPhraseEdits = true;
+    const QJsonDocument doc =
+        QJsonDocument::fromJson(m_dialoguePhrasesEdit->toPlainText().trimmed().toUtf8());
+    QJsonObject obj = doc.isObject() ? doc.object() : QJsonObject();
+    const bool globalScope = m_currentDialogueScope == QLatin1String("global");
+    if (globalScope && obj.contains(QStringLiteral("global")))
+        obj = obj.value(QStringLiteral("global")).toObject();
+    const QSet<QString> publicEvents = persona::publicDialogueEvents();
+    for (auto it = m_phraseEdits.constBegin(); it != m_phraseEdits.constEnd(); ++it) {
+        const QJsonValue value = obj.value(it.key());
+        QStringList lines;
+        if (value.isArray()) {
+            for (const QJsonValue &item : value.toArray()) {
+                if (item.isString() && !item.toString().trimmed().isEmpty())
+                    lines.append(item.toString().trimmed());
+            }
+        } else if (value.isString() && !value.toString().trimmed().isEmpty()) {
+            lines.append(value.toString().trimmed());
+        }
+        it.value()->setPlainText(lines.join(QLatin1Char('\n')));
+        if (QWidget *row = m_phraseRows.value(it.key(), nullptr))
+            row->setVisible(globalScope || !publicEvents.contains(it.key()));
+    }
+    m_syncingPhraseEdits = false;
+}
+
+void SettingsDialog::syncJsonFromPhraseEdits() {
+    if (m_syncingPhraseEdits || m_phraseEdits.isEmpty() || m_dialoguePhrasesEdit == nullptr)
+        return;
+    m_syncingPhraseEdits = true;
+    const QJsonDocument doc =
+        QJsonDocument::fromJson(m_dialoguePhrasesEdit->toPlainText().trimmed().toUtf8());
+    QJsonObject root = doc.isObject() ? doc.object() : QJsonObject();
+    const bool globalScope = m_currentDialogueScope == QLatin1String("global");
+    const bool layered = globalScope && root.contains(QStringLiteral("global"));
+    QJsonObject target = layered ? root.value(QStringLiteral("global")).toObject() : root;
+    for (auto it = m_phraseEdits.constBegin(); it != m_phraseEdits.constEnd(); ++it) {
+        QStringList cleaned;
+        for (const QString &raw : it.value()->toPlainText().split(QLatin1Char('\n'))) {
+            const QString line = raw.trimmed().left(240);
+            if (!line.isEmpty())
+                cleaned.append(line);
+            if (cleaned.size() >= 8)
+                break;
+        }
+        if (cleaned.isEmpty())
+            target.remove(it.key());
+        else
+            target.insert(it.key(), QJsonArray::fromStringList(cleaned));
+    }
+    if (layered) {
+        root.insert(QStringLiteral("global"), target);
+        if (!root.contains(QStringLiteral("agents")))
+            root.insert(QStringLiteral("agents"), QJsonObject());
+    } else {
+        root = target;
+    }
+    const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    m_dialoguePhrasesEdit->setPlainText(json);
+    m_dialogueLayers.insert(m_currentDialogueScope, json);
+    m_syncingPhraseEdits = false;
+}
+
 void SettingsDialog::onDialogueScopeChanged() {
     if (m_dialogueScope == nullptr || m_dialoguePhrasesEdit == nullptr)
         return;
@@ -3094,6 +3231,7 @@ void SettingsDialog::onDialogueScopeChanged() {
             ? QStringLiteral("{ \"global\": { \"thinking\": [\"...\"] }, \"agents\": {} }")
             : QStringLiteral("{ \"thinking\": [\"专属 %1 的台词…\"] }")
                   .arg(m_currentDialogueScope));
+    reloadPhraseEditsFromJson();
 }
 
 void SettingsDialog::onExportPersonaTemplate() {
@@ -3139,6 +3277,7 @@ void SettingsDialog::onImportPersonaTemplate() {
     }
     if (m_dialoguePhrasesEdit != nullptr)
         m_dialoguePhrasesEdit->setPlainText(m_dialogueLayers.value(m_currentDialogueScope));
+    reloadPhraseEditsFromJson();
     if (m_templateImportEdit != nullptr)
         m_templateImportEdit->clear();
     QMessageBox::information(this, QStringLiteral("导入成功"),
@@ -3672,6 +3811,8 @@ QString searchableWidgetText(QWidget *widget) {
         parts << check->text();
     } else if (auto *button = qobject_cast<QPushButton *>(widget)) {
         parts << button->text() << button->toolTip();
+    } else if (auto *toolButton = qobject_cast<QToolButton *>(widget)) {
+        parts << toolButton->text() << toolButton->toolTip();
     } else if (auto *line = qobject_cast<QLineEdit *>(widget)) {
         parts << line->text() << line->placeholderText();
     } else if (auto *edit = qobject_cast<QPlainTextEdit *>(widget)) {
@@ -4133,6 +4274,18 @@ void SettingsDialog::onSearchChanged(const QString &query) {
     }
     m_searchMatchKeys = keys;
     m_searchIndex = -1;
+    // 逐事件文案组默认折叠：只要命中组内任一项或组标题就自动展开，
+    // 不依赖当前 jumpTo 落在哪一项上（否则首项命中组标题时组内仍是隐藏的）。
+    if (m_phrasesToggle != nullptr && !m_phrasesToggle->isChecked()
+        && m_phrasesBody != nullptr) {
+        for (const QString &key : keys) {
+            QWidget *candidate = m_searchWidgets.value(key).data();
+            if (candidate == m_phrasesToggle || m_phrasesBody->isAncestorOf(candidate)) {
+                m_phrasesToggle->setChecked(true);
+                break;
+            }
+        }
+    }
     if (query.trimmed().isEmpty()) {
         m_searchStatus->clear();
         m_searchStatus->hide();
@@ -4165,6 +4318,10 @@ void SettingsDialog::jumpToSearchMatch(int delta) {
     }
     if (widget == nullptr)
         return;
+    // 逐事件文案组默认折叠：搜索命中其中任一编辑框时自动展开（旧版同口径）。
+    if (m_phrasesBody != nullptr && (widget == m_phrasesToggle || m_phrasesBody->isAncestorOf(widget))
+        && m_phrasesToggle != nullptr && !m_phrasesToggle->isChecked())
+        m_phrasesToggle->setChecked(true);
     for (QPointer<QWidget> item : m_searchWidgets.values()) {
         if (item)
             item->setProperty("searchMatch", false);
@@ -4291,6 +4448,20 @@ void SettingsDialog::onImportConfig() {
         }
     }
     closeAfterExternalWrite();
+}
+
+bool SettingsDialog::selectPage(const QString &pageName) {
+    const QString wanted = pageName.trimmed();
+    if (wanted.isEmpty() || m_sidebar == nullptr)
+        return false;
+    for (int i = 0; i < m_sidebar->count(); ++i) {
+        const QString label = m_sidebar->item(i)->text();
+        if (label == wanted || label.contains(wanted) || wanted.contains(label)) {
+            m_sidebar->setCurrentRow(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 void SettingsDialog::closeAfterExternalWrite() {

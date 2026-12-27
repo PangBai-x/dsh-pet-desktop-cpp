@@ -118,6 +118,7 @@ QStringList knownKeys() {
         QStringLiteral("character_profiles"),
         QStringLiteral("character_aliases"),
         QStringLiteral("self_talk_voice_precache_enabled"),
+        QStringLiteral("settings_process_isolation"),
         QStringLiteral("self_talk_enabled"),
         QStringLiteral("self_talk_texts"),
         QStringLiteral("self_talk_duration_seconds"),

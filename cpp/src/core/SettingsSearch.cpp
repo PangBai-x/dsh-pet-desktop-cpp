@@ -33,7 +33,6 @@ const QList<QPair<QString, QStringList>> &aliases()
         {QStringLiteral("导出"), {QStringLiteral("exportConfig")}},
         {QStringLiteral("导入"), {QStringLiteral("importConfig")}},
         // 旧版 settings_search.py / features.py 口语别名补齐（别名 ⊂ 查询）。
-        {QStringLiteral("开机启动"), {QStringLiteral("autostart")}},
         {QStringLiteral("dsh 连接"), {QStringLiteral("dsh")}},
         {QStringLiteral("dsh连接"), {QStringLiteral("dsh")}},
         {QStringLiteral("ai 与对话"), {QStringLiteral("dsh")}},
@@ -57,11 +56,23 @@ const QList<QPair<QString, QStringList>> &aliases()
         {QStringLiteral("识屏"), {QStringLiteral("proScreen")}},
         {QStringLiteral("看看屏幕"), {QStringLiteral("proScreen")}},
         {QStringLiteral("主动识屏"), {QStringLiteral("proScreen")}},
+        // D89 修订：短词「主动识屏」走高级组标题，长说法「开启主动识屏」落到节奏预设。
+        {QStringLiteral("开启主动识屏"), {QStringLiteral("proScreenPreset"),
+                                          QStringLiteral("proScreenEnabled")}},
         {QStringLiteral("验证模式"), {QStringLiteral("proScreenDryRun")}},
         {QStringLiteral("dry-run"), {QStringLiteral("proScreenDryRun")}},
         {QStringLiteral("冷却"), {QStringLiteral("proScreenCooldown")}},
         {QStringLiteral("门限"), {QStringLiteral("proScreenDwell")}},
         {QStringLiteral("最小请求"), {QStringLiteral("proScreenMinInterval")}},
+        // 碰撞细项与翻译供应商旧叫法（对齐旧版 settings_search.py ROW_ALIASES）。
+        {QStringLiteral("质量倍率"), {QStringLiteral("collisionMassScale")}},
+        {QStringLiteral("弹性"), {QStringLiteral("collisionRestitution")}},
+        {QStringLiteral("百度翻译"), {QStringLiteral("translationCredEdit_baidu"),
+                                    QStringLiteral("translationProviderAdd")}},
+        {QStringLiteral("百度大模型翻译"), {QStringLiteral("translationCredEdit_baidu_llm"),
+                                          QStringLiteral("translationProviderAdd")}},
+        {QStringLiteral("阿里云翻译"), {QStringLiteral("translationCredEdit_aliyun"),
+                                      QStringLiteral("translationProviderAdd")}},
     };
     return table;
 }

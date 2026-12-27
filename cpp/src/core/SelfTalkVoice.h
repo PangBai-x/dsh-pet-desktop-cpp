@@ -20,8 +20,15 @@ QString classicCachePath(const QString &cacheDir, const QString &text,
 /// 是否已缓存（当前 flavor 的 edge 缓存优先，其次经典 wav/mp3 文本缓存）。
 bool isCached(const QString &cacheDir, const QString &text, const EdgeTtsOptions &options);
 
+/// 只看经典文本缓存（外部脚本 / 自建情绪音色服务产物，按 `<md5>.*` 枚举并核对音频完整性）。
+bool isClassicCached(const QString &cacheDir, const QString &text);
+
 /// 待预缓存台词名单：全局自言自语 + 所有角色点击绑定台词，去重去空后过滤已缓存项。
 QStringList pendingLines(const QString &cacheDir, const QStringList &globalTexts,
                          const QJsonObject &profiles, const EdgeTtsOptions &options);
+
+/// 只看经典文本缓存的待合成名单（自建情绪音色服务覆盖模式用；服务产出按纯文本命中）。
+QStringList pendingClassicLines(const QString &cacheDir, const QStringList &globalTexts,
+                                const QJsonObject &profiles);
 
 }  // namespace pet::selftalkvoice

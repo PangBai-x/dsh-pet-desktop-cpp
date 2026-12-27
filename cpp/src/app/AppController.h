@@ -21,6 +21,7 @@
 #include "core/DshClient.h"
 #include "core/DshProtocol.h"
 #include "core/FullscreenPolicy.h"
+#include "core/LocalEmotionTts.h"
 #include "core/SessionGuard.h"
 #include "core/ModelAccessTracker.h"
 #include "core/ConfigWatcher.h"
@@ -250,8 +251,17 @@ private:
     /// 对话窗 / 快速气泡背景（M4-T32）：按配置解析后统一下发。
     void applyChatAppearance();
     /// 台词语音预缓存（M4-T33）：启动/保存设置后把全局台词 + 点击绑定台词后台合成到
-    /// EdgeTts 本地缓存；单飞队列，逐句检查开关与缓存命中。
+    /// EdgeTts 本地缓存；`DSH_PET_TTS_URL` 显式指向自建情绪音色服务时先走 `/health` + `/tts`
+    /// 并落经典文本缓存，服务不在线则自动落回 EdgeTts 链（R42）。
+    /// 拉起独立设置进程（旧版 settings_process_isolation）；false = 开关关闭或启动失败，
+    /// 由调用方回退进程内设置窗。
+    bool tryOpenSettingsProcess(const QString &page = QString());
+    void onSettingsChildWatch();
     void startSelfTalkPrecache(const QString &reason = QString());
+    void startSelfTalkPrecacheEdge(const QString &reason);
+    void onLocalEmotionHealthChecked(bool ready, const QString &endpoint);
+    void onLocalEmotionResult(bool ok, const QString &text, const QString &audioPath,
+                              const QString &message);
     void pumpSelfTalkPrecache();
     void applyFullscreenBehavior();
     /// 当前角色主题（M4-T11）：主窗素材库已加载时用 manifest 主题色，
@@ -300,6 +310,10 @@ private:
     void rollbackDshBridgeConfig(bool wanted);
 
     QStringList m_selfTalkPrecacheQueue;
+    QStringList m_selfTalkServerQueue;   ///< DSH_PET_TTS_URL 覆盖模式队列（经典文本缓存）
+    QString m_selfTalkServerEndpoint;
+    bool m_selfTalkServerMode = false;
+    LocalEmotionTts *m_localEmotionTts = nullptr;
     LaunchPaths m_paths;
     QStringList m_legacyCharacterRoots;  ///< 旧版数据目录的角色根（M4-T93；启动时发现）
     ConfigStore m_config;
@@ -313,6 +327,9 @@ private:
     QAction *m_deepseekWebAct = nullptr;  ///< 托盘「打开网页版 DeepSeek」（no-chat 兜底）
     bool m_petSpawned = true;           ///< 单宠活跃态（M4-T72）
     SettingsDialog *m_settings = nullptr;
+    QTimer *m_settingsChildWatch = nullptr;  ///< 独立设置进程存活/指令轮询
+    bool m_settingsChildActive = false;
+    QElapsedTimer m_settingsLaunchClock;     ///< 启动宽限期（子进程尚未建锁）
     bool m_resetPlacementPending = false;  ///< 重置设置后本次应用不要回写当前窗口位置/朝向
     QPointer<NetworkInfoDialog> m_networkInfoDialog;  ///< 网络信息弹窗（M4-T37，非模态单例）
     QPointer<ScreenAskDialog> m_screenAsk;  ///< 截图问答浮窗（M4-T54，复用窗）

@@ -29,6 +29,8 @@ QStringList phraseKeys();
 QSet<QString> publicDialogueEvents();
 /// 每个事件的默认模板文案（内置 legacy 首个变体，缺则 whale_maid；再缺空串）。
 QJsonObject defaultPhrases();
+/// 事件中文显示名（设置页「自定义台词（逐事件文案）」逐行标签；未知 key 原样返回）。
+QString dialogueEventLabel(const QString &key);
 /// 风格名规范化：legacy / whale_maid / custom 以外一律回落 legacy。
 QString cleanMode(const QString &raw);
 

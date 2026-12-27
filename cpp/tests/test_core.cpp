@@ -18,6 +18,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QToolButton>
 #include <QDateEdit>
 #include <QTimeEdit>
 #include <QIcon>
@@ -104,6 +105,8 @@
 #include "core/ClickSound.h"
 #include "core/ClickTalk.h"
 #include "core/SelfTalkVoice.h"
+#include "core/LocalEmotionTts.h"
+#include "core/SettingsProcess.h"
 #include "core/SettingsIO.h"
 #include "core/SettingsSearch.h"
 #include "core/FeatureActivation.h"
@@ -427,6 +430,10 @@ private slots:
     void voiceInputMaxSecondsSetting();
     void sessionEndingAndSuspendGuard();
     void personaTemplateAndScopedPhrases();
+    void perEventPhraseEditorsAndSearchExpand();
+    void localEmotionTtsServiceChain();
+    void settingsProcessIsolationContract();
+    void settingsSearchAliasesNoDuplicatesAndCoverage();
     void configHotReloadAndProportionalPlacement();
     void collisionSettingsAndStreamCaptureMode();
     void posixAutostartAndAudioHelpers();
@@ -2238,7 +2245,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.98"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.99"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -7692,7 +7699,7 @@ void TestCore::settingsSectionGuide() {
     };
     {
         SettingsDialog dialog(theme, QString(), Config::defaults());
-        checkDialog(dialog, 33);  // 31 张卡片 + 角色包页两块
+        checkDialog(dialog, 34);  // 32 张卡片 + 角色包页两块
         // makeCard 的卡片：说明紧跟标题（同一布局里的下一项）
         int checked = 0;
         for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle"))) {
@@ -7710,17 +7717,17 @@ void TestCore::settingsSectionGuide() {
             QCOMPARE(layout->indexOf(title) + 1, layout->indexOf(desc));
             ++checked;
         }
-        QCOMPARE(checked, 31);
+        QCOMPARE(checked, 32);
     }
     {
-        // 配置里有一家翻译供应商 → 供应商小卡也带说明（34 = 33 + 1）
+        // 配置里有一家翻译供应商 → 供应商小卡也带说明（35 = 34 + 1）
         Config withProvider = Config::defaults();
         TranslationProvider provider;
         provider.id = QStringLiteral("baidu");
         provider.type = QStringLiteral("baidu");
         withProvider.translationProviders.append(provider);
         SettingsDialog dialog(theme, QString(), withProvider);
-        checkDialog(dialog, 34);
+        checkDialog(dialog, 35);
     }
 
     // 3) 说明进搜索索引：「缩回去」只出现在「边缘探头」的说明里（标题与控件文案里都没有），
@@ -11656,6 +11663,59 @@ void TestCore::personaTemplateAndScopedPhrases() {
              QStringLiteral("DSH 专属"));
 }
 
+void TestCore::perEventPhraseEditorsAndSearchExpand() {
+    using namespace pet;
+    QVERIFY(persona::dialogueEventLabel(QStringLiteral("thinking")) == QStringLiteral("思考"));
+    QCOMPARE(persona::dialogueEventLabel(QStringLiteral("unknown.key")),
+             QStringLiteral("unknown.key"));
+    QVERIFY(personatemplate::dialogueParamsHint(QStringLiteral("activity.search"))
+                .contains(QStringLiteral("{tool}")));
+    QVERIFY(personatemplate::dialogueParamsHint(QStringLiteral("activity.search"))
+                .contains(QStringLiteral("仅在上游记录提供时可用")));
+    QVERIFY(personatemplate::dialogueParamsHint(QStringLiteral("nonexistent")).isEmpty());
+
+    const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT))
+                               .filePath(QStringLiteral("assets"));
+    Config cfg;
+    cfg.dialogueMode = QStringLiteral("custom");
+    SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                          assets, cfg);
+    auto *toggle = dialog.findChild<QToolButton *>(QStringLiteral("dialoguePhrasesGroupToggle"));
+    auto *jsonEdit = dialog.findChild<QPlainTextEdit *>(QStringLiteral("dialoguePhrasesEdit"));
+    auto *thinking = dialog.findChild<QPlainTextEdit *>(QStringLiteral("phraseEdit_thinking"));
+    auto *search = dialog.findChild<QPlainTextEdit *>(QStringLiteral("phraseEdit_activity.search"));
+    auto *searchBox = dialog.findChild<QLineEdit *>(QStringLiteral("settingsSearch"));
+    QVERIFY(toggle != nullptr && jsonEdit != nullptr && thinking != nullptr && search != nullptr);
+    QVERIFY(searchBox != nullptr);
+    QVERIFY(!toggle->isChecked());  // 默认折叠（旧版同口径）
+    QVERIFY(thinking->placeholderText().contains(QStringLiteral("留空使用基础模式台词")));
+    QVERIFY(search->placeholderText().contains(QStringLiteral("{tool}")));
+
+    // 逐事件框编辑 → 同步回 JSON 与保存配置；JSON 编辑 → 反填逐事件框。
+    thinking->setPlainText(QStringLiteral("自定义思考一\n自定义思考二"));
+    QVERIFY(jsonEdit->toPlainText().contains(QStringLiteral("自定义思考一")));
+    QVERIFY(jsonEdit->toPlainText().contains(QStringLiteral("自定义思考二")));
+    jsonEdit->setPlainText(QStringLiteral(R"({"global":{"done.success":["完工啦"]}})"));
+    QCOMPARE(thinking->toPlainText(), QString());
+    auto *done = dialog.findChild<QPlainTextEdit *>(QStringLiteral("phraseEdit_done.success"));
+    QVERIFY(done != nullptr);
+    QCOMPARE(done->toPlainText(), QStringLiteral("完工啦"));
+
+    // 搜索命中逐事件文案 → 自动展开折叠组。
+    searchBox->setText(QStringLiteral("逐事件文案"));
+    QVERIFY(toggle->isChecked());
+
+    Config captured;
+    bool applied = false;
+    QObject::connect(&dialog, &SettingsDialog::settingsApplied,
+                     [&](const Config &c) { captured = c; applied = true; });
+    dialog.accept();
+    QVERIFY(applied);
+    QCOMPARE(captured.dialoguePhrases.value(QStringLiteral("global")).toObject()
+                 .value(QStringLiteral("done.success")).toArray().at(0).toString(),
+             QStringLiteral("完工啦"));
+}
+
 void TestCore::configHotReloadAndProportionalPlacement() {
     using namespace pet;
     // 1) 比例坐标往返与钳回
@@ -13607,6 +13667,237 @@ void TestCore::chatInputMultiLinePasteAndChips() {
     QCOMPARE(window.pendingAttachmentCount(), 0);
     QCOMPARE(window.findChildren<QFrame *>(QStringLiteral("chatAttachmentChip")).size(), 0);
     window.close();
+}
+
+void TestCore::localEmotionTtsServiceChain() {
+    using namespace pet;
+    QCOMPARE(LocalEmotionTts::defaultEndpoint(), QStringLiteral("http://127.0.0.1:9880"));
+    QCOMPARE(LocalEmotionTts::pickVoice(QStringLiteral("好女孩……")), QStringLiteral("happy-06"));
+    QCOMPARE(LocalEmotionTts::pickVoice(QStringLiteral("再陪你一会儿。")), QStringLiteral("sad-03"));
+    QVERIFY(LocalEmotionTts::pickVoice(QStringLiteral("晚安，做个好梦。")).startsWith(QStringLiteral("sad-")));
+    QVERIFY(LocalEmotionTts::pickVoice(QStringLiteral("哼，才不理你呢。")).startsWith(QStringLiteral("angry-")));
+    QCOMPARE(LocalEmotionTts::pickVoice(QStringLiteral("今天也要认真工作呀。")), QStringLiteral("happy-01"));
+    QVERIFY(LocalEmotionTts::pickVoice(QStringLiteral("这是什么意思？")).startsWith(QStringLiteral("neutral-")));
+    const QString stable = LocalEmotionTts::pickVoice(QStringLiteral("一起加油吧！"));
+    QCOMPARE(LocalEmotionTts::pickVoice(QStringLiteral("一起加油吧！")), stable);
+    QVERIFY(stable.startsWith(QStringLiteral("happy-")));
+    const int slot = stable.mid(stable.indexOf(QLatin1Char('-')) + 1).toInt();
+    QVERIFY(slot >= 1 && slot <= 8);
+    const QJsonObject body = QJsonDocument::fromJson(LocalEmotionTts::buildTtsBody(
+                                 QStringLiteral("一起加油吧！"))).object();
+    QCOMPARE(body.value(QStringLiteral("text")).toString(), QStringLiteral("一起加油吧！"));
+    QCOMPARE(body.value(QStringLiteral("voice")).toString(), stable);
+
+    // 经典文本缓存：空文件 / 声明长度大于实际字节的半截 wav 都不算可播。
+    QTemporaryDir cache;
+    QVERIFY(cache.isValid());
+    auto wav = [](int declaredLength) {
+        QByteArray out("RIFF");
+        const quint32 v = static_cast<quint32>(declaredLength);
+        out.append(static_cast<char>(v & 0xff)).append(static_cast<char>((v >> 8) & 0xff))
+           .append(static_cast<char>((v >> 16) & 0xff)).append(static_cast<char>((v >> 24) & 0xff));
+        out.append("WAVE");
+        out.append(8, '\0');
+        return out;
+    };
+    const QString good = selftalkvoice::classicCachePath(cache.path(), QStringLiteral("测试台词"));
+    const QString bad = selftalkvoice::classicCachePath(cache.path(), QStringLiteral("半截台词"));
+    QVERIFY(QDir().mkpath(QFileInfo(good).absolutePath()));
+    {
+        QFile f(good);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(wav(12));  // 20 字节，声明 12 + 8 = 20，自洽
+    }
+    {
+        QFile f(bad);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(wav(100));  // 声明长度远超实际 → 残片
+    }
+    QVERIFY(LocalEmotionTts::hasPlayableAudio(good));
+    QVERIFY(!LocalEmotionTts::hasPlayableAudio(bad));
+    QVERIFY(selftalkvoice::isClassicCached(cache.path(), QStringLiteral("测试台词")));
+    QVERIFY(!selftalkvoice::isClassicCached(cache.path(), QStringLiteral("半截台词")));
+    QString publishError;
+    QVERIFY(!LocalEmotionTts::publishWav(cache.path(), QStringLiteral("半截台词"),
+                                         wav(100), &publishError));
+    QVERIFY(publishError.contains(QStringLiteral("残片")));
+    QVERIFY(LocalEmotionTts::publishWav(cache.path(), QStringLiteral("半截台词"),
+                                        wav(12), &publishError));
+    QVERIFY(selftalkvoice::isClassicCached(cache.path(), QStringLiteral("半截台词")));
+
+    // /health 不就绪 → 只探测不发 /tts
+    FakeHttpServer unhealthy;
+    QVERIFY(unhealthy.listen());
+    unhealthy.handler = [](const QString &, const QString &path, const QByteArray &) {
+        if (path == QStringLiteral("/health"))
+            return httpResponse(200, "application/json", R"({"ok":false})");
+        return httpResponse(500, "text/plain", "should not be called");
+    };
+    LocalEmotionTts tts;
+    QSignalSpy health(&tts, &LocalEmotionTts::healthChecked);
+    QSignalSpy done(&tts, &LocalEmotionTts::result);
+    QVERIFY(tts.checkEndpoint(unhealthy.baseUrl()));
+    QTRY_COMPARE(health.count(), 1);
+    QCOMPARE(health.at(0).at(0).toBool(), false);
+    QCOMPARE(unhealthy.requests.size(), 1);
+
+    // /health ok + /tts 返回合法 wav → 经典文本缓存落盘、sent voice 与 pickVoice 同源
+    FakeHttpServer healthy;
+    QVERIFY(healthy.listen());
+    QByteArray wavBody = wav(12);
+    healthy.handler = [&wavBody](const QString &method, const QString &path,
+                                 const QByteArray &body) {
+        if (path == QStringLiteral("/health"))
+            return httpResponse(200, "application/json", R"({"ok":true})");
+        if (path == QStringLiteral("/tts") && method == QStringLiteral("POST") && !body.isEmpty())
+            return httpResponse(200, "audio/wav", wavBody);
+        return httpResponse(404, "text/plain", "bad");
+    };
+    QCOMPARE(LocalEmotionTts::pickVoice(QStringLiteral("好女孩……")), QStringLiteral("happy-06"));
+    QVERIFY(tts.synthesize(healthy.baseUrl(), QStringLiteral(" 好女孩…… "), cache.path()));
+    QTRY_COMPARE(done.count(), 1);
+    QCOMPARE(done.at(0).at(0).toBool(), true);
+    QCOMPARE(done.at(0).at(1).toString(), QStringLiteral("好女孩……"));
+    QCOMPARE(done.at(0).at(2).toString(),
+             selftalkvoice::classicCachePath(cache.path(), QStringLiteral("好女孩……")));
+    QCOMPARE(healthy.requests.size(), 2);
+    QCOMPARE(healthy.requests.at(1).first, QStringLiteral("POST"));
+    QCOMPARE(healthy.requests.at(1).second, QStringLiteral("/tts"));
+    const QJsonObject sent = QJsonDocument::fromJson(healthy.bodies.at(1)).object();
+    QCOMPARE(sent.value(QStringLiteral("text")).toString(), QStringLiteral("好女孩……"));
+    QCOMPARE(sent.value(QStringLiteral("voice")).toString(), QStringLiteral("happy-06"));
+    QVERIFY(selftalkvoice::isClassicCached(cache.path(), QStringLiteral("好女孩……")));
+    QVERIFY(!selftalkvoice::pendingClassicLines(
+                cache.path(), QStringList{QStringLiteral("好女孩……"), QStringLiteral("新句子")}, {})
+                 .contains(QStringLiteral("好女孩……")));
+
+    // /tts 返回残片 → 报失败、不留缓存
+    wavBody = wav(300);
+    QVERIFY(tts.synthesize(healthy.baseUrl(), QStringLiteral("失败台词"), cache.path()));
+    QTRY_COMPARE(done.count(), 2);
+    QCOMPARE(done.at(1).at(0).toBool(), false);
+    QVERIFY(!selftalkvoice::isClassicCached(cache.path(), QStringLiteral("失败台词")));
+}
+
+void TestCore::settingsProcessIsolationContract() {
+    using namespace pet;
+    // 1) 配置键：默认开、可显式关闭
+    Config cfg = Config::defaults();
+    QVERIFY(cfg.settingsProcessIsolation);
+    cfg.settingsProcessIsolation = false;
+    QVERIFY(!Config::fromJson(cfg.toJson()).settingsProcessIsolation);
+    cfg.settingsProcessIsolation = true;
+    QVERIFY(Config::fromJson(cfg.toJson()).settingsProcessIsolation);
+    QVERIFY(Config::fromJson(QJsonObject{}).settingsProcessIsolation);
+
+    // 2) settings.lock 单实例
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY2(!settingsprocess::isRunning(dir.path()), "fresh dir reports running");
+    {
+        auto lock = settingsprocess::acquireLock(dir.path());
+        QVERIFY2(lock != nullptr, qPrintable(QStringLiteral("lock failed, path=%1, exists=%2")
+                                                 .arg(settingsprocess::lockPath(dir.path()))
+                                                 .arg(QFileInfo::exists(settingsprocess::lockPath(dir.path())))));
+        QVERIFY(settingsprocess::isRunning(dir.path()));
+        QVERIFY(settingsprocess::acquireLock(dir.path()) == nullptr);
+        lock->unlock();
+    }
+    QVERIFY2(!QFile::exists(settingsprocess::lockPath(dir.path())), "lock file left after unlock");
+    QVERIFY(!settingsprocess::isRunning(dir.path()));
+
+    // 3) 指令文件：写一次消费一次（消费即删）
+    QVERIFY(settingsprocess::consumeCommand(dir.path()).isEmpty());
+    QVERIFY(settingsprocess::writeCommand(dir.path(), QStringLiteral("apply_settings_reset")));
+    QCOMPARE(settingsprocess::consumeCommand(dir.path()),
+             QStringLiteral("apply_settings_reset"));
+    QVERIFY(settingsprocess::consumeCommand(dir.path()).isEmpty());
+
+    // 4) --settings-page 侧栏定位
+    SettingsDialog dlg(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                       QString(), Config::defaults());
+    QVERIFY(dlg.selectPage(QStringLiteral("Agent 联动")));
+    QVERIFY(!dlg.selectPage(QStringLiteral("没有这一页")));
+    QVERIFY(!dlg.selectPage(QString()));
+
+    // 5) 提权防环：设置子进程不参与主进程提权分流
+    const QString cfgPath = QDir(dir.path()).filePath(QStringLiteral("cpp-config.json"));
+    {
+        QFile file(cfgPath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"run_elevated":true})");
+    }
+    QVERIFY(!elevation::shouldRelaunchElevated(
+        cfgPath, QStringList{QStringLiteral("whale-pet-cpp.exe"), QStringLiteral("--settings")},
+        false, true));
+    QVERIFY(elevation::shouldRelaunchElevated(
+        cfgPath, QStringList{QStringLiteral("whale-pet-cpp.exe")}, false, true));
+}
+
+void TestCore::settingsSearchAliasesNoDuplicatesAndCoverage() {
+    using namespace pet;
+    QSet<QString> aliasKeys;
+    for (const auto &pair : settingssearch::aliases()) {
+        QVERIFY2(!aliasKeys.contains(pair.first),
+                 qPrintable(QStringLiteral("重复别名：") + pair.first));
+        aliasKeys.insert(pair.first);
+    }
+    QList<settingssearch::Entry> entries;
+    const QStringList keys = {
+        QStringLiteral("autostart"),
+        QStringLiteral("proScreenPreset"),
+        QStringLiteral("proScreenEnabled"),
+        QStringLiteral("collisionMassScale"),
+        QStringLiteral("collisionRestitution"),
+        QStringLiteral("translationCredEdit_baidu_0"),
+        QStringLiteral("translationCredEdit_baidu_llm_1"),
+        QStringLiteral("translationCredEdit_aliyun_2"),
+        QStringLiteral("translationProviderAdd"),
+    };
+    for (const QString &key : keys)
+        entries.append({key, QString(), 0, QString()});
+    auto hits = [&](const QString &query) {
+        const QStringList list = settingssearch::findMatches(entries, query);
+        return QSet<QString>(list.begin(), list.end());
+    };
+    QVERIFY(hits(QStringLiteral("怎么开机启动")).contains(QStringLiteral("autostart")));
+    QVERIFY(hits(QStringLiteral("开启主动识屏")).contains(QStringLiteral("proScreenPreset")));
+    QVERIFY(hits(QStringLiteral("开启主动识屏")).contains(QStringLiteral("proScreenEnabled")));
+    QVERIFY(hits(QStringLiteral("质量倍率")).contains(QStringLiteral("collisionMassScale")));
+    QVERIFY(hits(QStringLiteral("弹性")).contains(QStringLiteral("collisionRestitution")));
+    QVERIFY(hits(QStringLiteral("百度翻译"))
+                .contains(QStringLiteral("translationCredEdit_baidu_0")));
+    QVERIFY(hits(QStringLiteral("百度翻译")).contains(QStringLiteral("translationProviderAdd")));
+    QVERIFY(hits(QStringLiteral("百度大模型翻译"))
+                .contains(QStringLiteral("translationCredEdit_baidu_llm_1")));
+    QVERIFY(hits(QStringLiteral("阿里云翻译"))
+                .contains(QStringLiteral("translationCredEdit_aliyun_2")));
+
+    // 真实设置窗：配置了百度 + 阿里云供应商 → 搜服务名落到对应凭据框
+    Config cfg = Config::defaults();
+    TranslationProvider baidu;
+    baidu.id = QStringLiteral("p1");
+    baidu.type = QStringLiteral("baidu");
+    TranslationProvider aliyun;
+    aliyun.id = QStringLiteral("p2");
+    aliyun.type = QStringLiteral("aliyun");
+    cfg.translationProviders = {baidu, aliyun};
+    SettingsDialog dlg(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                       QString(), cfg);
+    auto *search = dlg.findChild<QLineEdit *>(QStringLiteral("settingsSearch"));
+    QVERIFY(search != nullptr);
+    search->setText(QStringLiteral("阿里云翻译"));
+    QStringList matchedNames;
+    for (QWidget *w : dlg.findChildren<QWidget *>()) {
+        if (w->property("searchMatch").toBool())
+            matchedNames.append(w->objectName());
+    }
+    // 首次命中落在组内代表控件（阿里云凭据框或添加供应商按钮），都算带到翻译供应商区。
+    QCOMPARE(matchedNames.size(), 1);
+    QVERIFY2(matchedNames.first().startsWith(QStringLiteral("translationCredEdit_aliyun"))
+                 || matchedNames.first() == QLatin1String("translationProviderAdd")
+                 || matchedNames.first() == QLatin1String("translationProviderType"),
+             qPrintable(QStringLiteral("实际命中：") + matchedNames.first()));
 }
 
 QTEST_MAIN(TestCore)

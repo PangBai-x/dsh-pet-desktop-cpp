@@ -61,6 +61,8 @@ public:
     void syncDshBridgeCheck(bool on);
     /// 在线角色包页刷新（M4-T46）：打开/切换角色后同步「已安装」列表与指针徽标。
     void refreshPacks();
+    /// 独立设置进程 `--settings-page`：按侧栏页名定位；找不到返回 false。
+    bool selectPage(const QString &pageName);
 
     // ---- 更新页（M4-T41，旧版 update_settings.UpdatePage 口径）----
     /// 检查开始（禁用按钮；已有检查进行中时也用它恢复界面状态）。
@@ -181,6 +183,13 @@ private:
     QString m_currentDialogueScope = QStringLiteral("global");
     QStringList m_dialogueAgentKeys;
     QString m_dialoguePhrasesInitial;
+    // 逐事件文案编辑框（R42 / 旧版「自定义台词（逐事件文案）」可折叠组）：
+    // 与 m_dialoguePhrasesEdit JSON 同源，编辑任一侧另一侧即时同步。
+    QHash<QString, QPlainTextEdit *> m_phraseEdits;
+    QHash<QString, QWidget *> m_phraseRows;
+    QWidget *m_phrasesBody = nullptr;
+    QToolButton *m_phrasesToggle = nullptr;
+    bool m_syncingPhraseEdits = false;
     QCheckBox *m_agentDsh = nullptr;
     QLineEdit *m_pnpmBin = nullptr;
     QSpinBox *m_voiceMaxSeconds = nullptr;
@@ -427,6 +436,8 @@ private:
     void onImportConfig();
     void closeAfterExternalWrite();
     void onDialogueScopeChanged();
+    void reloadPhraseEditsFromJson();
+    void syncJsonFromPhraseEdits();
     void onExportPersonaTemplate();
     void onImportPersonaTemplate();
     QJsonObject mergedDialoguePhrases(QString *error = nullptr) const;

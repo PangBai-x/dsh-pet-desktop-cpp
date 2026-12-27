@@ -26,4 +26,8 @@ ImportResult parseTemplate(const QString &json);
 /// 全部内置事件键（按字母序）。
 QStringList eventKeys();
 
+/// 逐事件文案编辑框的「可用参数」提示（对齐旧版 `modern_settings_dialog.dialogue_params_hint`）：
+/// 区分保证注入与条件注入（仅上游记录提供时可用），未知事件返回空串。
+QString dialogueParamsHint(const QString &key);
+
 }  // namespace pet::personatemplate

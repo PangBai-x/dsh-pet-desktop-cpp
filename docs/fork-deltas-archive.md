@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 371 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 372 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -384,6 +384,7 @@
 | R40 / 12-27 · C++（Qt 6.12）重构 M4-T109——第八轮旧版差距 A1–A4：提醒队列溢出裁决 / 免打扰汇总走队列 / 自言自语避让提醒 / 抑制解除恢复（4.4.196） | 2026-12-27 | R40 第八轮旧版差距 12 项收尾 | v4.4.196 |
 | R40 / 12-27 · C++（Qt 6.12）重构 M4-T110——第八轮旧版差距 B5–B12（4.4.197） | 2026-12-27 | R40 第八轮旧版差距 12 项收尾 | v4.4.197 |
 | R41 / 12-27 · C++（Qt 6.12）重构 M4-T111——第九轮旧版差距 P0–P3 全量收尾（4.4.198） | 2026-12-27 | R41 第九轮旧版差距全量收尾（4.4.198） | v4.4.198 |
+| R42 / 12-27 · C++（Qt 6.12）重构 M4-T112——逐事件自定义台词框 / 本地情绪音色服务尝试链 / 设置页独立进程隔离 / 搜索别名补齐（4.4.199） | 2026-12-27 | R42 第十轮旧版差距 4 项收尾（4.4.199） | v4.4.199 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3030,6 +3031,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **聊天/录音/语音**：新增听写待定状态 `m_pendingVoiceDictation` 跨异步转写保持；转写结果改走 `ChatWindow::insertTranscript` 追加草稿，`restoreInput` 保持覆盖语义；取消录音按钮、录音中显示/转写中禁用、失败恢复输入界面；录音期间 `VoiceChannel::setSuppressed(true)` 全局抑制所有朗读（含报时/节日/抽签/待办/自言自语），取消/结束/失败解除；录音/朗读/生成在关窗时收口；发送前向 DSH 强制 `ResolveOnly` 解析当前槽位，槽位切换后重置会话与投影并重发，激活聊天窗与连接变更重解析；错误气泡重试复用上一条消息且原地转失败气泡；工具活动打断正文块时补换行对齐 Web 朗读文本；`ReplySpeechReader::feed` 按来源替换排队句子并按优先级稳定排序；`VoiceChannel::precache` 独立 `DshTts` 预合成队列，报时/每日一签提前合成；识屏选图期间暂停屏幕监视器并在恢复时重启。
 - **功能与 UI**：天气添加城市总是切到新城市并显示，删除城市/设置保存按城市清单清理 `weatherCityCodes`（`Weather::retainCodesForCities`）；`PersonaTemplate` 集成旧版全部元数据（`_说明` / variables / upstream / entries 的 description、sources、parameters、displayHint），设置页导出空白脚手架（不携带当前配置）、导入后切到自定义模式并清空导入框；设置搜索补齐旧版口语别名并支持 Enter/↓ 下一项、↑ 上一项；自拍图目录按旧版语义：空/失效绝对目录走纯文本，相对路径按 assets 解析；主动隐藏桌宠后托盘提示恢复方法（右键隐藏同径）；设置页补 `on_top` 窗口置顶行；聊天窗头部补侧栏开关；快捷聊天气泡使用 `self_talk_bubble_style` 预设配色/圆角。
 - **测试与验证**：`test_core` 补 slot0/嵌套/音量导入、重置保留身份、搜索别名、台词模板元数据、录音取消按钮与侧栏开关断言；`test_voice` 补来源替换与优先级排队；`test_weather` 补城市编码清理；全量构建通过；十二套 QtTest **304 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS / 0 FAIL**。全量 pytest 在本机受缺少角色视频素材影响出现既有 `test_animation_prewarm_phase2` 失败，且长跑进程在约 60% 触发既有原生崩溃（见 scripts/run_full_suite.py 注释），未归因于本轮改动。
+
+### ▌R42 · 第十轮旧版差距 4 项收尾（4.4.199）
+
+**R42 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T112——逐事件自定义台词框 / 本地情绪音色服务尝试链 / 设置页独立进程隔离 / 搜索别名补齐（4.4.199）**。用户口径「全部开始做吧」（承接第五轮只读差集排查；排除已退役功能与 Python 架构专属项）：
+
+- **逐事件自定义台词文本框（旧版 `modern_settings_dialog.CollapsibleGroup("自定义台词（逐事件文案））"`）**：`PersonaPhrases::dialogueEventLabel` 与 `PersonaTemplate::dialogueParamsHint` 提供中文事件标签与 `{param}（中文名）` 参数提示（含「仅在上游记录提供时可用」）；`SettingsDialog` 在 Agent 联动页新增默认折叠的「自定义台词（逐事件文案）」卡片，逐事件一个 `QPlainTextEdit`（`phraseEdit_<key>`），与既有自定义台词 JSON 双向同步、Agent scope 切换和模板导入同步，搜索命中组内任一项或组标题即自动展开；`SettingsSectionGuide` 补分组说明（卡片总数 31 → 32）。
+- **台词预缓存本地情绪音色服务尝试链（旧版 `pet/voice/self_talk.py` 的 `DSH_PET_TTS_URL` 覆盖模式）**：新增 `core/LocalEmotionTts`（`defaultEndpoint` / `envEndpoint` / `pickVoice` / `buildTtsBody` / `hasPlayableAudio` / `publishWav` + `checkEndpoint` / `synthesize`）：仅当环境变量 `DSH_PET_TTS_URL` 显式给出地址时先 GET `/health`（`{"ok":true}`），再 POST `/tts` `{"text", "voice": pickVoice(text)}`；`pickVoice` 对齐 `VOICE_BY_TEXT` + 情绪提示词 + MD5 稳定槽位（`happy/neutral/sad/angry-01..08`）；产物按经典文本缓存 `<cacheDir>/self_talk_voice/<md5前16位>.wav` 原子落盘并核对 wav 声明长度；`/health` 不可用或单句失败均有显式日志，离线自动落回 EdgeTts 合成链（issue #305 口径），连着 DSH 仍整体让路。`SelfTalkVoice` 补 `isClassicCached` / `pendingClassicLines`（忽略 `.tmp-` 临时文件与残片），`isCached` 改用完整音频校验。
+- **设置页独立进程隔离（旧版 `settings_process_isolation` + `pet/app.py --settings`）**：`Config` 新增 `settings_process_isolation`（默认 true，经 `toJson` / `fromJson` / `LegacyConfigImport`）；新增 `core/SettingsProcess`（`settings.lock` 单实例 + `settings-command.json` 消费即删 + `launchDetached`）；`main.cpp` 新增 `--settings` / `--settings-page <page>` 分支，不占 `instance.lock`、不导入 `AppController`，直读/直写 `cpp-config.json`，主进程经既有 `ConfigWatcher` 热重载，重置/导入另写 `apply_settings_reset` 指令；`AppController::tryOpenSettingsProcess` 负责拉起、重复打开提示、气泡抑制与 1s 存活/指令轮询，启动失败回退进程内设置窗；`SettingsDialog::selectPage` 支持 `--settings-page`；`elevation::shouldRelaunchElevated` 排除 `--settings` / `--uninstall-cleanup` / `--self-test` 防提权重启环。
+- **设置搜索别名与重复清理**：`SettingsSearch` 删除重复的「开机启动」项，补齐「开启主动识屏 / 质量倍率 / 弹性 / 百度翻译 / 百度大模型翻译 / 阿里云翻译」；为 `proScreenPreset` / `proScreenDwell` / `proScreenCooldown` 和翻译供应商凭据框补显式 objectName，使别名目标真正可命中。
+- **测试与验证**：`test_core` 新增 `perEventPhraseEditorsAndSearchExpand`、`localEmotionTtsServiceChain`、`settingsProcessIsolationContract`、`settingsSearchAliasesNoDuplicatesAndCoverage`（含假 HTTP 服务覆盖 `/health` 与 `/tts`、残片拒绝、锁与指令通道、提权防环、真实搜索窗命中）；全量编译通过；十二套 QtTest **308 passed / 0 failed / 4 skipped**；部署目录真实平台 `whale-pet-cpp --self-test` **124 PASS / 0 FAIL**；版本 `pet/__init__.py` 4.4.199、`cpp/CMakeLists.txt` 0.15.99、`test_core` `x-pet-client-version` 断言同步。真机验收项仍按 M4-T105 清单保留，未伪造结论。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

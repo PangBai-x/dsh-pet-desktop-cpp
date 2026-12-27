@@ -25,6 +25,13 @@ bool shouldRelaunchElevated(const QString &configPath, const QStringList &argv,
                             bool admin, bool windows) {
     if (!windows || hasAttemptFlag(argv) || admin)
         return false;
+    // 设置子进程 / 卸载清理 / 自检是独立子命令，不参与主进程提权链（防环）。
+    for (int i = 1; i < argv.size(); ++i) {
+        if (argv.at(i) == QLatin1String("--settings")
+            || argv.at(i) == QLatin1String("--uninstall-cleanup")
+            || argv.at(i) == QLatin1String("--self-test"))
+            return false;
+    }
     QFile file(configPath);
     if (!file.open(QIODevice::ReadOnly))
         return false;  // 首次运行无配置 = 开关默认关

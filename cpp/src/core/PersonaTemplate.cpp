@@ -9,13 +9,6 @@
 
 namespace pet::personatemplate {
 
-QStringList eventKeys() {
-    const QJsonObject preset = persona::builtinPreset(QStringLiteral("legacy"));
-    QStringList keys = preset.keys();
-    keys.sort();
-    return keys;
-}
-
 namespace {
 QJsonObject dataObject(const char *json) {
     return QJsonDocument::fromJson(QByteArray(json)).object();
@@ -29,6 +22,36 @@ QStringList stringList(const QJsonObject &obj, const QString &key) {
     return out;
 }
 }  // namespace
+
+QStringList eventKeys() {
+    const QJsonObject preset = persona::builtinPreset(QStringLiteral("legacy"));
+    QStringList keys = preset.keys();
+    keys.sort();
+    return keys;
+}
+
+QString dialogueParamsHint(const QString &key) {
+    const QJsonObject params = dataObject(data::kParametersJson);
+    const QStringList names = stringList(params, key);
+    if (names.isEmpty())
+        return QString();
+    const QJsonObject variables = dataObject(data::kVariablesJson);
+    QStringList parts;
+    QStringList conditional;
+    for (const QString &name : names) {
+        const QString desc = variables.value(name).toString();
+        const int paren = desc.indexOf(QStringLiteral("（"));
+        const QString label = paren > 0 ? desc.left(paren).trimmed() : desc.trimmed();
+        parts.append(QStringLiteral("{%1}（%2）").arg(name, label.isEmpty() ? name : label));
+        if (desc.contains(QStringLiteral("上游记录提供时可用")))
+            conditional.append(QStringLiteral("{%1}").arg(name));
+    }
+    QString text = parts.join(QStringLiteral("、"));
+    if (!conditional.isEmpty())
+        text += QStringLiteral("；其中 ") + conditional.join(QStringLiteral("、"))
+                + QStringLiteral(" 仅在上游记录提供时可用");
+    return text;
+}
 
 QJsonObject buildTemplate(const QJsonObject &phrases, const QString &mode,
                           const QStringList &agentKeys) {

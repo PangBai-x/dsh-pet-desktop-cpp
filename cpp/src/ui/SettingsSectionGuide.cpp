@@ -80,6 +80,8 @@ const struct {
     // Agent 联动
     {QStringLiteral("表达风格"),
      QStringLiteral("它说话是什么风格，以及一份可以整体替换的文案模板。")},
+    {QStringLiteral("自定义台词（逐事件文案）"),
+     QStringLiteral("每个事件各说什么，逐条改；留空的事件沿用基础模式台词，与自定义台词 JSON 同步。")},
     {QStringLiteral("Agent 联动"),
      QStringLiteral("让桌宠知道你正在用哪些 AI 编程助手（DSH、Claude Code、Cursor、OpenCode 等），"
                     "并在它们干活时搭话。")},

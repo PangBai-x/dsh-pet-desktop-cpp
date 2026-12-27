@@ -64,6 +64,7 @@
 #include "core/Physics.h"
 #include "core/QtEnvSanitizer.h"
 #include "core/ReplySpeechReader.h"
+#include "core/SettingsProcess.h"
 #include "core/SpeechText.h"
 #include "core/UninstallCleanup.h"
 #include "core/WindowHider.h"
@@ -1042,11 +1043,18 @@ int main(int argc, char *argv[]) {
                                         QStringLiteral("执行卸载清理后退出（由卸载器调用）"));
     const QCommandLineOption purgeOpt(QStringLiteral("purge"),
                                       QStringLiteral("卸载清理时彻底清除个人数据与凭据"));
+    const QCommandLineOption settingsOpt(QStringLiteral("settings"),
+                                         QStringLiteral("独立设置进程入口（单实例、直接读写配置）"));
+    const QCommandLineOption settingsPageOpt(QStringLiteral("settings-page"),
+                                             QStringLiteral("独立设置进程打开后定位的侧栏页"),
+                                             QStringLiteral("page"));
     parser.addOption(selfTestOpt);
     parser.addOption(assetsOpt);
     parser.addOption(dataOpt);
     parser.addOption(cleanupOpt);
     parser.addOption(purgeOpt);
+    parser.addOption(settingsOpt);
+    parser.addOption(settingsPageOpt);
     parser.process(app);
 
     const pet::LaunchPaths paths{pet::resolveDataDir(parser.value(dataOpt)),
@@ -1089,6 +1097,53 @@ int main(int argc, char *argv[]) {
         const bool ok = runSelfTest(paths);
         pet::uninstallLogging();
         return ok ? 0 : 1;
+    }
+
+    // 独立设置进程（旧版 settings_process_isolation）：不导入 AppController、不占
+    // instance.lock；用 settings.lock 单实例，保存直写 cpp-config.json，主进程经
+    // ConfigWatcher 热重载；重置/导入另写指令文件通知主进程对齐运行态。
+    if (parser.isSet(settingsOpt)) {
+        auto settingsLock = pet::settingsprocess::acquireLock(paths.dataDir);
+        if (!settingsLock) {
+            qInfo() << "独立设置进程已在运行，退出";
+            pet::uninstallLogging();
+            return 0;
+        }
+        pet::ConfigStore store(paths.dataDir);
+        if (!store.load())
+            qWarning().noquote() << "独立设置进程读取配置失败：" << store.lastError();
+        const QStringList roots = pet::charroots::legacyRoots(pet::legacy::roamingBaseDir());
+        pet::SettingsDialog dialog(
+            pet::uitheme::themeForCharacter(store.config().character, QString(), {}),
+            paths.assetsDir, store.config(), paths.dataDir, roots);
+        dialog.setConfigFilePath(store.filePath());
+        dialog.setWindowTitle(QStringLiteral("鲸鱼娘 · 设置"));
+        dialog.setSaveHandler([&store](const pet::Config &cfg) {
+            store.config() = cfg;
+            if (!store.save()) {
+                qWarning().noquote() << "独立设置进程保存失败：" << store.lastError();
+                return false;
+            }
+            qInfo().noquote() << "独立设置进程已保存配置";
+            return true;
+        });
+        QObject::connect(&dialog, &pet::SettingsDialog::externalConfigWritten,
+                         [&paths]() {
+            if (!pet::settingsprocess::writeCommand(
+                    paths.dataDir, QStringLiteral("apply_settings_reset")))
+                qWarning() << "写入设置进程重置指令失败";
+        });
+        const QString page = parser.value(settingsPageOpt);
+        if (!page.isEmpty() && !dialog.selectPage(page))
+            qWarning().noquote() << "未找到设置页：" << page;
+        dialog.show();
+        dialog.raise();
+        dialog.activateWindow();
+        const int rc = app.exec();
+        qInfo() << "独立设置进程退出，退出码" << rc;
+        settingsLock.reset();
+        pet::uninstallLogging();
+        return rc;
     }
 
     // 提权分流（M4-T50，旧版 pet/elevation.py）：读主配置 cpp-config.json 的
