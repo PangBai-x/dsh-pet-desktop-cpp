@@ -52,6 +52,9 @@ class ChatPetLink {
 public:
     /// 气泡上屏：返回 false = 气泡位被占 / 桌宠不可用，没上屏。
     using BubbleFn = std::function<bool(const QString &text, bool hold, int durationMs)>;
+    /// 带来源徽标 / 分源配色的气泡上屏（live / 主动搭话用；未设置时退回 BubbleFn）。
+    using TaggedBubbleFn = std::function<bool(const QString &text, bool hold, int durationMs,
+                                              const QString &subtitle, const QString &accent)>;
     /// 绑定的气泡念完了：只有当前气泡仍是 ``boundText`` 才收（被新内容顶掉时不关别人的）。
     using DismissFn = std::function<void(const QString &boundText)>;
     /// 解绑时恢复气泡剩余倒计时（气泡按兜底时长自己收）。
@@ -66,6 +69,7 @@ public:
     using PendingFn = std::function<bool()>;
 
     void setBubbleHandler(BubbleFn fn) { m_bubble = std::move(fn); }
+    void setTaggedBubbleHandler(TaggedBubbleFn fn) { m_taggedBubble = std::move(fn); }
     void setDismissHandler(DismissFn fn) { m_dismiss = std::move(fn); }
     void setReleaseHoldHandler(ReleaseHoldFn fn) { m_releaseHold = std::move(fn); }
     void setClickLockHandler(ClickLockFn fn) { m_clickLock = std::move(fn); }
@@ -92,14 +96,23 @@ public:
     /// 朗读被停掉（用户停止 / 开始录音 / 关掉「念出回复」）：立即解绑。
     void speechStopped();
 
+    /// live / 主动搭话等非对话窗来源的语音绑定气泡（4.4.69）：与回复共用同一套
+    /// 「暂停倒计时 + 锁点击 + 末句念完收起」口径，可携带来源 subtitle 与分源 accent。
+    /// 返回 false = 气泡未上屏（提醒占位 / 桌宠不可用 / 空文本）。
+    bool showSpeechBoundBubble(const QString &text, bool speechPending = true,
+                               const QString &subtitle = QString(),
+                               const QString &accent = QString());
+
     bool bound() const { return !m_boundText.isEmpty(); }
     QString boundText() const { return m_boundText; }
 
 private:
     void abortBound();
-    bool bindSpeechBound(const QString &text);
+    bool bindSpeechBound(const QString &text, const QString &subtitle = QString(),
+                         const QString &accent = QString());
 
     BubbleFn m_bubble;
+    TaggedBubbleFn m_taggedBubble;
     DismissFn m_dismiss;
     ReleaseHoldFn m_releaseHold;
     ClickLockFn m_clickLock;

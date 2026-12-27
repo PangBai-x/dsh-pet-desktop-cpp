@@ -152,8 +152,28 @@ void ChatPetLink::abortBound() {
         m_releaseHold();
 }
 
-bool ChatPetLink::bindSpeechBound(const QString &text) {
-    if (!m_bubble || !m_bubble(text, true, speechBoundMs(text)))
+bool ChatPetLink::showSpeechBoundBubble(const QString &text, bool speechPending,
+                                        const QString &subtitle, const QString &accent) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty() || (!m_taggedBubble && !m_bubble))
+        return false;
+    // 一个气泡位：新气泡上屏成功即顶掉旧气泡 → bindSpeechBound 直接覆盖旧绑定与
+    // 点击锁（旧气泡已不在，无需恢复其倒计时）；上屏失败则保留旧绑定不动。
+    // speechPending=false 时旧版不额外暂停自动隐藏；本移植的绑定气泡统一按
+    // 「等语音末句」暂停倒计时（调用方均为朗读路径，传 true）。
+    Q_UNUSED(speechPending);
+    return bindSpeechBound(trimmed, subtitle, accent);
+}
+
+bool ChatPetLink::bindSpeechBound(const QString &text, const QString &subtitle,
+                                  const QString &accent) {
+    const int ms = speechBoundMs(text);
+    bool shown = false;
+    if (m_taggedBubble)
+        shown = m_taggedBubble(text, true, ms, subtitle, accent);
+    else if (m_bubble)
+        shown = m_bubble(text, true, ms);
+    if (!shown)
         return false;
     m_boundText = text;
     if (m_clickLock)

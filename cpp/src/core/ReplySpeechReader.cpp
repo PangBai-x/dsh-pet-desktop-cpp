@@ -26,14 +26,14 @@ bool ReplySpeechReader::enabled() const {
     return m_enabled();
 }
 
-void ReplySpeechReader::feed(const QString &text, const QString &sessionId,
+bool ReplySpeechReader::feed(const QString &text, const QString &sessionId,
                             const QString &entry, const QString &source, int priority) {
     if (!enabled())
-        return;
+        return false;
     m_manual = false;
     const QStringList sentences = speech::splitSentences(text, kMaxSentenceChars);
     if (sentences.isEmpty())
-        return;
+        return false;
     const QString sourceKey = source.trimmed();
     const int effectivePriority = priority >= 0 ? priority : (sourceKey.isEmpty() ? 0 : 2);
     // 只替换同源未播句；跨源按优先级稳定排序（同级保持先到先念），正在播的不打断。
@@ -51,6 +51,7 @@ void ReplySpeechReader::feed(const QString &text, const QString &sessionId,
     m_queue = kept;
     emit fed(static_cast<int>(sentences.size()));
     pump();
+    return true;
 }
 
 bool ReplySpeechReader::speakNow(const QString &text, const QString &sessionId,

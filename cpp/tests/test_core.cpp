@@ -88,6 +88,7 @@
 #include "core/AuthorAccounts.h"
 #include "core/CharacterAlias.h"
 #include "core/ChatLink.h"
+#include "core/ReplySpeechReader.h"
 #include "core/WindowHider.h"
 #include "core/ChatSessionPins.h"
 #include "core/PackRegistry.h"
@@ -516,11 +517,12 @@ private slots:
     void legacyParityRound44P1();
     // 4.4.202 第十三轮旧版差距收尾：多待机动画池 / 抛掷飞行加速 / GIF 逐帧延时 / manifest 分类与扁平目录
     void legacyParityRound45P2A();
-    // 4.4.204 第十三轮旧版差距收尾：聊天窗经典模式/会话管理/批量删除/无边框自绘标题栏与缩放
-// 4.4.203 第十三轮旧版差距收尾：功能激活设置进程冻结/待生效预览/设置页投影与写回
+    // 4.4.203 第十三轮旧版差距收尾：功能激活设置进程冻结/待生效预览/设置页投影与写回
     void legacyParityRound46P2B();
-    // 4.4.204 第十三轮旧版差距收尾：聊天窗无边框标题栏/边缘缩放/最小化/会话管理与批量删除
+    // 4.4.204 第十三轮旧版差距收尾：聊天窗经典模式/会话管理/批量删除/无边框自绘标题栏与缩放
     void legacyParityRound47P2C();
+    // 4.4.205 第十三轮旧版差距收尾：live/主动搭话语音绑定气泡、点击锁与「主动搭话」副标题
+    void legacyParityRound48P2D();
 };
 
 void TestCore::initTestCase() {
@@ -2265,7 +2267,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.104"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.105"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -14780,6 +14782,133 @@ void TestCore::legacyParityRound47P2C() {
     // 关闭按钮收窗。
     close->click();
     QTRY_VERIFY_WITH_TIMEOUT(!chat.isVisible(), 1000);
+}
+
+
+void TestCore::legacyParityRound48P2D() {
+    using namespace pet;
+
+    // ── 1) ChatLink 语音绑定气泡（带来源 subtitle / 分源 accent）──
+    struct TaggedCall {
+        QString text;
+        bool hold = false;
+        int ms = 0;
+        QString subtitle;
+        QString accent;
+    };
+    QList<TaggedCall> tagged;
+    QStringList dismissed;
+    QStringList locks;
+    bool allowed = true;
+    bool busy = false;
+    chatlink::ChatPetLink link;
+    link.setTaggedBubbleHandler([&](const QString &text, bool hold, int ms,
+                                    const QString &subtitle, const QString &accent) {
+        if (!allowed)
+            return false;
+        tagged.append(TaggedCall{text, hold, ms, subtitle, accent});
+        return true;
+    });
+    link.setDismissHandler([&](const QString &bound) { dismissed.append(bound); });
+    link.setClickLockHandler([&](const QString &text) { locks.append(text); });
+    link.setSpeechPendingHandler([&]() { return busy; });
+    const QString liveText = QStringLiteral("谢谢礼物（摇尾巴）！祝你开心。");
+    QVERIFY(link.showSpeechBoundBubble(liveText, true, QStringLiteral("礼物·谢礼"),
+                                       QStringLiteral("#ff6600")));
+    QCOMPARE(tagged.size(), 1);
+    QCOMPARE(tagged.last().text, liveText);
+    QVERIFY(tagged.last().hold);
+    QCOMPARE(tagged.last().ms, chatlink::speechBoundMs(liveText));
+    QCOMPARE(tagged.last().subtitle, QStringLiteral("礼物·谢礼"));
+    QCOMPARE(tagged.last().accent, QStringLiteral("#ff6600"));
+    QVERIFY(link.bound());
+    QCOMPARE(locks.last(), liveText);
+    link.speechSentenceFinished(QStringLiteral("谢谢礼物"));
+    QVERIFY(dismissed.isEmpty());
+    link.speechSentenceFinished(QStringLiteral("祝你开心。"));
+    QCOMPARE(dismissed, QStringList{liveText});
+    QCOMPARE(locks.last(), QString());
+    QVERIFY(!link.bound());
+
+    // 新绑定直接覆盖旧绑定；上屏失败则保留旧绑定、不锁新文本。
+    QVERIFY(link.showSpeechBoundBubble(QStringLiteral("第一条。"), true,
+                                        QStringLiteral("弹幕·回复"), QStringLiteral("#00aaff")));
+    QVERIFY(link.showSpeechBoundBubble(QStringLiteral("主动搭话内容。"), true,
+                                        QStringLiteral("主动搭话")));
+    QCOMPARE(link.boundText(), QStringLiteral("主动搭话内容。"));
+    QCOMPARE(tagged.last().subtitle, QStringLiteral("主动搭话"));
+    allowed = false;
+    QVERIFY(!link.showSpeechBoundBubble(QStringLiteral("失败的新消息。"), true,
+                                         QStringLiteral("主动搭话")));
+    QCOMPARE(link.boundText(), QStringLiteral("主动搭话内容。"));
+    allowed = true;
+    busy = true;
+    link.speechSentenceDropped();
+    QVERIFY(link.bound());
+    busy = false;
+    link.speechSentenceDropped();
+    QVERIFY(!link.bound());
+
+    // ReplySpeechReader::feed 返回是否真的排入（供语音绑定失败时解绑）。
+    ReplySpeechReader reader;
+    bool enabled = false;
+    reader.setEnabled([&]() { return enabled; });
+    reader.setSpeak([](const QString &, const QString &, const QString &) { return true; });
+    reader.setIdle([]() { return true; });
+    QVERIFY(!reader.feed(QStringLiteral("这句不该念。")));
+    enabled = true;
+    QVERIFY(!reader.feed(QStringLiteral("（只有动作）")));
+    QVERIFY(reader.feed(QStringLiteral("这句能念。")));
+    reader.stop();
+
+    // ── 2) PetWindow 真实气泡：subtitle / accent / 暂停倒计时 / 点击锁 / 末句收起 ──
+    const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.clickShowSelfTalk = false;
+    cfg.selfTalkImageChance = 0;
+    window.applyConfig(cfg);
+    chatlink::ChatPetLink wlink;
+    wlink.setTaggedBubbleHandler([&](const QString &text, bool hold, int ms,
+                                     const QString &subtitle, const QString &accent) {
+        return window.showBubbleNotice(text, hold, ms, false, subtitle, accent);
+    });
+    wlink.setDismissHandler([&](const QString &bound) {
+        if (window.bubble() != nullptr && window.bubble()->text() == bound)
+            window.bubble()->dismiss();
+    });
+    wlink.setReleaseHoldHandler([&]() { window.releaseBubbleHold(); });
+    wlink.setClickLockHandler([&](const QString &bound) {
+        if (bound.isEmpty())
+            window.clearClickInteractionLock();
+        else
+            window.lockClickInteraction(bound);
+    });
+    wlink.setSpeechPendingHandler([&]() { return false; });
+    const QString proactiveText = QStringLiteral("桌宠主动跑来说了一句。");
+    QVERIFY(wlink.showSpeechBoundBubble(proactiveText, true, QStringLiteral("主动搭话"),
+                                        QStringLiteral("#33cc99")));
+    QVERIFY(window.bubble() != nullptr);
+    QCOMPARE(window.bubble()->text(), proactiveText);
+    QCOMPARE(window.bubble()->subtitle(), QStringLiteral("主动搭话"));
+    QCOMPARE(window.bubble()->accent(), QStringLiteral("#33cc99"));
+    QVERIFY(window.bubble()->isHoldingAutoHide());
+    QVERIFY(window.clickInteractionLocked());
+    QVERIFY(!window.triggerClickReaction());  // 朗读期间点击被挡
+    wlink.speechSentenceFinished(QStringLiteral("跑来说了一句。"));
+    QVERIFY(!window.clickInteractionLocked());
+    QVERIFY(!wlink.bound());
+    QVERIFY(window.triggerClickReaction());
+    QVERIFY(QMetaObject::invokeMethod(&window, "onClipFinished", Qt::DirectConnection));
+
+    // 气泡被抑制（设置窗打开 / 提醒占位）→ 绑定失败，不锁点击。
+    window.setBubbleSuppressed(true);
+    QVERIFY(!wlink.showSpeechBoundBubble(QStringLiteral("这条上不了屏。"), true,
+                                         QStringLiteral("主动搭话")));
+    QVERIFY(!wlink.bound());
+    window.setBubbleSuppressed(false);
+    window.bubble()->dismiss();
 }
 
 QTEST_MAIN(TestCore)

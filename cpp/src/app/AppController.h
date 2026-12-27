@@ -130,6 +130,8 @@ private:
     bool chatIsActiveWindow() const;
     /// 对话窗 ↔ 桌宠联动（M4-T81）：把气泡 / 点击锁 / 桌面通知 / 朗读器接到 `m_chatLink`。
     void setupChatPetLink();
+    /// 这条回复会不会真的被念出来（问在用的朗读器，不只看配置键）。
+    bool replyWillSpeak(const QString &text) const;
     void onChatSend(const QString &text, const QList<dsh::ImageAttachment> &images,
                     bool fromQuickChat = false, const QString &requestText = QString(),
                     bool fromRetry = false);

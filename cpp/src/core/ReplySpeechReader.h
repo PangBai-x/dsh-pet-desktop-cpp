@@ -35,7 +35,8 @@ public:
     /// 收到一条完整回复：拆句 → 替换**同源**未播句 → 按优先级入队 → 开始/继续念。
     /// source 空 = 主人聊天路径（默认优先级 0）；live/主动搭话带各自 source 与 priority
     /// （礼物 0 > 主人弹幕 1 > 弹幕 2；同源连发只替换该源，不作废更高优先级）。
-    void feed(const QString &text, const QString &sessionId = QString(),
+    /// 返回是否至少排入一句（开关关着 / 拆不出句子返回 false，语音绑定气泡据此解绑）。
+    bool feed(const QString &text, const QString &sessionId = QString(),
               const QString &entry = QString(), const QString &source = QString(),
               int priority = -1);
     /// 手动朗读（对话窗「朗读」按钮）：无视自动朗读开关，强制念完这一条。

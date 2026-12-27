@@ -1068,12 +1068,22 @@ bool AppController::start() {
     // （speak 门）；轮询即在线心跳。
     m_liveRelay = new LiveRelay(m_dsh, this);
     m_liveRelay->onReply = [this](const LiveReplyEvent &event) {
-        if (m_window != nullptr)
+        // 会朗读的 live 回复与语音绑定（4.4.69）：念完才收、期间不可互动；
+        // 朗读器没起来 / 拆不出句子时退回普通 8s 气泡。
+        bool speech = event.speak && replyWillSpeak(event.text);
+        bool bound = false;
+        if (speech)
+            bound = m_chatLink.showSpeechBoundBubble(event.text, /*speechPending=*/true,
+                                                     event.sourceLabel, event.accent);
+        if (!bound && m_window != nullptr)
             m_window->showBubbleNotice(event.text, false, 8000, false, event.sourceLabel,
                                        event.accent);
-        if (event.speak && m_replyReader != nullptr)
-            m_replyReader->feed(event.text, event.sessionId, event.entry, event.entry,
-                                event.priority);
+        if (event.speak && m_replyReader != nullptr) {
+            const bool fed = m_replyReader->feed(event.text, event.sessionId, event.entry,
+                                                 event.entry, event.priority);
+            if (!fed && bound)
+                m_chatLink.speechStopped();  // 投喂没成：解绑，别让气泡空等到兜底时长
+        }
         qInfo().noquote() << QStringLiteral("live 回复（%1）：%2")
                                  .arg(event.sourceLabel, event.text.left(60));
     };
@@ -2416,6 +2426,13 @@ void AppController::stopBubbleSpeak() {
         m_chat->setSpeakingBubbleText(QString());
 }
 
+bool AppController::replyWillSpeak(const QString &text) const {
+    // 判据问在用的朗读器，不只看配置键：朗读器不在 / 拆不出句子的回复，
+    // 不去等一个不会来的「念完了」。
+    return m_replyReader != nullptr && m_voice != nullptr && m_replyReader->enabled()
+           && !speech::splitSentences(text).isEmpty();
+}
+
 void AppController::setupChatPetLink() {
     // 对话窗 ↔ 桌宠联动（M4-T81，旧版 pet/chat/pet_link.py + window_alerts 语音绑定气泡）：
     // 协调器只管口径与时序，这里把气泡位 / 点击锁 / 桌面通知 / 朗读器接上去。
@@ -2424,6 +2441,12 @@ void AppController::setupChatPetLink() {
         if (m_window == nullptr || m_alertQueue.hasActive())
             return false;
         return m_window->showBubbleNotice(text, hold, durationMs);
+    });
+    m_chatLink.setTaggedBubbleHandler([this](const QString &text, bool hold, int durationMs,
+                                             const QString &subtitle, const QString &accent) {
+        if (m_window == nullptr || m_alertQueue.hasActive())
+            return false;
+        return m_window->showBubbleNotice(text, hold, durationMs, false, subtitle, accent);
     });
     m_chatLink.setDismissHandler([this](const QString &boundText) {
         // 当前气泡仍是这条回复才收；已被新内容覆盖时不关别人的气泡。
@@ -2452,11 +2475,7 @@ void AppController::setupChatPetLink() {
             return systemNotify(title, message, onClick);
         });
     m_chatLink.setWillSpeakHandler([this](const QString &reply) {
-        // 判据问在用的朗读器，不只看配置键：朗读器不在 / 拆不出句子的回复，
-        // 不去等一个不会来的「念完了」。
-        return m_replyReader != nullptr && m_voice != nullptr
-               && m_replyReader->enabled()
-               && !speech::splitSentences(reply).isEmpty();
+        return replyWillSpeak(reply);
     });
     m_chatLink.setSpeechPendingHandler([this]() {
         return (m_replyReader != nullptr && m_replyReader->pending() > 0)
@@ -3171,12 +3190,23 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
 }
 
 void AppController::onProactiveItems(const QList<ProactiveItem> &items) {
+    static const QString kSourceLabel = QStringLiteral("主动搭话");
     for (const ProactiveItem &item : items) {
-        if (m_window != nullptr)
-            m_window->showBubbleNotice(item.text, false, 8000);
-        if (m_replyReader != nullptr)
-            m_replyReader->feed(item.text, QString(), item.entry,
-                                QStringLiteral("proactive:") + item.entry);
+        // 会朗读的主动消息与语音绑定（4.4.69）：念完才收、期间不可互动；
+        // 气泡带「主动搭话」来源副标题，读不成时退回普通 8s 气泡。
+        bool speech = replyWillSpeak(item.text);
+        bool bound = false;
+        if (speech)
+            bound = m_chatLink.showSpeechBoundBubble(item.text, /*speechPending=*/true,
+                                                     kSourceLabel);
+        if (!bound && m_window != nullptr)
+            m_window->showBubbleNotice(item.text, false, 8000, false, kSourceLabel);
+        if (m_replyReader != nullptr) {
+            const bool fed = m_replyReader->feed(item.text, QString(), item.entry,
+                                                 QStringLiteral("proactive:") + item.entry);
+            if (!fed && bound)
+                m_chatLink.speechStopped();
+        }
         qInfo().noquote() << QStringLiteral("主动唤醒消息（入口 %1）：%2").arg(item.entry, item.text);
     }
 }

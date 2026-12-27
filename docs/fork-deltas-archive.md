@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 377 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 378 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -390,6 +390,7 @@
 | R45 / 12-27 · C++（Qt 6.12）重构 M4-T115——多待机动画池 / 抛掷飞行动画加速 / GIF 逐帧延时 / manifest 分类与扁平目录兜底（4.4.202） | 2026-12-27 | R45 第十三轮旧版差距 P2 4 项收尾（4.4.202） | v4.4.202 |
 | R46 / 12-27 · C++（Qt 6.12）重构 M4-T116——功能激活层设置进程冻结 / 待生效预览 / 设置页投影与 staged 写回（4.4.203） | 2026-12-27 | R46 第十三轮旧版差距 P2 功能激活设置投影与设置进程冻结（4.4.203） | v4.4.203 |
 | R47 / 12-27 · C++（Qt 6.12）重构 M4-T117——聊天窗经典模式 / 会话管理 / 批量删除 / 无边框自绘标题栏与缩放（4.4.204） | 2026-12-27 | R47 第十三轮旧版差距 P2 聊天窗会话管理 / 经典模式 / 无边框标题栏与缩放（4.4.204） | v4.4.204 |
+| R48 / 12-27 · C++（Qt 6.12）重构 M4-T118——live / 主动搭话语音绑定气泡、点击锁与「主动搭话」副标题（4.4.205） | 2026-12-27 | R48 第十三轮旧版差距 P2 live / 主动搭话语音绑定气泡与「主动搭话」副标题（4.4.205） | v4.4.205 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3094,6 +3095,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **四边四角缩放与尺寸手柄**：`ChatWindow` 开启鼠标跟踪与 `WA_Hover`，`event()` 的 `HoverMove`/`HoverLeave` 按边缘命中区（8px，左/右/上/下位掩码）切换对应缩放光标；`mousePressEvent`/`mouseMoveEvent`/`mouseReleaseEvent` 计算并限制几何，右/下边锚定用 `start.right() + 1 - w`、`start.bottom() + 1 - h`；输入区右下加 `QSizeGrip`（`chatSizeGrip`），现代模式隐藏、经典模式显示（`setUiStyle`）。
 - **会话管理按钮与批量删除**：新增 slots `newSession` / `renameCurrentSession` / `deleteCurrentSession` / `clearCurrentSession` / `deleteSelectedSessions`；现代侧栏底部 `chatSidebarFooter` 放改名/删除/清空三键，经典模式顶部会话下拉旁放「＋」新建 + 改名/删除/清空四键；未加载会话时状态提示「DSH 会话加载后才能操作」，否则统一提示「会话由 DSH 按档管理：改名/删除/清空请在 DSH 里做」（与 R44 会话右键菜单的 DSH 投影口径一致）；多选工具栏在置顶旁新增删除按钮（`chatBatchDeleteButton`），随选中项启用、退出多选时复位、点击后保留多选并给出 DSH 托管提示，tooltip 更新为「多选会话并批量置顶 / 删除」。
 - **测试与验证**：`test_core` 新增 `legacyParityRound47P2C`（无边框标志、标题栏拖拽移动 / 双击最大化还原、最小化按钮、左右边缘缩放、现代侧栏与经典行会话按钮的 DSH 提示、`QSizeGrip` 现代隐藏/经典显示、批量删除启用与提示/保留多选、关闭按钮隐藏窗口）；全量构建通过；十二套 QtTest **316 passed / 0 failed / 4 skipped**（165/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.204、`cpp/CMakeLists.txt` 0.15.104 与 `test_core` 版本断言同步。
+
+### ▌R48 · 第十三轮旧版差距 P2 live / 主动搭话语音绑定气泡与「主动搭话」副标题（4.4.205）
+
+**R48 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T118——live / 主动搭话语音绑定气泡、点击锁与「主动搭话」副标题（4.4.205）**。用户口径「逐个开始做吧」（承接 R44–R47，第十一轮只读差集排查 P2 项「Live/proactive speech-bound bubbles and subtitle」；对齐旧版 `window_alerts.show_speech_bound_bubble` + `app._present_live_reply` / `_present_proactive`）：
+
+- **ChatLink 带标签语音绑定**：新增 `TaggedBubbleFn(text, hold, durationMs, subtitle, accent)` 与 `setTaggedBubbleHandler`；新增公开 `showSpeechBoundBubble(text, speechPending, subtitle, accent)`——复用回复气泡同一套「暂停倒计时 + 锁点击 + 末句念完收起」口径，成功上屏即覆盖旧绑定与点击锁，上屏失败保留旧绑定不动（对齐旧版一个气泡位语义）；未设置带标签处理器时退回普通 `BubbleFn`。
+- **朗读投喂返回结果**：`ReplySpeechReader::feed` 由 `void` 改为返回 `bool`（开关关 / 拆不出句子返回 false），便于调用方在投喂失败时摘掉刚建立的语音绑定（对齐旧版 `speech_bound_abort`：解绑放行点击、但不收气泡，气泡按兜底时长自己走完）。
+- **live 呈现**：`AppController` 新增 `replyWillSpeak(text)` 共用判据（朗读器存在且开启 + 能拆出句子）；`LiveRelay::onReply` 在 `event.speak && replyWillSpeak` 时走 `showSpeechBoundBubble(..., event.sourceLabel, event.accent)`，否则 / 上屏失败退回普通 8s 气泡并保留来源副标题与分源配色；`event.speak` 仍按原口径投喂。
+- **主动搭话呈现**：`onProactiveItems` 按 `replyWillSpeak` 走语音绑定气泡并挂「主动搭话」来源副标题（旧版 `SOURCE_LABEL`），上屏失败或不会朗读时退回带同一副标题的普通 8s 气泡；投喂失败即解绑。
+- **测试与验证**：`test_core` 新增 `legacyParityRound48P2D`（带标签气泡的 subtitle/accent/时长与末句收起、覆盖绑定与失败保留、`ReplySpeechReader::feed` 返回值，以及 `PetWindow` 真实气泡的副标题/配色/暂停倒计时/点击锁/末句收起/抑制失败不锁点击）；全量构建通过；十二套 QtTest **317 passed / 0 failed / 4 skipped**（166/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.205、`cpp/CMakeLists.txt` 0.15.105 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
