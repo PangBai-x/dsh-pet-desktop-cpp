@@ -281,11 +281,11 @@ bool AppController::start() {
         const QStringList snapshot =
             featureactivation::decideAndFreeze(m_paths.dataDir, raw);
         if (raw.isNull() || raw.isUndefined()) {
+            // 只在内存记录初始集合，不在此处主动落盘（旧版 decide_and_freeze 口径：
+            // 草稿随下一次自然配置保存落盘；启动链上主动 save 会过早触发配置副作用）。
             Config next = m_config.config();
             next.featureActivation = featureactivation::makeActivationBlock(snapshot);
             m_config.config() = next;
-            if (!m_config.save())
-                qWarning().noquote() << "功能模块激活初始集合落盘失败：" << m_config.lastError();
         }
         qInfo().noquote() << "功能模块激活：本次启用" << snapshot.size() << "项";
         const featureactivation::RuntimeGates gates = featureactivation::runtimeGates();
@@ -1849,7 +1849,11 @@ bool AppController::tryOpenSettingsProcess(const QString &page) {
     if (!page.isEmpty())
         args << QStringLiteral("--settings-page") << page;
     const QString program = QCoreApplication::applicationFilePath();
-    if (!settingsprocess::launchDetached(program, args, QString())) {
+    QHash<QString, QString> extraEnv;
+    QString snapshotEnv;
+    if (featureactivation::snapshotEnvValue(&snapshotEnv))
+        extraEnv.insert(featureactivation::envFeatureSnapshotName(), snapshotEnv);
+    if (!settingsprocess::launchDetached(program, args, QString(), extraEnv)) {
         qWarning() << "独立设置进程拉起失败，回退进程内设置页";
         return false;
     }

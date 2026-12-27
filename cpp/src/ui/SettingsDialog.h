@@ -270,6 +270,12 @@ private:
     QCheckBox *m_networkInfoMenu = nullptr;
     QCheckBox *m_showDockIcon = nullptr;  ///< 显示 macOS Dock 图标（M4-T53，仅 macOS）
     QHash<QString, QCheckBox *> m_featureChecks;
+    // 功能模块卡片的业务域宿主（D91 口径：live 归 DSH 连接、agent_link 归 Agent 联动；
+    // 功能页只留 vision / proactive / file_interpret 卡片）。
+    QWidget *m_liveFeatureHost = nullptr;
+    QVBoxLayout *m_liveFeatureLayout = nullptr;
+    QWidget *m_agentFeatureHost = nullptr;
+    QVBoxLayout *m_agentFeatureLayout = nullptr;
     QCheckBox *m_edgeProbe = nullptr;
     // 角色包导入（M4-T10-7）
     QLabel *m_importStatus = nullptr;

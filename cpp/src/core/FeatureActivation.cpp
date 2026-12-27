@@ -4,6 +4,10 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QSet>
+#include <QProcessEnvironment>
+#include <QJsonDocument>
+#include <QFile>
+#include <algorithm>
 
 namespace pet::featureactivation {
 
@@ -30,7 +34,9 @@ bool isUpgradeInstall(const QString &dataDir)
     if (dataDir.trimmed().isEmpty())
         return true;
     const QDir dir(dataDir);
-    if (QFileInfo::exists(dir.filePath(QStringLiteral("config.json"))))
+    // C++ 版主配置是 cpp-config.json（兼容既有旧版 config.json 痕迹）。
+    if (QFileInfo::exists(dir.filePath(QStringLiteral("config.json")))
+        || QFileInfo::exists(dir.filePath(QStringLiteral("cpp-config.json"))))
         return true;
     const QStringList entries = dir.entryList({QStringLiteral("config-slot-*.json")}, QDir::Files);
     if (!entries.isEmpty())
@@ -292,6 +298,105 @@ QStringList decideAndFreeze(const QString &dataDir, const QJsonValue &raw)
     return g_snapshot;
 }
 
+bool snapshot(QStringList *out)
+{
+    if (!g_frozen) {
+        if (out != nullptr)
+            out->clear();
+        return false;
+    }
+    if (out != nullptr)
+        *out = g_snapshot;
+    return true;
+}
+
+bool snapshotEnvValue(QString *out)
+{
+    if (!g_frozen) {
+        if (out != nullptr)
+            out->clear();
+        return false;
+    }
+    QStringList sorted = g_snapshot;
+    std::sort(sorted.begin(), sorted.end());
+    if (out != nullptr) {
+        *out = sorted.isEmpty() ? QStringLiteral("__pure_core__")
+                                : sorted.join(QLatin1Char(','));
+    }
+    return true;
+}
+
+QString envFeatureSnapshotName()
+{
+    return QStringLiteral("DSH_PET_FEATURE_SNAPSHOT");
+}
+
+void freezeForSettingsProcess(const QString &dataDir)
+{
+    // 旧版 freeze_for_settings_process：设置 UI 必须反映待生效状态（盘上「下次启动」
+    // 集合），而不是主进程的运行快照。只读主 cpp-config.json，不写盘。
+    QJsonValue raw;
+    QFile mainFile(QDir(dataDir).filePath(QStringLiteral("cpp-config.json")));
+    if (mainFile.open(QIODevice::ReadOnly)) {
+        QJsonParseError parseError{};
+        const QJsonDocument doc = QJsonDocument::fromJson(mainFile.readAll(), &parseError);
+        if (parseError.error == QJsonParseError::NoError && doc.isObject())
+            raw = doc.object().value(QStringLiteral("feature_activation"));
+    }
+    QStringList enabled;
+    if (raw.isObject() && raw.toObject().value(QStringLiteral("enabled")).isArray()) {
+        const Normalized norm =
+            normalizeEnabled(raw.toObject().value(QStringLiteral("enabled")));
+        enabled = norm.valid ? norm.enabled : baseline();
+    } else {
+        const QString envValue =
+            QProcessEnvironment::systemEnvironment().value(envFeatureSnapshotName());
+        // 环境变量存在与「未设置」可区分：用 contains 判断；占位串（或空串）经
+        // normalizeEnabled 后均得到空启用集（纯核心）。
+        const bool envSet =
+            QProcessEnvironment::systemEnvironment().contains(envFeatureSnapshotName());
+        if (envSet) {
+            QStringList parts;
+            for (const QString &part : envValue.split(QLatin1Char(','))) {
+                if (!part.trimmed().isEmpty())
+                    parts.append(part.trimmed());
+            }
+            const Normalized norm = normalizeEnabled(QJsonArray::fromStringList(parts));
+            enabled = norm.valid ? norm.enabled : baseline();
+        } else {
+            const QStringList initial = isUpgradeInstall(dataDir) ? baseline() : QStringList();
+            enabled = initial;
+        }
+    }
+    g_snapshot = enabled;
+    g_frozen = true;
+}
+
+QStringList pendingEnabled(const QJsonValue &rawActivation)
+{
+    // 盘上已判定的合法值优先（未知 ID 不进展示集）。
+    if (rawActivation.isObject()
+        && rawActivation.toObject().value(QStringLiteral("enabled")).isArray()) {
+        const Normalized norm =
+            normalizeEnabled(rawActivation.toObject().value(QStringLiteral("enabled")));
+        if (!norm.valid)
+            return baseline();
+        return norm.enabled;
+    }
+    if (g_frozen) {
+        QStringList sorted = g_snapshot;
+        std::sort(sorted.begin(), sorted.end());
+        return sorted;
+    }
+    return baseline();
+}
+
+void resetForTests()
+{
+    g_snapshot.clear();
+    g_frozen = false;
+}
+
 bool isActive(const QString &featureId)
 {
     if (!idSet().contains(featureId))
@@ -353,6 +458,22 @@ QJsonObject makeActivationBlock(const QStringList &enabled)
     out.insert(QStringLiteral("version"), g_version);
     // M4-T95：只写归一化后的用户选择原样（旧版 write_enabled）；不代写 pinned / 前置依赖。
     out.insert(QStringLiteral("enabled"), QJsonArray::fromStringList(norm.enabled));
+    return out;
+}
+
+QJsonObject makeActivationBlockWithUnknown(const QStringList &enabled,
+                                           const QStringList &unknown)
+{
+    const Normalized norm = normalizeEnabled(QJsonArray::fromStringList(enabled));
+    QStringList merged = norm.enabled;
+    for (const QString &raw : unknown) {
+        const QString id = raw.trimmed();
+        if (!id.isEmpty() && !merged.contains(id) && !idSet().contains(id))
+            merged.append(id);
+    }
+    QJsonObject out;
+    out.insert(QStringLiteral("version"), g_version);
+    out.insert(QStringLiteral("enabled"), QJsonArray::fromStringList(merged));
     return out;
 }
 

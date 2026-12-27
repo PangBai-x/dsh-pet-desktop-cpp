@@ -54,6 +54,8 @@ const struct {
      QStringLiteral("聊天窗用哪种窗口、配什么背景图、多透明。")},
     {QStringLiteral("回复朗读（TTS）"),
      QStringLiteral("AI 的回复要不要念出来；合成走 DSH 插件的语音服务，连不上时用本地兜底音色。")},
+    {QStringLiteral("直播弹幕"),
+     QStringLiteral("直播间送来的谢礼、弹幕与回复要不要出现在桌宠头顶；这里也能停用整个直播弹幕模块。")},
     // 功能
     {QStringLiteral("截图翻译"),
      QStringLiteral("截图动作条上那个「翻译」按钮按列表顺序依次尝试；只把认出来的文字发出去，"
@@ -85,6 +87,8 @@ const struct {
     {QStringLiteral("Agent 联动"),
      QStringLiteral("让桌宠知道你正在用哪些 AI 编程助手（DSH、Claude Code、Cursor、OpenCode 等），"
                     "并在它们干活时搭话。")},
+    {QStringLiteral("模块开关"),
+     QStringLiteral("Agent 联动模块的总开关；关掉后它不再监听任何助手事件，重启后生效。")},
     // 更新与关于
     {QStringLiteral("在线更新"),
      QStringLiteral("看看有没有新版本；有就能直接下载安装，或者去下载页。")},

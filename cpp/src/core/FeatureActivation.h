@@ -59,6 +59,24 @@ QStringList resolveDependencies(const QStringList &enabled);
 /// 启动早期判定并冻结本次运行快照（不主动写盘，随下一次自然配置保存落盘）。
 /// 快照 = 用户启用集原样（新装空集 / 升级 baseline / 损坏保守 baseline）。
 QStringList decideAndFreeze(const QString &dataDir, const QJsonValue &raw);
+/// 本次运行冻结的启用集合；未冻结返回 false（测试/工具/独立设置进程）。
+bool snapshot(QStringList *out);
+/// 给独立设置进程透传本次冻结快照的环境变量值（逗号分隔排序）；未冻结返回 false。
+/// 冻结为空集时返回 true 并写占位串 `__pure_core__`（Windows 环境变量不支持空值，
+/// 与「未设置」仍可区分；解析端把未知占位当空集）。
+bool snapshotEnvValue(QString *out);
+/// 独立设置进程冻结（旧版 freeze_for_settings_process）：按主 cpp-config.json 的
+/// 「下次启动」集合冻结快照；盘上未判定时优先读环境变量 DSH_PET_FEATURE_SNAPSHOT
+/// （主进程透传），否则与本进程同一套新装/升级判定；值损坏保守按基线。
+/// 只读、不写盘。
+void freezeForSettingsProcess(const QString &dataDir);
+/// 环境变量名（主进程拉起独立设置进程时透传）。
+QString envFeatureSnapshotName();
+/// 功能页「下次启动」预览（旧版 pending_enabled）：盘上合法值优先；未判定时
+/// 跟随本进程冻结快照；未冻结才回落迁移基线。与 isActive 投影同源。
+QStringList pendingEnabled(const QJsonValue &rawActivation);
+/// 测试专用：解除冻结，恢复 isActive 恒 true 的默认态。
+void resetForTests();
 /// 本次运行该模块是否可用：清单外 id 恒 true；未冻结恒 true；pinned 恒 true；
 /// 其余 = `resolveDependencies(snapshot).contains(id)`（快照 ∧ 硬依赖满足）。
 bool isActive(const QString &featureId);
@@ -80,5 +98,9 @@ bool liveRelayWanted(bool dshEnabled);
 /// 生成写入配置的 `feature_activation` 块（校验后整值提交）：只存归一化后的用户选择
 /// （未知 id 丢弃、去重；pinned 与前置不代写，与旧版 `write_enabled` 同口径）。
 QJsonObject makeActivationBlock(const QStringList &enabled);
+/// 功能页保存用：同 makeActivationBlock，但把盘上已有的未知模块 ID 原样保留在
+/// 启用集末尾（旧版 FeaturesPage.write_to_config；降级/再升级恢复场景）。
+QJsonObject makeActivationBlockWithUnknown(const QStringList &enabled,
+                                           const QStringList &unknown);
 
 }  // namespace pet::featureactivation

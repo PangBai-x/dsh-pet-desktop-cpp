@@ -43,6 +43,7 @@
 #include "core/DshBridge.h"
 #include "core/Divination.h"
 #include "core/Festival.h"
+#include "core/FeatureActivation.h"
 #include "core/FestivalCalendar.h"
 #include "core/DshClient.h"
 #include "core/DshProtocol.h"
@@ -1112,6 +1113,9 @@ int main(int argc, char *argv[]) {
         pet::ConfigStore store(paths.dataDir);
         if (!store.load())
             qWarning().noquote() << "独立设置进程读取配置失败：" << store.lastError();
+        // 独立设置进程按待生效集冻结功能快照（旧版 freeze_for_settings_process）：
+        // 设置页投影/进度与主进程启动判定同源；不写盘。
+        pet::featureactivation::freezeForSettingsProcess(paths.dataDir);
         const QStringList roots = pet::charroots::legacyRoots(pet::legacy::roamingBaseDir());
         pet::SettingsDialog dialog(
             pet::uitheme::themeForCharacter(store.config().character, QString(), {}),

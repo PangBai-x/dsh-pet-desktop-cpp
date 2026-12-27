@@ -516,6 +516,8 @@ private slots:
     void legacyParityRound44P1();
     // 4.4.202 第十三轮旧版差距收尾：多待机动画池 / 抛掷飞行加速 / GIF 逐帧延时 / manifest 分类与扁平目录
     void legacyParityRound45P2A();
+    // 4.4.203 第十三轮旧版差距收尾：功能激活设置进程冻结/待生效预览/设置页投影与写回
+    void legacyParityRound46P2B();
 };
 
 void TestCore::initTestCase() {
@@ -2260,7 +2262,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.102"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.103"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -7668,12 +7670,14 @@ void TestCore::settingsSectionGuide() {
         QStringLiteral("浅色主题"),        QStringLiteral("深色主题"),
         QStringLiteral("彩蛋入口"),        QStringLiteral("菜单编排"),
         QStringLiteral("AI 对话"),         QStringLiteral("对话窗外观"),
-        QStringLiteral("回复朗读（TTS）"), QStringLiteral("截图翻译"),
+        QStringLiteral("回复朗读（TTS）"), QStringLiteral("直播弹幕"),
+        QStringLiteral("截图翻译"),
         QStringLiteral("文件识别"),        QStringLiteral("语音报时"),
         QStringLiteral("节日提醒"),        QStringLiteral("每日一签"),
         QStringLiteral("待办提醒"),        QStringLiteral("天气"),
         QStringLiteral("主动识屏"),        QStringLiteral("功能模块激活"),
         QStringLiteral("表达风格"),        QStringLiteral("Agent 联动"),
+        QStringLiteral("模块开关"),
         QStringLiteral("在线更新"),        QStringLiteral("关于鲸鱼娘 C++ 桌宠"),
         QStringLiteral("作者账号"),        QStringLiteral("已安装的角色包"),
         QStringLiteral("可下载的角色包")};
@@ -7717,7 +7721,7 @@ void TestCore::settingsSectionGuide() {
     };
     {
         SettingsDialog dialog(theme, QString(), Config::defaults());
-        checkDialog(dialog, 34);  // 32 张卡片 + 角色包页两块
+        checkDialog(dialog, 36);  // 34 张卡片 + 角色包页两块
         // makeCard 的卡片：说明紧跟标题（同一布局里的下一项）
         int checked = 0;
         for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle"))) {
@@ -7735,7 +7739,7 @@ void TestCore::settingsSectionGuide() {
             QCOMPARE(layout->indexOf(title) + 1, layout->indexOf(desc));
             ++checked;
         }
-        QCOMPARE(checked, 32);
+        QCOMPARE(checked, 34);
     }
     {
         // 配置里有一家翻译供应商 → 供应商小卡也带说明（35 = 34 + 1）
@@ -7745,7 +7749,7 @@ void TestCore::settingsSectionGuide() {
         provider.type = QStringLiteral("baidu");
         withProvider.translationProviders.append(provider);
         SettingsDialog dialog(theme, QString(), withProvider);
-        checkDialog(dialog, 35);
+        checkDialog(dialog, 37);
     }
 
     // 3) 说明进搜索索引：「缩回去」只出现在「边缘探头」的说明里（标题与控件文案里都没有），
@@ -14431,6 +14435,211 @@ void TestCore::legacyParityRound45P2A() {
         QTRY_VERIFY_WITH_TIMEOUT(std::abs(window.playerSpeed() - 1.5) < 0.06, 2000);
         window.close();
     }
+}
+
+void TestCore::legacyParityRound46P2B() {
+    using namespace pet;
+    const QString envName = featureactivation::envFeatureSnapshotName();
+    const QByteArray envKey = envName.toUtf8();
+    const bool hadEnv = qEnvironmentVariableIsSet(envKey.constData());
+    const QByteArray oldEnv = qgetenv(envKey.constData());
+
+    // ── 1) 快照/环境变量/待生效预览（pending_enabled）──
+    featureactivation::resetForTests();
+    QStringList snap;
+    QVERIFY(!featureactivation::snapshot(&snap));
+    QString envValue;
+    QVERIFY(!featureactivation::snapshotEnvValue(&envValue));
+    QCOMPARE(featureactivation::pendingEnabled(QJsonValue()),
+             featureactivation::baseline());
+    QCOMPARE(featureactivation::pendingEnabled(QJsonObject{
+                 {QStringLiteral("version"), 1},
+                 {QStringLiteral("enabled"), QJsonArray{QStringLiteral("vision")}}}),
+             QStringList{QStringLiteral("vision")});
+    QCOMPARE(featureactivation::pendingEnabled(QJsonObject{
+                 {QStringLiteral("version"), 1},
+                 {QStringLiteral("enabled"), QJsonArray{QStringLiteral("vision"), 3}}}),
+             featureactivation::baseline());
+
+    QTemporaryDir freshDir;
+    QVERIFY(freshDir.isValid());
+    featureactivation::decideAndFreeze(freshDir.path(), QJsonValue());
+    QVERIFY(featureactivation::snapshot(&snap));
+    QVERIFY(snap.isEmpty());
+    QVERIFY(featureactivation::snapshotEnvValue(&envValue));
+    QVERIFY2(!envValue.isEmpty(), "冻结空集用占位串透传，与未设置可区分");
+    const QString pureCoreSentinel = envValue;
+    QVERIFY(featureactivation::pendingEnabled(QJsonValue()).isEmpty());
+    // 盘上合法值优先于快照。
+    QCOMPARE(featureactivation::pendingEnabled(QJsonObject{
+                 {QStringLiteral("version"), 1},
+                 {QStringLiteral("enabled"), QJsonArray{QStringLiteral("file_interpret")}}}),
+             QStringList{QStringLiteral("file_interpret")});
+
+    // ── 2) 独立设置进程冻结（freeze_for_settings_process）──
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString configPath = QDir(dir.path()).filePath(QStringLiteral("cpp-config.json"));
+    auto writeMainConfig = [&](const QJsonObject &root) {
+        QFile f(configPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(root).toJson());
+    };
+    writeMainConfig({{QStringLiteral("feature_activation"),
+                      featureactivation::makeActivationBlock(
+                          QStringList{QStringLiteral("file_interpret")})}});
+    featureactivation::resetForTests();
+    featureactivation::freezeForSettingsProcess(dir.path());
+    QVERIFY(featureactivation::snapshot(&snap));
+    QCOMPARE(snap, QStringList{QStringLiteral("file_interpret")});
+    QVERIFY(featureactivation::isActive(QStringLiteral("file_interpret")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("agent_link")));
+    QVERIFY(featureactivation::isActive(QStringLiteral("weather")));  // pinned
+
+    // 损坏值 → 保守基线（所有基线模块激活，live 不在基线）；不写盘。
+    writeMainConfig({{QStringLiteral("feature_activation"), QStringLiteral("corrupt")}});
+    QByteArray beforeCorrupt;
+    {
+        QFile f(configPath);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        beforeCorrupt = f.readAll();
+    }
+    featureactivation::freezeForSettingsProcess(dir.path());
+    QVERIFY(featureactivation::isActive(QStringLiteral("file_interpret")));
+    QVERIFY(featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("live")));
+    {
+        QFile f(configPath);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), beforeCorrupt);
+    }
+
+    // 主配置存在但未判定（无 feature_activation）：无环境变量时按升级基线。
+    writeMainConfig({{QStringLiteral("window"), QJsonObject{{QStringLiteral("x"), 1}}}});
+    qunsetenv(envKey.constData());
+    featureactivation::freezeForSettingsProcess(dir.path());
+    QVERIFY(featureactivation::isActive(QStringLiteral("file_interpret")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("live")));
+    // 主进程透传环境变量（占位串 = 纯核心）优先于未判定的盘上值。
+    qputenv(envKey.constData(), pureCoreSentinel.toUtf8());
+    featureactivation::freezeForSettingsProcess(dir.path());
+    QVERIFY(!featureactivation::isActive(QStringLiteral("file_interpret")));
+    QVERIFY(featureactivation::snapshotEnvValue(&envValue));
+    QCOMPARE(envValue, pureCoreSentinel);
+    // 透传非空快照。
+    qputenv(envKey.constData(), QByteArray("vision"));
+    featureactivation::freezeForSettingsProcess(dir.path());
+    QVERIFY(featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("file_interpret")));
+    // 独立进程无盘上文件也无环境变量：与新装同口径（纯核心）。
+    QTemporaryDir emptyDir;
+    QVERIFY(emptyDir.isValid());
+    qunsetenv(envKey.constData());
+    featureactivation::freezeForSettingsProcess(emptyDir.path());
+    QVERIFY(!featureactivation::isActive(QStringLiteral("file_interpret")));
+
+    // ── 3) 设置页投影 + staged 写回（未知 ID 保留/不写未激活模块/卡片归属业务域）──
+    featureactivation::decideAndFreeze(
+        dir.path(), featureactivation::makeActivationBlock(
+                        QStringList{QStringLiteral("vision")}));
+    Config cfg = Config::defaults();
+    cfg.featureActivation = QJsonObject{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("enabled"),
+         QJsonArray{QStringLiteral("vision"), QStringLiteral("future_module_x")}}};
+    cfg.fileInterpretEnabled = true;
+    cfg.agentLink = QJsonObject{{QStringLiteral("dsh"), true}};
+    SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                          QString(), cfg);
+    QVERIFY2(dialog.findChild<QWidget *>(QStringLiteral("featureSettings_file_interpret")) == nullptr,
+             "未激活模块文件识别的设置卡片不应构造");
+    QVERIFY(dialog.findChild<QCheckBox *>(QStringLiteral("fileInterpretProgressInterval")) == nullptr);
+    for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle")))
+        QVERIFY2(title->text() != QStringLiteral("文件识别"), "未激活时不应挂文件识别卡片");
+
+    auto pageTitleOf = [](QWidget *w) {
+        for (QWidget *p = w; p != nullptr; p = p->parentWidget()) {
+            QLabel *title = p->findChild<QLabel *>(QStringLiteral("settingsPageTitle"));
+            if (title != nullptr && title->parentWidget() == p)
+                return title->text();
+        }
+        return QString();
+    };
+    auto *liveCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_live"));
+    auto *agentCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_agent_link"));
+    auto *fileCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_file_interpret"));
+    auto *visionCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_vision"));
+    QVERIFY(liveCard != nullptr && agentCard != nullptr && fileCard != nullptr && visionCard != nullptr);
+    QCOMPARE(pageTitleOf(liveCard), QStringLiteral("DSH 连接"));
+    QCOMPARE(pageTitleOf(agentCard), QStringLiteral("Agent 联动"));
+    QCOMPARE(pageTitleOf(fileCard), QStringLiteral("功能"));
+    QCOMPARE(pageTitleOf(visionCard), QStringLiteral("功能"));
+
+    // 勾选 agent_link（下次启动）并把未激活的 Agent 联动开关拨掉：保存不写 agent_link；
+    // 未知 ID 原样保留；未构造的文件解读开关保持原值。
+    auto *agentCheck = dialog.findChild<QCheckBox *>(QStringLiteral("feature_agent_link"));
+    auto *agentDsh = dialog.findChild<QCheckBox *>(QStringLiteral("agentDshCheck"));
+    QVERIFY(agentCheck != nullptr && agentDsh != nullptr);
+    QVERIFY(!agentCheck->isChecked());
+    QVERIFY(agentDsh->isChecked());
+    Config saved;
+    bool savedCalled = false;
+    int bridgeToggles = 0;
+    QObject::connect(&dialog, &SettingsDialog::settingsApplied, [&](const Config &out) {
+        saved = out;
+        savedCalled = true;
+    });
+    QObject::connect(&dialog, &SettingsDialog::dshBridgeToggleRequested,
+                     [&](bool) { ++bridgeToggles; });
+    agentCheck->setChecked(true);
+    agentDsh->setChecked(false);
+    dialog.accept();
+    QVERIFY(savedCalled);
+    QCOMPARE(bridgeToggles, 0);
+    const featureactivation::Normalized norm =
+        featureactivation::normalizeEnabled(saved.featureActivation.value(QStringLiteral("enabled")));
+    QVERIFY(norm.valid);
+    QVERIFY(norm.enabled.contains(QStringLiteral("vision")));
+    QVERIFY(norm.enabled.contains(QStringLiteral("agent_link")));
+    QVERIFY(!norm.enabled.contains(QStringLiteral("file_interpret")));
+    QCOMPARE(norm.unknown, QStringList{QStringLiteral("future_module_x")});
+    QVERIFY(saved.fileInterpretEnabled);
+    QVERIFY(agentlink::agentLinkFlag(saved.agentLink, QStringLiteral("dsh")));
+
+    // 模块激活（agent_link）时保存正常写回。
+    featureactivation::decideAndFreeze(
+        dir.path(), featureactivation::makeActivationBlock(
+                        QStringList{QStringLiteral("vision"), QStringLiteral("agent_link")}));
+    Config cfgActive = Config::defaults();
+    cfgActive.featureActivation = featureactivation::makeActivationBlock(
+        QStringList{QStringLiteral("vision"), QStringLiteral("agent_link")});
+    cfgActive.agentLink = QJsonObject{{QStringLiteral("dsh"), true}};
+    SettingsDialog dialogActive(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                                QString(), cfgActive);
+    auto *activeDsh = dialogActive.findChild<QCheckBox *>(QStringLiteral("agentDshCheck"));
+    QVERIFY(activeDsh != nullptr && activeDsh->isChecked());
+    Config savedActive;
+    bool activeSaved = false;
+    QObject::connect(&dialogActive, &SettingsDialog::settingsApplied, [&](const Config &out) {
+        savedActive = out;
+        activeSaved = true;
+    });
+    activeDsh->setChecked(false);
+    dialogActive.accept();
+    QVERIFY(activeSaved);
+    QVERIFY(!agentlink::agentLinkFlag(savedActive.agentLink, QStringLiteral("dsh")));
+
+    // 收尾：恢复环境变量与全可停用激活，避免影响同进程后续用例。
+    if (hadEnv)
+        qputenv(envKey.constData(), oldEnv);
+    else
+        qunsetenv(envKey.constData());
+    featureactivation::decideAndFreeze(
+        dir.path(), featureactivation::makeActivationBlock(
+                        QStringList{QStringLiteral("file_interpret"), QStringLiteral("vision"),
+                                    QStringLiteral("proactive"), QStringLiteral("agent_link"),
+                                    QStringLiteral("live")}));
 }
 
 QTEST_MAIN(TestCore)

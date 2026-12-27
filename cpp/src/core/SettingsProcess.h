@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -26,8 +27,10 @@ bool writeCommand(const QString &dataDir, const QString &command);
 /// 取走并删除一条指令；没有返回空串。
 QString consumeCommand(const QString &dataDir);
 
-/// 与父进程生命周期解耦地启动独立设置进程。
+/// 与父进程生命周期解耦地启动独立设置进程。``extraEnv`` 追加到系统环境
+/// （旧版拉起设置进程时透传 DSH_PET_FEATURE_SNAPSHOT 冻结快照）。
 bool launchDetached(const QString &program, const QStringList &arguments,
-                    const QString &workingDir);
+                    const QString &workingDir,
+                    const QHash<QString, QString> &extraEnv = {});
 
 }  // namespace pet::settingsprocess

@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QLockFile>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSaveFile>
 
 namespace pet::settingsprocess {
@@ -59,7 +60,8 @@ QString consumeCommand(const QString &dataDir) {
 }
 
 bool launchDetached(const QString &program, const QStringList &arguments,
-                    const QString &workingDir) {
+                    const QString &workingDir,
+                    const QHash<QString, QString> &extraEnv) {
     if (program.isEmpty())
         return false;
     QProcess process;
@@ -67,6 +69,12 @@ bool launchDetached(const QString &program, const QStringList &arguments,
     process.setArguments(arguments);
     if (!workingDir.isEmpty())
         process.setWorkingDirectory(workingDir);
+    if (!extraEnv.isEmpty()) {
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        for (auto it = extraEnv.constBegin(); it != extraEnv.constEnd(); ++it)
+            env.insert(it.key(), it.value());
+        process.setProcessEnvironment(env);
+    }
     return process.startDetached();
 }
 

@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 375 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 376 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -388,6 +388,7 @@
 | R43 / 12-27 · C++（Qt 6.12）重构 M4-T113——配置目录跨进程写锁与锁内三路合并 / macOS Dock 右键菜单 / 点外部关闭菜单守卫 / GIF 形象播放路线（4.4.200） | 2026-12-27 | R43 第十一轮旧版差距 4 项收尾（4.4.200） | v4.4.200 |
 | R44 / 12-27 · C++（Qt 6.12）重构 M4-T114——身体框贴边落位 / 菜单编排删除子菜单保留子项 / 并发交互提醒按身份精确收尾（4.4.201） | 2026-12-27 | R44 第十二轮旧版差距 3 项收尾（4.4.201） | v4.4.201 |
 | R45 / 12-27 · C++（Qt 6.12）重构 M4-T115——多待机动画池 / 抛掷飞行动画加速 / GIF 逐帧延时 / manifest 分类与扁平目录兜底（4.4.202） | 2026-12-27 | R45 第十三轮旧版差距 P2 4 项收尾（4.4.202） | v4.4.202 |
+| R46 / 12-27 · C++（Qt 6.12）重构 M4-T116——功能激活层设置进程冻结 / 待生效预览 / 设置页投影与 staged 写回（4.4.203） | 2026-12-27 | R46 第十三轮旧版差距 P2 功能激活设置投影与设置进程冻结（4.4.203） | v4.4.203 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3074,6 +3075,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **GIF 逐帧延时（旧版 `GifClip` 的 QMovie 自然帧延时）**：`ClipDecoder` 新增 `currentFrameDelayMs()`；`GifDecoder` 以 `QImageReader::nextImageDelay()` 记录每帧延时（`<=0` 归一到 100ms）并作为 `ClipInfo.fps` 初值；`ClipPlayer` 帧队列改为 `QueuedFrame{image, delayMs}`，worker 随帧入队延时，GUI 按帧延时 / 用户倍率设置定时器（缓存首帧起播也按 GIF fps 推导延时，非 GIF 为 0 走固定 fps）；`PetWindow` 抛掷飞行加速因而能影响 GIF 逐帧节奏。
 - **manifest 分类与扁平目录兜底（旧版 `pet/catalog.py::build_categories`）**：`CharacterLibrary::loadWebmTree` 先读 `videos/manifest.json`（兼容上级 `manifest.json`）里的 display name/theme/body/head，分类目录优先；分类为空时用 manifest 的 `idles`/`turns`/`moves`/`clicks` 数组与 `idle`/`turn`/`drag` 字段按文件名/路径匹配补齐；无分类目录的扁平自定义角色再按文件名关键词（待机/呼吸、转向/转身/东张西望、拖/悬空/抓、走/跑/移动/踏步、点击/回应 等中英文）归类；完全未归类时首个片段兜底进待机，根目录未识别片段追加进随机动作池，原已知/未知子目录随机收集逻辑保留。
 - **测试与验证**：`test_core` 新增 `legacyParityRound45P2A`（xiaoke 两条待机全入池且可分别按名播放 / manifest 分类字段映射 / 扁平目录关键词归类 + 未识别进随机池 / 抛掷 `playbackSpeed=1.5` 时飞行速率 >1.6 且落地复位 1.5），`gifCharacterClipDecodesFrames` 改为 50ms + 300ms 两帧并断言 `currentFrameDelayMs()` 依次为 50/300，`petWindowDragPhysicsThrow` 的慢速拖拽点击改为按当前 `contentRect().center() - pos()` 定位（身体贴边绘制偏移后固定 (230,130) 可能落在透明处导致偶发失败）；全量构建通过；十二套 QtTest **314 passed / 0 failed / 4 skipped**（163/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.202、`cpp/CMakeLists.txt` 0.15.102 与 `test_core` 版本断言同步。
+
+### ▌R46 · 第十三轮旧版差距 P2 功能激活设置投影与设置进程冻结（4.4.203）
+
+**R46 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T116——功能激活层设置进程冻结 / 待生效预览 / 设置页投影与 staged 写回（4.4.203）**。用户口径「逐个开始做吧」（承接 R45 P2A 四项之后，第十一轮只读差集排查的 P2 项「Feature activation projection into settings pages and standalone --settings process freeze」）：
+
+- **功能激活层补齐（旧版 `pet/feature_activation.py`）**：`FeatureActivation` 新增 `snapshot()`、`snapshotEnvValue()`（排序逗号串；空集用 `__pure_core__` 占位，Windows 环境变量不支持空值但能与「未设置」区分）、`envFeatureSnapshotName()`（`DSH_PET_FEATURE_SNAPSHOT`）、`freezeForSettingsProcess(dataDir)`（只读主 `cpp-config.json` 的待生效 `feature_activation`；未判定回退环境变量透传快照，否则按同一套新装/升级判定：有 `cpp-config.json`/`config.json`/slot 档案/会话目录按升级继承基线，否则纯核心；损坏保守基线、不写盘）、`pendingEnabled(rawActivation)`（盘上合法值优先，未判定跟随冻结快照，未冻结回落基线）、`makeActivationBlockWithUnknown(enabled, unknown)`、`resetForTests()`；`isUpgradeInstall` 补认 `cpp-config.json`（C++ 主配置文件名）。
+- **主进程启动与独立设置进程接线**：`AppController` 启动判定后只把初始启用集写进内存配置（旧版 `decide_and_freeze` 口径：草稿随下一次自然配置保存落盘，不在启动链主动 `save`）；拉起独立设置进程时把本次冻结快照经 `DSH_PET_FEATURE_SNAPSHOT` 透传（`SettingsProcess::launchDetached` 新增 `extraEnv` 重载，用 `QProcessEnvironment` 注入）；`main.cpp` 的 `--settings` 分支在构造 `SettingsDialog` 前调用 `freezeForSettingsProcess(paths.dataDir)`。
+- **设置页投影与写回（旧版 `settings_features.py` / `modern_settings_dialog.py` / `settings_file_interpret.py`）**：`SettingsDialog` 功能卡片初始勾选改用 `pendingEnabled`（待生效预览与 `isActive` 同源）；功能页 staged 写回按盘上待生效可停用集合比较，仅变化时整值提交并保留盘上未知模块 ID（`makeActivationBlockWithUnknown`），形状损坏且未改动时一字不动；`file_interpret` 未激活时不构造文件解读设置卡片/控件（搜索里自然消失），保存跳过 `fileInterpretEnabled` / `fileInterpretProgressInterval` 两个键（原配置保持）；`agent_link` 未激活时保存跳过整块 `agentLink`（不写 `agent_link`、不触发 `dshBridgeToggleRequested`/hooks）；`live` 功能卡移入「DSH 连接 → 直播弹幕」卡片、`agent_link` 功能卡移入「Agent 联动 → 模块开关」卡片（对齐 D91 业务域归属），`SettingsSectionGuide` 与 `settingsSectionGuide` 计数同步（34 张卡片 + 2 包卡）。
+- **测试与验证**：`test_core` 新增 `legacyParityRound46P2B`（快照/环境变量/待生效预览、主配置待生效集/损坏/未判定/环境变量纯核心与快照冻结且不改盘、设置页文件解读不构造、live/agent 卡片归属页、未知 ID 保留、未激活 agent_link 不写且不改桥接、激活时正常写回）；`settingsSectionGuide` 章节标题与卡片数同步；全量构建通过；`test_core` **164 passed / 0 failed / 1 skipped**（其余十一套沿用同日基线 151 passed / 0 failed / 3 skipped）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.203、`cpp/CMakeLists.txt` 0.15.103 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

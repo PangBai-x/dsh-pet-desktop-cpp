@@ -381,6 +381,15 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
 
     m_pages = new QStackedWidget(this);
     body->addWidget(m_pages, 1);
+    // 功能模块卡片业务域宿主（卡片本体稍后在「功能模块激活」构建时挂入）。
+    m_liveFeatureHost = formHost(this);
+    m_liveFeatureLayout = new QVBoxLayout(m_liveFeatureHost);
+    m_liveFeatureLayout->setContentsMargins(0, 0, 0, 0);
+    m_liveFeatureLayout->setSpacing(8);
+    m_agentFeatureHost = formHost(this);
+    m_agentFeatureLayout = new QVBoxLayout(m_agentFeatureHost);
+    m_agentFeatureLayout->setContentsMargins(0, 0, 0, 0);
+    m_agentFeatureLayout->setSpacing(8);
 
     // ════ 常规：应用启动 ════
     {
@@ -1530,7 +1539,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             QStringLiteral("DSH 连接"),
             {makeCard(QStringLiteral("AI 对话"), dshHost),
              makeCard(QStringLiteral("对话窗外观"), chatBgHost),
-             makeCard(QStringLiteral("回复朗读（TTS）"), readHost)}));
+             makeCard(QStringLiteral("回复朗读（TTS）"), readHost),
+             makeCard(QStringLiteral("直播弹幕"), m_liveFeatureHost)}));
     }
 
     // ════ 功能：截图翻译 + 文件识别 + 语音报时 + 节日提醒 + 每日一签（旧版 features 域口径）════
@@ -1587,28 +1597,33 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         }
         rebuildTranslationCards();
 
-        QWidget *fileHost = formHost(this);
-        fileHost->setObjectName(QStringLiteral("featureSettings_file_interpret"));
-        auto *fileForm = new QFormLayout(fileHost);
-        fileForm->addRow(makeHint(
-            QStringLiteral("拖入文本文件到桌宠 → 自动汇总后交 DSH「pet-files」入口解读；"
-                           "对话窗左侧「文件识别」会话可查看记录。")));
-        m_fileInterpret = new QCheckBox(
-            QStringLiteral("拖文件后询问解读（关闭则只播吃动画，不询问）"), fileHost);
-        m_fileInterpret->setChecked(current.fileInterpretEnabled);
-        fileForm->addRow(m_fileInterpret);
-        m_fileInterpretInterval = new QSpinBox(fileHost);
-        m_fileInterpretInterval->setObjectName(QStringLiteral("fileInterpretProgressInterval"));
-        m_fileInterpretInterval->setRange(5, 120);
-        m_fileInterpretInterval->setSuffix(QStringLiteral(" 秒"));
-        m_fileInterpretInterval->setValue(
-            int(qBound(5.0, current.fileInterpretProgressInterval, 120.0)));
-        fileForm->addRow(QStringLiteral("进度汇报间隔"), m_fileInterpretInterval);
-        connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpret, &QWidget::setEnabled);
-        connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpretInterval,
-                &QWidget::setEnabled);
-        m_fileInterpret->setEnabled(current.dshEnabled);
-        m_fileInterpretInterval->setEnabled(current.dshEnabled);
+        // 文件解读模块未激活：控件整批不建（「功能」页里不挂这张卡，保存也不写这两个键；
+        // 重新激活后原配置原样回来——旧版 settings_file_interpret 口径）。
+        QWidget *fileHost = nullptr;
+        if (featureactivation::isActive(QStringLiteral("file_interpret"))) {
+            fileHost = formHost(this);
+            fileHost->setObjectName(QStringLiteral("featureSettings_file_interpret"));
+            auto *fileForm = new QFormLayout(fileHost);
+            fileForm->addRow(makeHint(
+                QStringLiteral("拖入文本文件到桌宠 → 自动汇总后交 DSH「pet-files」入口解读；"
+                               "对话窗左侧「文件识别」会话可查看记录。")));
+            m_fileInterpret = new QCheckBox(
+                QStringLiteral("拖文件后询问解读（关闭则只播吃动画，不询问）"), fileHost);
+            m_fileInterpret->setChecked(current.fileInterpretEnabled);
+            fileForm->addRow(m_fileInterpret);
+            m_fileInterpretInterval = new QSpinBox(fileHost);
+            m_fileInterpretInterval->setObjectName(QStringLiteral("fileInterpretProgressInterval"));
+            m_fileInterpretInterval->setRange(5, 120);
+            m_fileInterpretInterval->setSuffix(QStringLiteral(" 秒"));
+            m_fileInterpretInterval->setValue(
+                int(qBound(5.0, current.fileInterpretProgressInterval, 120.0)));
+            fileForm->addRow(QStringLiteral("进度汇报间隔"), m_fileInterpretInterval);
+            connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpret, &QWidget::setEnabled);
+            connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpretInterval,
+                    &QWidget::setEnabled);
+            m_fileInterpret->setEnabled(current.dshEnabled);
+            m_fileInterpretInterval->setEnabled(current.dshEnabled);
+        }
 
         QWidget *chimeHost = formHost(this);
         auto *chimeForm = new QFormLayout(chimeHost);
@@ -2176,9 +2191,10 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         auto *featureForm = new QVBoxLayout(featureHost);
         featureForm->setContentsMargins(0, 0, 0, 0);
         featureForm->setSpacing(8);
+        // 下次启动启用集预览与 isActive 同源（旧版 pending_enabled）：盘上合法值优先，
+        // 未判定时跟随冻结快照，未冻结才回落迁移基线。
         const QStringList enabledFeatures =
-            featureactivation::normalizeEnabled(current.featureActivation.value(
-                                                    QStringLiteral("enabled"))).enabled;
+            featureactivation::pendingEnabled(current.featureActivation);
         const QStringList baselineFeatures = enabledFeatures;
         struct FeatureCardWidgets {
             QCheckBox *check = nullptr;
@@ -2207,7 +2223,16 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         for (const featureactivation::FeatureSpec &spec : featureactivation::features()) {
             if (spec.pinned)
                 continue;
-            auto *frame = new QFrame(featureHost);
+            QWidget *cardHost = featureHost;
+            QVBoxLayout *cardLayout = featureForm;
+            if (spec.id == QLatin1String("live")) {
+                cardHost = m_liveFeatureHost;
+                cardLayout = m_liveFeatureLayout;
+            } else if (spec.id == QLatin1String("agent_link")) {
+                cardHost = m_agentFeatureHost;
+                cardLayout = m_agentFeatureLayout;
+            }
+            auto *frame = new QFrame(cardHost);
             frame->setObjectName(QStringLiteral("featureCard_") + spec.id);
             frame->setStyleSheet(QStringLiteral(
                 "QFrame{background:#fafbff;border:1px solid #e6e8ef;border-radius:8px;}"));
@@ -2258,7 +2283,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             check->setToolTip(spec.desc);
             m_featureChecks.insert(spec.id, check);
             outer->addWidget(check, 0, Qt::AlignTop);
-            featureForm->addWidget(frame);
+            cardLayout->addWidget(frame);
             featureCards.insert(spec.id, FeatureCardWidgets{check, pending, depHint});
         }
         auto refreshFeatureHints = [this, featureCards, baselineFeatures, specName]() {
@@ -2303,17 +2328,18 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "硬依赖没满足的模块不可用，不会自动替你启用前置（如「主动识屏」需要同时勾选「看看屏幕」）。"
             "天气 / 抽签 / 待办 / 节日 / 语音 / AI 对话 / 语音输入 / 系统工具为常驻核心模块。")));
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("功能"),
-            {makeCard(QStringLiteral("截图翻译"), transHost),
-             makeCard(QStringLiteral("文件识别"), fileHost),
-             makeCard(QStringLiteral("语音报时"), chimeHost),
-             makeCard(QStringLiteral("节日提醒"), festivalHost),
-             makeCard(QStringLiteral("每日一签"), divinationHost),
-             makeCard(QStringLiteral("待办提醒"), todoHost),
-             makeCard(QStringLiteral("天气"), weatherHost),
-             makeCard(QStringLiteral("主动识屏"), proHost),
-             makeCard(QStringLiteral("功能模块激活"), featureHost)}));
+        QList<QWidget *> featurePageCards;
+        featurePageCards << makeCard(QStringLiteral("截图翻译"), transHost);
+        if (fileHost != nullptr)
+            featurePageCards << makeCard(QStringLiteral("文件识别"), fileHost);
+        featurePageCards << makeCard(QStringLiteral("语音报时"), chimeHost)
+                         << makeCard(QStringLiteral("节日提醒"), festivalHost)
+                         << makeCard(QStringLiteral("每日一签"), divinationHost)
+                         << makeCard(QStringLiteral("待办提醒"), todoHost)
+                         << makeCard(QStringLiteral("天气"), weatherHost)
+                         << makeCard(QStringLiteral("主动识屏"), proHost)
+                         << makeCard(QStringLiteral("功能模块激活"), featureHost);
+        m_pages->addWidget(makePage(QStringLiteral("功能"), featurePageCards));
     }
 
     // ════ Agent 联动：表达风格（台词模式）+ Agent 联动开关与自定义 Agent（M4-T22）════
@@ -2537,7 +2563,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             QStringLiteral("Agent 联动"),
             {makeCard(QStringLiteral("表达风格"), styleHost),
              makeCard(QStringLiteral("自定义台词（逐事件文案）"), phrasesHost),
-             makeCard(QStringLiteral("Agent 联动"), linkHost)}));
+             makeCard(QStringLiteral("Agent 联动"), linkHost),
+             makeCard(QStringLiteral("模块开关"), m_agentFeatureHost)}));
     }
 
     // ════ 更新与关于 ════
@@ -3463,12 +3490,45 @@ void SettingsDialog::accept() {
 #else
     out.showDockIcon = true;
 #endif
-    QStringList enabledFeatures;
-    for (auto it = m_featureChecks.constBegin(); it != m_featureChecks.constEnd(); ++it) {
-        if (it.value()->isChecked())
-            enabledFeatures.append(it.key());
+    {
+        // 功能页 staged 写回（旧版 FeaturesPage.write_to_config）：仅当勾选的
+        // 可停用模块集合与盘上待生效值不同才整值提交；未知模块 ID 原样保留在末尾，
+        // 形状损坏且未改动时一字不动。
+        const QJsonValue rawActivation = out.featureActivation;
+        QSet<QString> diskToggle;
+        for (const QString &id : featureactivation::pendingEnabled(rawActivation)) {
+            for (const featureactivation::FeatureSpec &spec : featureactivation::features()) {
+                if (spec.id == id && !spec.pinned)
+                    diskToggle.insert(id);
+                if (spec.id == id)
+                    break;
+            }
+        }
+        QStringList enabledFeatures;
+        QSet<QString> checkedToggle;
+        for (const featureactivation::FeatureSpec &spec : featureactivation::features()) {
+            if (spec.pinned)
+                continue;
+            auto *check = m_featureChecks.value(spec.id, nullptr);
+            if (check != nullptr && check->isChecked()) {
+                enabledFeatures.append(spec.id);
+                checkedToggle.insert(spec.id);
+            }
+        }
+        if (checkedToggle != diskToggle) {
+            QStringList unknown;
+            if (rawActivation.isObject()
+                && rawActivation.toObject().value(QStringLiteral("enabled")).isArray()) {
+                const featureactivation::Normalized norm =
+                    featureactivation::normalizeEnabled(
+                        rawActivation.toObject().value(QStringLiteral("enabled")));
+                if (norm.valid)
+                    unknown = norm.unknown;
+            }
+            out.featureActivation =
+                featureactivation::makeActivationBlockWithUnknown(enabledFeatures, unknown);
+        }
     }
-    out.featureActivation = featureactivation::makeActivationBlock(enabledFeatures);
     out.pnpmBin = m_pnpmBin->text().trimmed();
     out.voiceInputMaxSeconds = qBound(10, m_voiceMaxSeconds->value(), 240);
     collision::Settings cs;
@@ -3543,8 +3603,10 @@ void SettingsDialog::accept() {
     out.dshBaseUrl = dsh::normalizeBaseUrl(m_dshBaseUrl->text());
     out.dshToken = m_dshToken->text().trimmed();
     out.dshEntry = dsh::normalizeEntry(m_dshEntry->text());
-    out.fileInterpretEnabled = m_fileInterpret->isChecked();
-    out.fileInterpretProgressInterval = m_fileInterpretInterval->value();
+    if (m_fileInterpret != nullptr) {
+        out.fileInterpretEnabled = m_fileInterpret->isChecked();
+        out.fileInterpretProgressInterval = m_fileInterpretInterval->value();
+    }
     out.chatReplyVoiceEnabled = m_replyRead->isChecked();
     out.chatReplyVoiceVolume = m_voiceVolume->value();
     out.edgeTtsVoice = EdgeTts::normalizeVoice(m_edgeVoice->currentData().toString());
@@ -3683,7 +3745,8 @@ void SettingsDialog::accept() {
     }
     // Agent 联动（M4-T35）：四内置开关 + 自定义 Agent 列表；
     // Claude hooks 写入外部配置前必须弹窗征得同意，拒绝/失败则回滚开关。
-    {
+    // 模块未激活时整块跳过（旧版口径：不写 agent_link，不触发桥接安装/卸载）。
+    if (featureactivation::isActive(QStringLiteral("agent_link"))) {
         QJsonObject link = m_base.agentLink;
         const bool wasDsh = agentlink::agentLinkFlag(m_base.agentLink, QStringLiteral("dsh"));
         const bool nowDsh = m_agentDsh->isChecked();
