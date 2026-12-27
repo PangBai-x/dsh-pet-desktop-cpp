@@ -234,7 +234,8 @@ void TestM3b::chatWindowManualReadButtons() {
     window.appendAssistantDelta(QStringLiteral("回复"));
     window.finishAssistantReply(QStringLiteral("completed"));
     QCOMPARE(window.lastAssistantText(), QStringLiteral("流式回复"));
-    QVERIFY(window.readAloudEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(window.readAloudEnabled(), 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.typewriterActive(), 2000);
 }
 
 void TestM3b::settingsDialogVoiceAndHotkeys() {

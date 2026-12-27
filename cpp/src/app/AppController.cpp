@@ -558,7 +558,7 @@ bool AppController::start() {
         // 对话窗回合收尾。有窗在飞时关窗会挂起销毁（等这一刻），所以从窗里发起的回合走到
         // 这里窗一定还在；判空是为后台发起的文件解读（没有窗也能跑）兜底。
         if (m_chat != nullptr) {
-            m_chat->finishAssistantReply(reason);
+            m_chat->finishAssistantReply(reason, m_replyText);
             setChatBusy(false);  // 关过窗且现在空闲 → 排一轮销毁
         }
         qInfo().noquote() << "DSH 回合结束：reason=" << reason;

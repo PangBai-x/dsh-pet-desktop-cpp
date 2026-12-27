@@ -9,6 +9,8 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QDialog>
 #include <QFile>
 #include <QFileInfo>
@@ -24,6 +26,7 @@
 #include <QPoint>
 #include <QPointer>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
 #include <QtEndian>
 
@@ -702,6 +705,15 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     chatWindow.beginAssistantReply();
     chatWindow.appendAssistantDelta(QStringLiteral("在的"));
     chatWindow.finishAssistantReply(QStringLiteral("completed"));
+    {
+        QElapsedTimer drain;
+        drain.start();
+        while (chatWindow.typewriterActive() && drain.elapsed() < 2000) {
+            QEventLoop loop;
+            QTimer::singleShot(10, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+    }
     check(chatWindow.connectionText().contains(QStringLiteral("已连接 DSH")) &&
               chatWindow.sessionContextText().contains(QStringLiteral("角色：大肥鱼")) &&
               chatWindow.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：在的")),

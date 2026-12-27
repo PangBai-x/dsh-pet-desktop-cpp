@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 390 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 391 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -403,6 +403,7 @@
 | R58 / 12-27 · C++（Qt 6.12）重构 M4-T128——气泡平滑移动 / 翻页淡入淡出 / 呼吸轮廓校正（4.4.215） | 2026-12-27 | R58 气泡平滑移动 / 翻页淡入淡出 / 呼吸轮廓校正（4.4.215） | v4.4.215 |
 | R59 / 12-27 · C++（Qt 6.12）重构 M4-T129——DSH 桥接增强 PATH 发现（4.4.216） | 2026-12-27 | R59 DSH 桥接增强 PATH 发现（4.4.216） | v4.4.216 |
 | R60 / 12-27 · C++（Qt 6.12）重构 M4-T130——预测预热 / 后台预热管线对齐（4.4.217） | 2026-12-27 | R60 预测预热 / 后台预热管线对齐（4.4.217） | v4.4.217 |
+| R61 / 12-28 · C++（Qt 6.12）重构 M4-T131——流式回复打字机（4.4.218） | 2026-12-28 | R61 流式回复打字机（4.4.218） | v4.4.218 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3226,6 +3227,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **PetWindow 预测接线**：`playClip` 换动画即 `beginAnim`；`onClipFrame` 帧驱动预测（gap / 隐藏 / 挂起 / 多圈移动非末圈守卫，divisor 随闲置降帧 2/1 修正）；`rollNextAction` 消费预测（命中走预测名，作废现场掷骰），`playRollCandidate` 执行移动/待机/转向/动作候选并保留朝向滞回与动作回退；新增预测观测口（`predictionPending` / `predictedAnimation` / made/hit/miss 计数）。
 - **后台预热管线**：`PetWindow` 用 3 worker `QThreadPool` + 代次/暂停/取消共享控制替换同步 `prewarmMedia`：高优先级 click → turn → drag 立即 0–50ms 随机错峰后台预热并 pinned（`minimal` 不预解码首帧）；低优先级 idle/move/random（去重排除高优）2s 延迟单 worker 串行批次（仅 `full` 预解码首帧，`balanced/minimal` 只保留元信息/预测按需预热）；批次每段前阻塞等待交互让路闸门（菜单/按住），2s 定时到点遇交互 50ms 短间隔重排期；隐藏/挂起 `pausePrewarm` 停定时器、换代并清预测，显示/恢复 `resumePrewarm` 补跑高优与未完成低优；`idle_low_fps_enabled` / 共享解码关闭时总闸禁用；`shutdown` 置取消、清 pinned、清排队并等待在途任务。
 - **测试与验证**：`test_core` 新增 `legacyParityRound60P2F`（`pickFromPool`/`rollNext` 分支与 move exclude、控制器 timing/divisor/单次掷骰/上下文作废/exclude 与 move 豁免/clear/pinned 不预热；迷你帧序列角色包验证 frameCount 探测、高优 click/turn/drag pinned 后台预热、full 档低优 2s 延迟 + 交互让路门控、真实窗口待机帧驱动预测、隐藏作废且不再新建、恢复后消费预测命中）；全量构建通过；十二套 QtTest **329 passed / 0 failed / 4 skipped**（178/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.217、`cpp/CMakeLists.txt` 0.15.117 与 `test_core` 版本断言同步。
+
+### ▌R61 · 流式回复打字机（4.4.218）
+
+**R61 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T131——流式回复打字机（4.4.218）**。用户口径「开始做吧」（承接 R55–R60，第十二轮只读差集排查 P2 项「流式回复打字机」；对齐旧版 `pet/chat/widgets.py::_begin_generation` / `_delta` / `_typewriter_tick` / `_finished` / `_complete_finished` / `_error` / `_stopped` / `_reset` / `done` 与 `MessageBubble` 慢 Markdown 渲染节流）：
+
+- **18ms 打字机**：`ChatWindow` 新增 `m_typewriterTimer`（18ms）、`m_pendingOutput`、`m_pendingFinishText/Reason`、`m_hasPendingFinish`；`appendAssistantDelta` 只累计增量并入队，不再立即整段上屏；每拍按 `max(1, min(10, (pending_len + 39) / 40))` 自适应出字（按 Unicode 码点取字，不劈开代理对），同步更新气泡富文本、`transcriptRow` 与跟随贴底；已切走会话视图时 tick 不回滚当前视图；新增 `typewriterActive()` 观察口。
+- **权威全文对齐与收尾**：`finishAssistantReply(reason, finalText = {})` 接收提供方权威全文（`AppController` 传 `m_replyText`），与已显示正文做公共前缀对齐：final 以当前正文开头只补尾巴，不一致则截回公共前缀重打，避免重复；缓冲排空后才执行最终渲染（强制冲刷节流）、复制/朗读动作行、`lastAssistantText`/朗读按钮与回合结束提示；`cancelled` 丢弃未排空缓冲、保留已显示正文并立即收尾；`done()` 在模型已完成但缓冲未排空时先按完成路径收尾；`showError` / `clearTranscript` / `appendNotice` / `appendUserMessage` / `appendAssistantMessage` 停表清缓冲，防迟到 tick 串写。
+- **慢 Markdown 渲染节流**：流式正文单次渲染 >8ms 时合并到 50–250ms 单次定时器（旧版 `MessageBubble::_render_timer` 口径），完成/错误/清空时立刻冲刷或复位。
+- **测试与验证**：既有流式测试改按异步排空轮询；`test_core` 新增 `legacyParityRound61P2G`（delta 非瞬时全文、finish 延后收尾、最终全文对齐/公共前缀重打/只补尾巴、emoji 码点不劈开、cancelled 丢弃缓冲、error/clear 不留迟到 tick、完成态朗读与 Markdown 渲染）；全量构建通过；十二套 QtTest **330 passed / 0 failed / 4 skipped**（179/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.218、`cpp/CMakeLists.txt` 0.15.118 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

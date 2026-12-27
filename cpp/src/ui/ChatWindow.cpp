@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -92,6 +93,59 @@ int sessionEntryRank(const QString &entry) {
     if (entry == QLatin1String("pet-files"))
         return 3;
     return 4;
+}
+
+/// 一个 Unicode 码点占几个 UTF-16 单元（旧版 Python `len`/切片按码点计数）。
+int codePointUnits(const QString &text, int index) {
+    if (index < 0 || index >= text.size())
+        return 0;
+    const QChar ch = text.at(index);
+    if (ch.isHighSurrogate() && index + 1 < text.size()
+        && text.at(index + 1).isLowSurrogate())
+        return 2;
+    return 1;
+}
+
+int codePointLength(const QString &text) {
+    int count = 0;
+    for (int i = 0; i < text.size();) {
+        i += codePointUnits(text, i);
+        ++count;
+    }
+    return count;
+}
+
+/// 从 text 头部取 count 个码点（不会把代理对劈开），并就地移除。
+QString takeLeadingCodePoints(QString &text, int count) {
+    int units = 0;
+    int taken = 0;
+    while (units < text.size() && taken < count) {
+        units += codePointUnits(text, units);
+        ++taken;
+    }
+    QString out = text.left(units);
+    text.remove(0, units);
+    return out;
+}
+
+/// 两串按码点对比的公共前缀长度（返回 UTF-16 单元下标，不会停在代理对中间）。
+int commonCodePointPrefixUnits(const QString &left, const QString &right) {
+    int i = 0;
+    while (i < left.size() && i < right.size()) {
+        const int stepLeft = codePointUnits(left, i);
+        const int stepRight = codePointUnits(right, i);
+        if (stepLeft != stepRight)
+            break;
+        if (left.mid(i, stepLeft) != right.mid(i, stepLeft))
+            break;
+        i += stepLeft;
+    }
+    return i;
+}
+
+/// 旧版慢 Markdown 渲染节流：单次渲染 >8ms 时合并到 50–250ms 定时器。
+int streamRenderDelayMs(double costMs) {
+    return int(qBound(50.0, costMs * 4.0, 250.0));
 }
 
 }  // namespace
@@ -337,6 +391,15 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     m_followTimer->setSingleShot(true);
     m_followTimer->setInterval(40);
     connect(m_followTimer, &QTimer::timeout, this, [this]() { updateFollowPosition(); });
+    // R61：流式回复打字机（旧版 widgets.py::_typewriter_timer 18ms）+ 长文 Markdown
+    // 渲染节流（旧版 MessageBubble::_render_timer 单次 50–250ms，完成时立刻冲刷）。
+    m_typewriterTimer = new QTimer(this);
+    m_typewriterTimer->setInterval(18);
+    connect(m_typewriterTimer, &QTimer::timeout, this, &ChatWindow::onTypewriterTick);
+    m_streamRenderTimer = new QTimer(this);
+    m_streamRenderTimer->setSingleShot(true);
+    connect(m_streamRenderTimer, &QTimer::timeout, this,
+            &ChatWindow::onStreamRenderTimeout);
 
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -1165,6 +1228,14 @@ void ChatWindow::openImageViewer(const QImage &image) {
 }
 
 void ChatWindow::done(int r) {
+    // 旧版 done()：模型已完成、打字机仍在排空时关窗，先按完成路径收尾再走关窗流程。
+    if (m_hasPendingFinish) {
+        const QString finalText = m_pendingFinishText;
+        const QString reason = m_pendingFinishReason;
+        completeAssistantReply(reason, finalText);
+    } else {
+        resetTypewriter();
+    }
     emit windowClosed();
     QDialog::done(r);
 }
@@ -1346,8 +1417,15 @@ void ChatWindow::paintEvent(QPaintEvent *event) {
 }
 
 void ChatWindow::clearTranscript() {
+    resetTypewriter();
     m_streamingMeta = nullptr;
     m_streamingBubble = nullptr;
+    m_streamingRow = nullptr;
+    m_streamingActions = nullptr;
+    m_streamingActivityToggle = nullptr;
+    m_streamingActivityPanel = nullptr;
+    m_streamingActivityLayout = nullptr;
+    m_streamingViewKey.clear();
     m_streamingText.clear();
     SessionView &view = sessionView(m_activeKey);
     // 布局结构固定为 [emptyLabel, 行…] [stretch]：只清中间的行。
@@ -1385,22 +1463,26 @@ bool ChatWindow::stopReadEnabled() const {
 }
 
 void ChatWindow::appendUserMessage(const QString &text, const QList<QImage> &images) {
+    resetTypewriter();
     m_streamingMeta = nullptr;
     m_streamingBubble = nullptr;
     m_streamingActivityToggle = nullptr;
     m_streamingActivityPanel = nullptr;
     m_streamingActivityLayout = nullptr;
+    m_streamingViewKey.clear();
     m_streamingText.clear();
     addBubble(sessionView(m_activeKey), QString(), bubbleBodyHtml(text), text,
               QStringLiteral("你：") + text, true, images);
 }
 
 void ChatWindow::appendAssistantMessage(const QString &text) {
+    resetTypewriter();
     m_streamingMeta = nullptr;
     m_streamingBubble = nullptr;
     m_streamingActivityToggle = nullptr;
     m_streamingActivityPanel = nullptr;
     m_streamingActivityLayout = nullptr;
+    m_streamingViewKey.clear();
     m_streamingText.clear();
     m_lastAssistantText = text;
     updateReadButtons();
@@ -1522,6 +1604,9 @@ void ChatWindow::showOfflineFallback(const QString &message) {
 }
 
 void ChatWindow::beginAssistantReply() {
+    resetTypewriter();
+    m_streamingViewKey = m_activeKey;
+    m_followOutput = true;
     m_streamingText.clear();
     m_lastAssistantText.clear();
     updateReadButtons();
@@ -1576,17 +1661,86 @@ void ChatWindow::beginAssistantReply() {
     addRow(view, row);
 }
 
+bool ChatWindow::typewriterActive() const {
+    return m_typewriterTimer != nullptr && m_typewriterTimer->isActive();
+}
+
+void ChatWindow::resetTypewriter() {
+    if (m_typewriterTimer != nullptr)
+        m_typewriterTimer->stop();
+    if (m_streamRenderTimer != nullptr)
+        m_streamRenderTimer->stop();
+    m_pendingOutput.clear();
+    m_pendingFinishText.clear();
+    m_pendingFinishReason.clear();
+    m_hasPendingFinish = false;
+    m_streamRenderPending = false;
+    m_streamRenderCostMs = 0.0;
+}
+
+void ChatWindow::renderStreamingBubble(bool force) {
+    if (m_streamingBubble == nullptr)
+        return;
+    // 旧版 MessageBubble.set_content：流式中单次 Markdown 渲染 >8ms 就合并到
+    // 50–250ms 定时器；离开流式（force）立刻渲染最终内容。
+    if (!force && m_streamRenderCostMs > 8.0) {
+        if (m_streamRenderTimer != nullptr && !m_streamRenderTimer->isActive())
+            m_streamRenderTimer->start(streamRenderDelayMs(m_streamRenderCostMs));
+        m_streamRenderPending = true;
+        return;
+    }
+    if (m_streamRenderTimer != nullptr)
+        m_streamRenderTimer->stop();
+    m_streamRenderPending = false;
+    QElapsedTimer cost;
+    cost.start();
+    m_streamingBubble->setText(assistantBodyHtml(m_streamingText));
+    if (m_streamingBubble->width() > 0)
+        m_streamingBubble->heightForWidth(m_streamingBubble->width());
+    m_streamRenderCostMs = double(cost.nsecsElapsed()) / 1000000.0;
+    m_streamingBubble->setProperty("transcriptRow",
+                                   QStringLiteral("鲸鱼娘：") + m_streamingText);
+}
+
+void ChatWindow::onStreamRenderTimeout() {
+    if (!m_streamRenderPending)
+        return;
+    renderStreamingBubble(true);
+}
+
+void ChatWindow::onTypewriterTick() {
+    if (!m_pendingOutput.isEmpty()) {
+        // 旧版 _typewriter_tick：大 SSE 分片按待排空总长度自适应出字（1–10 码点/拍）。
+        const int length = codePointLength(m_pendingOutput);
+        const int count = qBound(1, (length + 39) / 40, 10);
+        m_streamingText += takeLeadingCodePoints(m_pendingOutput, count);
+        renderStreamingBubble(false);
+        if (m_streamingViewKey.isEmpty() || m_activeKey == m_streamingViewKey)
+            scrollToBottom();
+    }
+    if (m_pendingOutput.isEmpty() && m_hasPendingFinish) {
+        const QString finalText = m_pendingFinishText;
+        const QString reason = m_pendingFinishReason;
+        m_hasPendingFinish = false;
+        m_pendingFinishText.clear();
+        m_pendingFinishReason.clear();
+        if (m_typewriterTimer != nullptr)
+            m_typewriterTimer->stop();
+        completeAssistantReply(reason, finalText);
+    }
+    if (m_pendingOutput.isEmpty() && !m_hasPendingFinish && m_typewriterTimer != nullptr)
+        m_typewriterTimer->stop();
+}
+
 void ChatWindow::appendAssistantDelta(const QString &text) {
     if (text.isEmpty())
         return;
     if (m_streamingBubble == nullptr)
         beginAssistantReply();
     m_lastAssistantText += text;
-    m_streamingText += text;
-    m_streamingBubble->setText(assistantBodyHtml(m_streamingText));
-    m_streamingBubble->setProperty("transcriptRow",
-                                   QStringLiteral("鲸鱼娘：") + m_streamingText);
-    scrollToBottom();
+    m_pendingOutput += text;
+    if (m_typewriterTimer != nullptr && !m_typewriterTimer->isActive())
+        m_typewriterTimer->start();
 }
 
 void ChatWindow::appendActivity(const QString &label) {
@@ -1609,8 +1763,10 @@ void ChatWindow::appendActivity(const QString &label) {
 }
 
 void ChatWindow::appendNoticeWithColor(const QString &text, const QString &color) {
+    resetTypewriter();
     m_streamingMeta = nullptr;
     m_streamingBubble = nullptr;
+    m_streamingViewKey.clear();
     m_streamingText.clear();
     SessionView &view = sessionView(m_activeKey);
     auto *label = new QLabel(text.toHtmlEscaped(), view.host);
@@ -1650,7 +1806,18 @@ void ChatWindow::setSpeakingBubbleText(const QString &text) {
     }
 }
 
-void ChatWindow::finishAssistantReply(const QString &reason) {
+void ChatWindow::completeAssistantReply(const QString &reason, const QString &finalText) {
+    const bool hadBubble = m_streamingBubble != nullptr;
+    if (!finalText.isEmpty())
+        m_streamingText = finalText;
+    if (m_streamingBubble != nullptr) {
+        renderStreamingBubble(true);
+        if (m_streamingText.trimmed().isEmpty()) {
+            m_streamingBubble->setText(QStringLiteral("（这轮没有返回内容）"));
+            m_streamingBubble->setProperty("transcriptRow",
+                                           QStringLiteral("鲸鱼娘：（这轮没有返回内容）"));
+        }
+    }
     m_streamingActivityToggle = nullptr;
     m_streamingActivityPanel = nullptr;
     m_streamingActivityLayout = nullptr;
@@ -1672,18 +1839,17 @@ void ChatWindow::finishAssistantReply(const QString &reason) {
         m_streamingActions->setVisible(!full.isEmpty());
         m_streamingActions = nullptr;
     }
+    if (hadBubble || !finalText.isEmpty())
+        m_lastAssistantText = m_streamingText;
     updateReadButtons();  // 流式结束：按最终 lastAssistantText 刷新「朗读」可用性
     if (m_streamingMeta != nullptr)
         m_streamingMeta->setText(m_theme.displayName);
-    if (m_streamingBubble != nullptr && m_streamingText.trimmed().isEmpty()) {
-        m_streamingBubble->setText(QStringLiteral("（这轮没有返回内容）"));
-        m_streamingBubble->setProperty("transcriptRow",
-                                       QStringLiteral("鲸鱼娘：（这轮没有返回内容）"));
-    }
     m_streamingMeta = nullptr;
     m_streamingBubble = nullptr;
     m_streamingRow = nullptr;
+    m_streamingViewKey.clear();
     m_streamingText.clear();
+    resetTypewriter();
     if (reason == QLatin1String("duplicate"))
         appendNotice(QStringLiteral("（这条消息之前已发送过，DSH 未重复处理）"));
     else if (reason == QLatin1String("cancelled"))
@@ -1693,7 +1859,45 @@ void ChatWindow::finishAssistantReply(const QString &reason) {
         appendNotice(QStringLiteral("（DSH 回合结束：%1）").arg(reason));
 }
 
+void ChatWindow::finishAssistantReply(const QString &reason, const QString &finalText) {
+    if (m_streamingBubble == nullptr) {
+        completeAssistantReply(reason, finalText);
+        return;
+    }
+    if (reason == QLatin1String("cancelled")) {
+        // 旧版 _stopped：丢弃未排空输出，保留已经显示出来的正文。
+        resetTypewriter();
+        completeAssistantReply(reason, m_streamingText);
+        return;
+    }
+    // finalText 是提供方权威全文（旧版 _finished 的 text）；没传时以已收增量合计兜底。
+    const QString authoritative =
+        finalText.isEmpty() ? (m_streamingText + m_pendingOutput) : finalText;
+    m_pendingFinishReason = reason;
+    m_pendingFinishText = authoritative;
+    m_hasPendingFinish = true;
+    m_lastAssistantText = authoritative;
+    // 与已打出的正文对齐：final 以当前正文开头 → 只补尾巴；不一致 → 退回公共前缀
+    // 重打，避免整段重复（旧版 _finished 口径）。
+    const int common = commonCodePointPrefixUnits(m_streamingText, authoritative);
+    if (common < m_streamingText.size())
+        m_streamingText.truncate(common);
+    m_pendingOutput = authoritative.mid(common);
+    if (!m_pendingOutput.isEmpty()) {
+        if (m_typewriterTimer != nullptr && !m_typewriterTimer->isActive())
+            m_typewriterTimer->start();
+        return;
+    }
+    m_hasPendingFinish = false;
+    m_pendingFinishText.clear();
+    m_pendingFinishReason.clear();
+    if (m_typewriterTimer != nullptr)
+        m_typewriterTimer->stop();
+    completeAssistantReply(reason, authoritative);
+}
+
 void ChatWindow::showError(const QString &message) {
+    resetTypewriter();
     // 旧版 _error：当前流式气泡原地转为失败态（「请求失败：…」），不再留一条空的
     // 「正在输入」气泡。没有流式气泡（发送前被拒等）才另起错误提示行。
     if (m_streamingBubble != nullptr) {
@@ -1716,6 +1920,7 @@ void ChatWindow::showError(const QString &message) {
     m_streamingActivityToggle = nullptr;
     m_streamingActivityPanel = nullptr;
     m_streamingActivityLayout = nullptr;
+    m_streamingViewKey.clear();
     m_streamingText.clear();
     setSpeakingBubbleText(QString());
     m_status->setText(QStringLiteral("出错"));

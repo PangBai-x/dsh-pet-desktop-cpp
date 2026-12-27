@@ -161,7 +161,7 @@ public:
     void beginAssistantReply();
     void appendAssistantDelta(const QString &text);
     void appendActivity(const QString &label);
-    void finishAssistantReply(const QString &reason);
+    void finishAssistantReply(const QString &reason, const QString &finalText = QString());
     void appendNotice(const QString &text);
     void showError(const QString &message);
     /// 重试前移除上一次失败气泡（旧版 retry_last 的 _remove_bubble 口径）。
@@ -217,6 +217,8 @@ public:
 
     /// 最近一条助手回复正文（手动「朗读」按钮用；流式结束后为完整回复）。
     QString lastAssistantText() const { return m_lastAssistantText; }
+    /// R61：流式打字机是否仍在排空（旧版 `_typewriter_timer.isActive()` 观察口）。
+    bool typewriterActive() const;
     /// 朗读状态（按钮可用性由控制器经 speakingChanged / 朗读队列驱动）。
     void setReadingState(bool reading);
     /// D97：每条助手气泡的朗读按钮有没有语音能力；无朗读能力则不摆。
@@ -319,6 +321,11 @@ private:
     /// M4-T16：维护「加载更早的消息」行（hasMore 时插在行区顶部）。
     void applyPaging(SessionView &view, const QString &sessionKey);
     void appendNoticeWithColor(const QString &text, const QString &color);
+    void resetTypewriter();
+    void onTypewriterTick();
+    void renderStreamingBubble(bool force = false);
+    void onStreamRenderTimeout();
+    void completeAssistantReply(const QString &reason, const QString &finalText);
     void updateAttachLabel();
     void updateReadButtons();
     void scrollToBottom(bool force = false);
@@ -360,6 +367,15 @@ private:
     QLabel *m_streamingMeta = nullptr;
     QLabel *m_streamingBubble = nullptr;
     QString m_streamingText;
+    QTimer *m_typewriterTimer = nullptr;  ///< 18ms 流式打字机（R61，旧版 `_typewriter_timer`）
+    QString m_pendingOutput;              ///< 打字机待排空队列（按码点逐字取）
+    QString m_pendingFinishText;          ///< 模型已给权威全文、等队列排空后收尾
+    QString m_pendingFinishReason;
+    bool m_hasPendingFinish = false;
+    QTimer *m_streamRenderTimer = nullptr;  ///< 长文 Markdown 渲染节流（R61，旧版 `_render_timer`）
+    bool m_streamRenderPending = false;
+    double m_streamRenderCostMs = 0.0;
+    QString m_streamingViewKey;  ///< 流式气泡所属会话视图（切走阅读时 tick 不滚动当前视图）
     QFrame *m_attachStrip = nullptr;
     QHBoxLayout *m_attachLayout = nullptr;
     ChatInputEdit *m_input = nullptr;

@@ -554,6 +554,8 @@ private slots:
     void legacyParityRound59P2E();
     // 4.4.217 预测预热/后台预热管线对齐
     void legacyParityRound60P2F();
+    // 4.4.218 流式回复打字机
+    void legacyParityRound61P2G();
 };
 
 void TestCore::initTestCase() {
@@ -2300,7 +2302,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.117"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.118"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -2511,6 +2513,8 @@ void TestCore::chatWindowStreamsAndDisplays() {
     window.appendAssistantDelta(QStringLiteral("在的"));
     window.appendActivity(QStringLiteral("🔧 调用工具 memory"));
     window.finishAssistantReply(QStringLiteral("completed"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：在的")), 2000);
     window.setBusy(false);
     QVERIFY(window.sendEnabled());
     const QString transcript = window.transcriptPlainText();
@@ -7346,8 +7350,10 @@ void TestCore::chatMarkdownRendering() {
         chat.appendAssistantDelta(QStringLiteral("加粗**"));
         const QList<QLabel *> streaming =
             chat.findChildren<QLabel *>(QStringLiteral("assistantBubble"));
-        QVERIFY(streaming.last()->text().contains(QStringLiteral("font-weight:700")));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            streaming.last()->text().contains(QStringLiteral("font-weight:700")), 3000);
         chat.finishAssistantReply(QStringLiteral("completed"));
+        QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
         QCOMPARE(chat.lastAssistantText(), QStringLiteral("**流式加粗**"));
     }
 
@@ -12643,6 +12649,7 @@ void TestCore::chatStreamFollowAndActivityPanel() {
     chat.appendAssistantDelta(QStringLiteral("正文"));
     chat.finishAssistantReply(QStringLiteral("completed"));
     QVERIFY(toggle->isVisibleTo(&chat));
+    QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
 }
 
 void TestCore::settingsSaveRereadsDiskAndKeepsDialogOnFailure() {
@@ -16329,6 +16336,135 @@ void TestCore::legacyParityRound60P2F() {
     mediacache::setPinnedPaths({});
     mediacache::clear();
     mediacache::configure(true, 8);
+}
+
+
+
+void TestCore::legacyParityRound61P2G() {
+    using namespace pet;
+    const auto theme = uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {});
+
+    // 1) 流式增量先进打字机缓冲：delta 立刻不等于全文；finish 后等缓冲排空才收尾。
+    {
+        ChatWindow chat(theme);
+        const QString text = QStringLiteral("这是一段用于确认逐字输出效果的流式回复。");
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(text);
+        QVERIFY2(chat.typewriterActive(), "delta 应启动 18ms 打字机");
+        QVERIFY2(!chat.transcriptPlainText().contains(text),
+                 "delta 不应一次性把全文显示出来");
+        QVERIFY(chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：")));
+        chat.finishAssistantReply(QStringLiteral("completed"));
+        QVERIFY2(chat.typewriterActive(), "缓冲未排空时 finish 应延后收尾");
+        QTRY_VERIFY_WITH_TIMEOUT(
+            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：") + text), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
+        QCOMPARE(chat.lastAssistantText(), text);
+    }
+
+    // 2) 权威 final 与已收增量不一致：退回公共前缀重打（不重复旧内容）；
+    //    emoji 按码点取字不被劈开。
+    {
+        ChatWindow chat(theme);
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(QStringLiteral("旧的错误内容😀很多很多字"));
+        QTest::qWait(30);
+        chat.finishAssistantReply(QStringLiteral("completed"),
+                                  QStringLiteral("最终😀版本"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：最终😀版本")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
+        const QString transcript = chat.transcriptPlainText();
+        QVERIFY(!transcript.contains(QStringLiteral("旧的错误")));
+        QCOMPARE(chat.lastAssistantText(), QStringLiteral("最终😀版本"));
+        const QList<QLabel *> bubbles =
+            chat.findChildren<QLabel *>(QStringLiteral("assistantBubble"));
+        QVERIFY(!bubbles.isEmpty());
+        QCOMPARE(bubbles.last()->property("transcriptRow").toString(),
+                 QStringLiteral("鲸鱼娘：最终😀版本"));
+    }
+
+    // 3) 权威 final 以当前正文开头：只补尾巴，不重复已显示前缀。
+    {
+        ChatWindow chat(theme);
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(QStringLiteral("开头"));
+        chat.finishAssistantReply(QStringLiteral("completed"),
+                                  QStringLiteral("开头并补全"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：开头并补全")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
+        QVERIFY(!chat.transcriptPlainText().contains(QStringLiteral("开头开头")));
+        QCOMPARE(chat.lastAssistantText(), QStringLiteral("开头并补全"));
+    }
+
+    // 4) 已显示正文与 final 部分一致：截到公共前缀后重打末尾。
+    {
+        ChatWindow chat(theme);
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(QString(120, QChar(0x957F)));  // 「长」×120
+        QTRY_VERIFY_WITH_TIMEOUT(
+            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：长")), 2000);
+        chat.finishAssistantReply(QStringLiteral("completed"), QStringLiteral("短"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：短")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
+        QCOMPARE(chat.transcriptPlainText().trimmed(), QStringLiteral("鲸鱼娘：短"));
+    }
+
+    // 5) cancelled（旧版 _stopped）：丢弃未排空输出、保留已显示正文并立即收尾。
+    {
+        ChatWindow chat(theme);
+        chat.beginAssistantReply();
+        const QString text =
+            QStringLiteral("取消前已经显示的一部分") + QString(100, QChar(0x5C3E));
+        chat.appendAssistantDelta(text);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：取")), 2000);
+        chat.finishAssistantReply(QStringLiteral("cancelled"), text);
+        QVERIFY(!chat.typewriterActive());
+        QVERIFY(!chat.transcriptPlainText().contains(text));
+        QVERIFY(chat.transcriptPlainText().contains(QStringLiteral("（已停止回复）")));
+        const QString afterCancel = chat.transcriptPlainText();
+        QTest::qWait(100);
+        QCOMPARE(chat.transcriptPlainText(), afterCancel);
+    }
+
+    // 6) error / clearTranscript：停表清缓冲，不留迟到 tick 把旧回复写回。
+    {
+        ChatWindow chat(theme);
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(QString(200, QChar(0x65E7)));
+        chat.showError(QStringLiteral("boom"));
+        QVERIFY(!chat.typewriterActive());
+        QVERIFY(chat.transcriptPlainText().contains(QStringLiteral("请求失败：boom")));
+        const QString afterError = chat.transcriptPlainText();
+        QTest::qWait(100);
+        QCOMPARE(chat.transcriptPlainText(), afterError);
+
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(QString(200, QChar(0x6D41)));
+        chat.clearTranscript();
+        QVERIFY(!chat.typewriterActive());
+        QCOMPARE(chat.transcriptPlainText(), QString());
+        QTest::qWait(100);
+        QCOMPARE(chat.transcriptPlainText(), QString());
+    }
+
+    // 7) 完成态才亮朗读/动作，最终正文按权威全文渲染 Markdown。
+    {
+        ChatWindow chat(theme);
+        chat.beginAssistantReply();
+        chat.appendAssistantDelta(QStringLiteral("**流式**"));
+        chat.finishAssistantReply(QStringLiteral("completed"));
+        QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
+        QVERIFY(chat.readAloudEnabled());
+        QCOMPARE(chat.lastAssistantText(), QStringLiteral("**流式**"));
+        const QList<QLabel *> bubbles =
+            chat.findChildren<QLabel *>(QStringLiteral("assistantBubble"));
+        QVERIFY(!bubbles.isEmpty());
+        QVERIFY(bubbles.last()->text().contains(QStringLiteral("font-weight:700")));
+    }
 }
 
 QTEST_MAIN(TestCore)
