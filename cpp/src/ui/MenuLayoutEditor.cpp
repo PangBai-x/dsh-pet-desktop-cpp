@@ -841,20 +841,33 @@ void MenuLayoutEditor::deleteSelected()
     int index = -1;
     if (!locate(m_selectionPath, &list, &index))
         return;
-    const menulayout::Node &node = (*list)[index];
+    const menulayout::Node node = (*list)[index];
     if (node.type == QLatin1String(menulayout::kTypeAction))
         return;  // 动作只能隐藏，不能删
-    if (node.type == QLatin1String(menulayout::kTypeSubmenu)
-        && !node.children.isEmpty()) {
+    const bool submenuWithChildren =
+        node.type == QLatin1String(menulayout::kTypeSubmenu) && !node.children.isEmpty();
+    if (submenuWithChildren) {
         const QString name = node.alias.isEmpty() ? node.label : node.alias;
         const auto answer = QMessageBox::question(
             this, QStringLiteral("删除子菜单"),
-            QStringLiteral("删除子菜单「%1」及其中的 %2 项？").arg(name).arg(node.children.size()));
+            QStringLiteral("确定删除“%1”吗？\n其中的菜单项会保留并移到根菜单。").arg(name));
         if (answer != QMessageBox::Yes)
             return;
     }
+    const QList<menulayout::Node> promoted =
+        (node.type == QLatin1String(menulayout::kTypeSubmenu) && node.children.size() > 0)
+            ? node.children
+            : QList<menulayout::Node>();
     list->removeAt(index);
-    if (list->isEmpty()) {
+    if (!promoted.isEmpty()) {
+        const int insertAt = qBound(0, index, static_cast<int>(list->size()));
+        for (int offset = 0; offset < promoted.size(); ++offset)
+            list->insert(insertAt + offset, promoted.at(offset));
+        QList<int> promotedPath = m_selectionPath;
+        promotedPath.removeLast();
+        promotedPath.append(insertAt);
+        m_selectionPath = promotedPath;
+    } else if (list->isEmpty()) {
         m_selectionPath.clear();
     } else if (index >= list->size()) {
         m_selectionPath.last() = list->size() - 1;

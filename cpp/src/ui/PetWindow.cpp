@@ -63,6 +63,7 @@
 #include "ui/SpeechBubble.h"
 #include "core/AgentLinkAnim.h"
 #include "core/MenuIcons.h"
+#include "core/WindowPlacement.h"
 #include "ui/MenuCheckLayer.h"
 #include "ui/UiTheme.h"
 #include "core/MacWindowSpec.h"
@@ -228,13 +229,17 @@ void PetWindow::setPetScale(double scale) {
         m_edgeProbe.reset();
         applyProbePose();
     }
-    // 旧版 change_scale 口径：保持角色脚底不动（这里取窗口底边中心，角色居中绘制）。
-    const int oldCenterX = x() + width() / 2;
-    const int oldBottom = y() + height();
+    // 旧版 change_scale 口径：保持角色脚底不动（这里取虚拟帧底边中心）。
+    const QPoint oldFrame = virtualFramePos();
+    const int oldCenterX = oldFrame.x() + displayWidth() / 2;
+    const int oldBottom = oldFrame.y() + displayHeight();
     m_scale = scale;
+    m_drawDelta = QPoint();
     setFixedSize(displayWidth(), displayHeight() + m_captureHeadroom);
-    if (isVisible())
-        move(oldCenterX - width() / 2, oldBottom - height());
+    if (isVisible()) {
+        applyVirtualFramePos(QPointF(oldCenterX - displayWidth() / 2,
+                                     oldBottom - displayHeight()));
+    }
     update();
 }
 
@@ -244,10 +249,11 @@ bool PetWindow::setCaptureHeadroom(int px) {
         return false;  // 探头窗口是旋转外接正方形，不叠加头顶余量
     if (px == m_captureHeadroom)
         return false;
-    const int oldBottom = y() + height();
+    const QPointF oldFrame = frameOriginOnScreen();
     m_captureHeadroom = px;
+    m_drawDelta = QPoint();
     setFixedSize(displayWidth(), displayHeight() + m_captureHeadroom);
-    move(x(), oldBottom - height());  // 脚底不动：只往上长 / 收
+    applyVirtualFramePos(oldFrame);  // 帧内容位置不动：余量只改变窗口透明上沿
     update();
     return true;
 }
@@ -258,12 +264,76 @@ QRect PetWindow::contentRect() const {
                  QSize(displayWidth(), displayHeight()));
 }
 
-QPoint PetWindow::frameOriginLocal() const {
+QPoint PetWindow::virtualFramePos() const {
+    const QPointF origin = frameOriginOnScreen();
+    return QPoint(qRound(origin.x()), qRound(origin.y()));
+}
+
+QPoint PetWindow::frameBaseOffsetLocal() const {
     const double bw = displayWidth();
     const double bh = displayHeight();
     const double oy = m_probeWindowActive ? (height() - bh) / 2.0
                                           : static_cast<double>(height() - bh);
     return QPoint(qRound((width() - bw) / 2.0), qRound(oy));
+}
+
+QRect PetWindow::bodyWindowLocalRect() const {
+    return bodyLocalRect().translated(frameBaseOffsetLocal());
+}
+
+QPoint PetWindow::frameOriginLocal() const {
+    const QPoint base = frameBaseOffsetLocal();
+    return m_probeWindowActive ? base : base + m_drawDelta;
+}
+
+void PetWindow::setDrawDelta(const QPoint &delta) {
+    if (m_drawDelta == delta)
+        return;
+    m_drawDelta = delta;
+    update();
+    if (m_bubble != nullptr && m_bubble->isVisible())
+        m_bubble->moveAnchor(bubbleAnchorGlobal());
+    emit moved(framePos());
+}
+
+void PetWindow::applyVirtualFramePos(const QPointF &virtualTopLeft,
+                                     const QRect &bodyBounds) {
+    const QRect avail = playBounds();
+    const QPoint baseOffset = frameBaseOffsetLocal();
+    const QPointF virtualWindowTopLeft = virtualTopLeft - QPointF(baseOffset);
+    if (m_allowCrossScreen && bodyBounds.isNull()) {
+        // 跨屏模式沿用窗口自由落位（旧版 allow_cross_screen 多屏通路），不做
+        // 单屏身体贴边补偿；清掉偏移避免沿用上一屏的 delta。
+        setDrawDelta(QPoint());
+        const QPoint p(qRound(virtualWindowTopLeft.x()), qRound(virtualWindowTopLeft.y()));
+        if (p != pos())
+            move(p);
+        return;
+    }
+    if (avail.isEmpty()) {
+        setDrawDelta(QPoint());
+        const QPoint p(qRound(virtualWindowTopLeft.x()), qRound(virtualWindowTopLeft.y()));
+        if (p != pos())
+            move(p);
+        return;
+    }
+    const placement::BodyPlacement placed = placement::placeByBody(
+        virtualWindowTopLeft, size(), bodyWindowLocalRect(), avail, bodyBounds);
+    setDrawDelta(placed.drawDelta);
+    if (placed.windowTopLeft != pos())
+        move(placed.windowTopLeft);
+}
+
+QPoint PetWindow::clampVirtualTarget(const QPoint &virtualTopLeft) const {
+    if (m_allowCrossScreen)
+        return virtualTopLeft;
+    const QRect avail = playBounds();
+    if (avail.isEmpty())
+        return virtualTopLeft;
+    const QPoint baseOffset = frameBaseOffsetLocal();
+    const placement::BodyPlacement placed = placement::placeByBody(
+        QPointF(virtualTopLeft) - QPointF(baseOffset), size(), bodyWindowLocalRect(), avail);
+    return placed.windowTopLeft + placed.drawDelta + baseOffset;
 }
 
 bool PetWindow::isAtGround() const {
@@ -292,15 +362,7 @@ QRect PetWindow::playBounds() const {
 }
 
 QPoint PetWindow::clampDragTarget(const QPoint &topLeft) const {
-    if (m_allowCrossScreen)
-        return topLeft;
-    const QRect avail = playBounds();
-    if (avail.isNull())
-        return topLeft;
-    const int maxX = qMax(avail.left(), avail.right() - width() + 1);
-    const int maxY = qMax(avail.top(), avail.bottom() - height() + 1);
-    return QPoint(qBound(avail.left(), topLeft.x(), maxX),
-                  qBound(avail.top(), topLeft.y(), maxY));
+    return clampVirtualTarget(topLeft);
 }
 
 void PetWindow::applyCaptureExclusion() {
@@ -344,15 +406,21 @@ void PetWindow::setMouseThrough(bool on) {
 
 // ── 边缘探头（M4-T28，移植旧版 pet/sprite_edge_probe.py）──────────────────
 
-QRectF PetWindow::bodyLocalRectF() const {
+QRect PetWindow::bodyLocalRect() const {
     const QRect box = m_library.bodyBox();
     if (box.isValid()) {
-        return QRectF(box.x() * m_scale, box.y() * m_scale, box.width() * m_scale,
-                      box.height() * m_scale);
+        return QRect(qRound(box.x() * m_scale), qRound(box.y() * m_scale),
+                     qMax(1, qRound(box.width() * m_scale)),
+                     qMax(1, qRound(box.height() * m_scale)));
     }
-    const double w = displayWidth();
-    const double h = displayHeight();
-    return QRectF(w / 4.0, h / 4.0, w / 2.0, h / 2.0);
+    const int w = displayWidth();
+    const int h = displayHeight();
+    return QRect(qMax(1, w / 4), qMax(1, h / 4), qMax(1, w / 2), qMax(1, h / 2));
+}
+
+QRectF PetWindow::bodyLocalRectF() const {
+    const QRect body = bodyLocalRect();
+    return QRectF(body);
 }
 
 QPointF PetWindow::frameOriginOnScreen() const {
@@ -361,7 +429,8 @@ QPointF PetWindow::frameOriginOnScreen() const {
     // 探头放大窗口时帧居中；平时帧贴窗口底部——头顶余量只往上长（M4-T85）。
     const double oy = m_probeWindowActive ? (height() - bh) / 2.0
                                           : static_cast<double>(height() - bh);
-    return QPointF(x() + (width() - bw) / 2.0, y() + oy);
+    const QPointF base(x() + (width() - bw) / 2.0, y() + oy);
+    return m_probeWindowActive ? base : base + QPointF(m_drawDelta);
 }
 
 QRect PetWindow::bodyRectOnScreen() const {
@@ -405,6 +474,7 @@ void PetWindow::applyProbePose() {
         if (side == QLatin1String("left") || side == QLatin1String("right"))
             m_probeExitSide = side;
         if (!m_probeWindowActive) {
+            const QPoint oldVirtual = virtualFramePos();
             if (m_captureHeadroom > 0) {
                 // 探头窗口是旋转外接正方形，不叠加头顶余量：先收回（脚底不动）。
                 const int bottom = y() + height();
@@ -415,8 +485,9 @@ void PetWindow::applyProbePose() {
             // 进入：放大窗口为旋转外接正方形（保持帧中心不动），停掉随机行为。
             m_probeBounds = playBounds();
             if (m_probeBounds.isEmpty())
-                m_probeBounds = QRect(x(), y(), bw, bh);
-            m_probeCenterY = y() + bh / 2.0;
+                m_probeBounds = QRect(oldVirtual.x(), oldVirtual.y(), bw, bh);
+            m_probeCenterY = oldVirtual.y() + bh / 2.0;
+            m_drawDelta = QPoint();
             m_probeWindowActive = true;
             m_movePlan.active = false;
             m_idleTimer->stop();
@@ -425,7 +496,10 @@ void PetWindow::applyProbePose() {
                 playIdle();
                 m_idleTimer->stop();
             }
-            setFixedSize(probeWindowSide(), probeWindowSide());
+            const int probeSide = probeWindowSide();
+            setFixedSize(probeSide, probeSide);
+            move(qRound(oldVirtual.x() + bw / 2.0 - probeSide / 2.0),
+                 qRound(m_probeCenterY - probeSide / 2.0));
             qInfo().noquote() << QStringLiteral("边缘探头：进入侧=%1").arg(m_probeExitSide);
         }
         const QRect bounds = m_probeBounds;
@@ -452,7 +526,7 @@ void PetWindow::applyProbePose() {
                 nx = bounds.x() - body.x();
         }
         const int ny = qRound(m_probeCenterY - bh / 2.0);
-        move(qRound(nx), ny);
+        applyVirtualFramePos(QPointF(nx, ny));
         m_suggestedPos = framePos();
         qInfo().noquote() << QStringLiteral("边缘探头：退出侧=%1").arg(m_probeExitSide);
         emit positionCommitted(framePos());
@@ -801,9 +875,10 @@ bool PetWindow::isOnSomeScreen(const QPoint &topLeft) const {
 }
 
 void PetWindow::restorePosition(const QPoint &saved) {
-    if (saved.x() >= 0 && saved.y() >= 0 && isOnSomeScreen(saved)) {
-        move(saved);
-        m_suggestedPos = saved;
+    if (saved.x() >= -displayWidth() && saved.y() >= -displayHeight()
+        && isOnSomeScreen(saved)) {
+        applyVirtualFramePos(saved);
+        m_suggestedPos = framePos();
         return;
     }
     resetToDefaultCorner();
@@ -814,8 +889,10 @@ void PetWindow::resetToDefaultCorner() {
         m_edgeProbe.reset();
         applyProbePose();
     }
+    m_drawDelta = QPoint();
     move(defaultCornerPos());
     m_suggestedPos = framePos();
+    update();
 }
 
 void PetWindow::paintEvent(QPaintEvent * /*event*/) {
@@ -1295,21 +1372,12 @@ bool PetWindow::moveSpace(double *cx, double *left, double *right, QRect *availO
     if (avail.isEmpty())
         return false;
 
-    QRect bodyLocal;
-    const QRect box = m_library.bodyBox();
-    if (box.isValid()) {
-        bodyLocal = QRect(qRound(box.x() * m_scale),
-                          qRound(box.y() * m_scale),
-                          qRound(box.width() * m_scale),
-                          qRound(box.height() * m_scale));
-    } else {
-        bodyLocal = QRect(width() / 4, height() / 4, width() / 2, height() / 2);
-    }
+    const QRect bodyLocal = bodyLocalRect();
     if (bodyLocal.width() <= 0 || bodyLocal.height() <= 0)
         return false;
 
     const movement::Reach reach = movement::bodyReach(
-        avail.left(), avail.right(), x() + bodyLocal.x(), bodyLocal.width());
+        avail.left(), avail.right(), framePos().x() + bodyLocal.x(), bodyLocal.width());
     if (cx != nullptr)
         *cx = reach.cx;
     if (left != nullptr)
@@ -1385,7 +1453,7 @@ bool PetWindow::beginMove(const QString &clipName) {
     const movement::QuantizedMove quantized =
         movement::quantizeMove(wantedDistance, stride, room, loopDuration);
 
-    const double startBodyTopY = y() + bodyLocal.y();
+    const double startBodyTopY = framePos().y() + bodyLocal.y();
     const double targetBodyTopY =
         movement::wanderTargetY(startBodyTopY, avail.top(), avail.bottom(), bodyLocal.height());
     const double targetCx = cx + dir * quantized.distance;
@@ -1407,7 +1475,7 @@ bool PetWindow::beginMove(const QString &clipName) {
         qMax(1, static_cast<int>(qRound(info.durationSeconds * info.fps)));
     m_movePlan = MovePlan();
     m_movePlan.active = true;
-    m_movePlan.startPos = QPointF(pos());
+    m_movePlan.startPos = QPointF(framePos());
     m_movePlan.targetPos = targetPos;
     m_movePlan.loops = quantized.loops;
     m_movePlan.framesPerLoop = framesPerLoop;
@@ -1427,12 +1495,10 @@ void PetWindow::finishMove() {
     if (!m_movePlan.active)
         return;
     m_movePlan.active = false;
-    const QPoint target(qRound(m_movePlan.targetPos.x()), qRound(m_movePlan.targetPos.y()));
-    if (target != pos())
-        move(target);
+    applyVirtualFramePos(m_movePlan.targetPos);
     m_suggestedPos = framePos();
     emit positionCommitted(framePos());
-    qInfo().noquote() << QStringLiteral("走动到位：%1,%2").arg(pos().x()).arg(pos().y());
+    qInfo().noquote() << QStringLiteral("走动到位：%1,%2").arg(framePos().x()).arg(framePos().y());
     playIdle();
 }
 
@@ -1444,9 +1510,7 @@ void PetWindow::onClipFrame(const QImage &frame) {
             static_cast<double>(m_movePlan.framesPlayed));
         const QPointF p =
             m_movePlan.startPos + (m_movePlan.targetPos - m_movePlan.startPos) * progress;
-        const QPoint target(qRound(p.x()), qRound(p.y()));
-        if (target != pos())
-            move(target);
+        applyVirtualFramePos(p);
         if (m_movePlan.framesPlayed >= m_movePlan.totalFrames)
             finishMove();
     }
@@ -1934,15 +1998,19 @@ void PetWindow::startAnimationGap() {
 void PetWindow::startThrow(double vx, double vy) {
     if (m_edgeProbe.onThrow(nowSeconds()))
         applyProbePose();  // 抛掷取消探头并 arm 5s 重进倒计时（M4-T28）
+    const QPoint virtualPos = framePos();
     QRect avail = playBounds();
     if (avail.isNull())
-        avail = QRect(pos().x() - 2000, pos().y() - 2000, width() + 4000, height() + 4000);
-    m_throwBounds.left = avail.left();
-    m_throwBounds.top = avail.top();
-    m_throwBounds.right = qMax(avail.left(), avail.right() - width() + 1);
-    m_throwBounds.bottom = qMax(avail.top(), avail.bottom() - height() + 1);
-    m_throwPx = x();
-    m_throwPy = y();
+        avail = QRect(virtualPos.x() - 2000, virtualPos.y() - 2000, width() + 4000,
+                      height() + 4000);
+    const QRect body = bodyLocalRect();
+    // 抛掷边界 = 虚拟窗口坐标下身体框贴到工作区四边（旧版 throw_bounds 口径）。
+    m_throwBounds.left = avail.left() - body.x();
+    m_throwBounds.top = avail.top() - body.y();
+    m_throwBounds.right = avail.right() + 1 - body.x() - body.width();
+    m_throwBounds.bottom = avail.bottom() + 1 - body.y() - body.height();
+    m_throwPx = virtualPos.x();
+    m_throwPy = virtualPos.y();
     m_throwVx = vx;
     m_throwVy = vy;
     m_throwBounced = false;
@@ -1959,14 +2027,14 @@ bool PetWindow::enterSlingshot(const QPoint &globalCursor) {
     if (!m_dragging || m_slingAiming || !m_cfg.dragPhysics || !m_cfg.slingshotEnabled)
         return false;
     m_slingAiming = true;
-    m_slingAnchor = pos();
+    m_slingAnchor = framePos();
     m_slingAnchorCursor = globalCursor;
     m_slingCursor = globalCursor;
     // 角色定锚不动：弹簧目标定在当前位置、速度清零（drag 无限质量语义，
     // 等价旧版「瞄准免疫态四项豁免」在 C++ 单窗架构下的口径）。
     m_dragTarget = m_slingAnchor;
-    m_springX = static_cast<double>(x());
-    m_springY = static_cast<double>(y());
+    m_springX = static_cast<double>(framePos().x());
+    m_springY = static_cast<double>(framePos().y());
     m_springVx = 0.0;
     m_springVy = 0.0;
     grabKeyboard();  // 保证 Esc 能收到（瞄准是短时会话）
@@ -1991,11 +2059,11 @@ void PetWindow::cancelSlingshot(bool resumeDrag) {
     if (resumeDrag) {
         // 就地恢复拖拽（旧 _cancel_slingshot_to_drag 语义：位置不变、
         // grab 偏移按当前光标重建，不跳位）。
-        m_dragOffset = m_slingCursor - frameGeometry().topLeft();
+        m_dragOffset = m_slingCursor - framePos();
         m_pressGlobal = m_slingCursor;
-        m_dragTarget = pos();
-        m_springX = static_cast<double>(x());
-        m_springY = static_cast<double>(y());
+        m_dragTarget = framePos();
+        m_springX = static_cast<double>(framePos().x());
+        m_springY = static_cast<double>(framePos().y());
         m_springVx = 0.0;
         m_springVy = 0.0;
     } else {
@@ -2004,7 +2072,7 @@ void PetWindow::cancelSlingshot(bool resumeDrag) {
         m_dragMoved = false;
         m_physicsTimer->stop();
         m_dragTrail.clear();
-        move(m_slingAnchor);
+        applyVirtualFramePos(m_slingAnchor);
         m_mode = Mode::Idle;
         m_suggestedPos = framePos();
         emit positionCommitted(framePos());
@@ -2035,7 +2103,7 @@ bool PetWindow::fireSlingshot() {
     m_dragMoved = false;
     m_physicsTimer->stop();
     m_dragTrail.clear();
-    move(m_slingAnchor);  // 位置钉回锚点（旧 fire 口径）
+    applyVirtualFramePos(m_slingAnchor);  // 位置钉回锚点（旧 fire 口径）
     startThrow(pull.x() / length * speed, pull.y() / length * speed);
     // 4.4.103 用户裁定：弹射保持桌宠站立，不再触发扔蛋旋转（旧 throw_egg 链路保留代码不触发）。
     // 发射保护窗：瞄准中按住的右键在发射后松开会走 Windows WM_CONTEXTMENU。
@@ -2066,12 +2134,10 @@ void PetWindow::onPhysicsTick() {
         m_springVy = physics::springVelocity(m_springVy, m_springY, m_dragTarget.y(), dt);
         m_springX += m_springVx * dt;
         m_springY += m_springVy * dt;
-        const QPoint p(qRound(m_springX), qRound(m_springY));
-        if (p != pos())
-            move(p);
+        applyVirtualFramePos(QPointF(m_springX, m_springY));
+        const QPointF virtualPos = QPointF(m_springX, m_springY);
         const double t = static_cast<double>(nowNs) / 1e9;
-        m_dragTrail.append(physics::TrailSample{t, static_cast<double>(p.x()),
-                                                static_cast<double>(p.y())});
+        m_dragTrail.append(physics::TrailSample{t, virtualPos.x(), virtualPos.y()});
         while (!m_dragTrail.isEmpty() &&
                m_dragTrail.first().t < t - physics::kTrailKeepSeconds)
             m_dragTrail.removeFirst();
@@ -2091,9 +2157,7 @@ void PetWindow::onPhysicsTick() {
         m_throwVx = state.vx;
         m_throwVy = state.vy;
         m_throwBounced = state.bounced;
-        const QPoint p(qRound(m_throwPx), qRound(m_throwPy));
-        if (p != pos())
-            move(p);
+        applyVirtualFramePos(QPointF(m_throwPx, m_throwPy));
         // 扔蛋彩蛋（M4-T10-4）：飞行中整帧旋转头随速度方向；低速触界回正。
         if (m_throwEggActive) {
             const double speed = std::hypot(state.vx, state.vy);
@@ -2114,7 +2178,7 @@ void PetWindow::onPhysicsTick() {
             m_suggestedPos = framePos();
             m_throwEggActive = false;  // 落地停稳兜底回正（旧 _stop_physics 口径）
             emit positionCommitted(framePos());
-            qInfo().noquote() << QStringLiteral("抛掷落地：%1,%2").arg(pos().x()).arg(pos().y());
+            qInfo().noquote() << QStringLiteral("抛掷落地：%1,%2").arg(framePos().x()).arg(framePos().y());
             playIdle();
         }
         return;
@@ -2159,17 +2223,18 @@ void PetWindow::mousePressEvent(QMouseEvent *event) {
         }
         m_dragging = true;
         m_dragMoved = false;
-        m_dragOffset = event->globalPosition().toPoint() - frameGeometry().topLeft();
+        m_dragOffset = event->globalPosition().toPoint() - framePos();
         m_pressGlobal = event->globalPosition().toPoint();
         if (m_cfg.dragPhysics) {
-            m_dragTarget = pos();
-            m_springX = static_cast<double>(x());
-            m_springY = static_cast<double>(y());
+            m_dragTarget = framePos();
+            m_springX = static_cast<double>(framePos().x());
+            m_springY = static_cast<double>(framePos().y());
             m_springVx = 0.0;
             m_springVy = 0.0;
             m_dragTrail.clear();
-            m_dragTrail.append(physics::TrailSample{nowSeconds(), static_cast<double>(x()),
-                                                    static_cast<double>(y())});
+            m_dragTrail.append(physics::TrailSample{nowSeconds(),
+                                                    static_cast<double>(framePos().x()),
+                                                    static_cast<double>(framePos().y())});
             m_lastPhysicsNs = m_clock.nsecsElapsed();
             m_physicsTimer->start(kPhysicsTickMs);
         }
@@ -2216,11 +2281,11 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
                 m_probeClickPending = false;
                 m_edgeProbe.onDragStarted();
                 applyProbePose();
-                m_dragOffset = global - pos();
+                m_dragOffset = global - framePos();
                 if (m_cfg.dragPhysics) {
-                    m_dragTarget = pos();
-                    m_springX = static_cast<double>(x());
-                    m_springY = static_cast<double>(y());
+                    m_dragTarget = framePos();
+                    m_springX = static_cast<double>(framePos().x());
+                    m_springY = static_cast<double>(framePos().y());
                     m_springVx = 0.0;
                     m_springVy = 0.0;
                     m_dragTrail.clear();
@@ -2230,13 +2295,11 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
             updateModeForDrag();
         }
         if (m_cfg.dragPhysics) {
-            m_dragTarget = clampDragTarget(global - m_dragOffset);
+            m_dragTarget = clampVirtualTarget(global - m_dragOffset);
             event->accept();
             return;
         }
-        const QPoint target = clampDragTarget(global - m_dragOffset);
-        if (target != pos())
-            move(target);
+        applyVirtualFramePos(QPointF(clampVirtualTarget(global - m_dragOffset)));
         event->accept();
         return;
     }

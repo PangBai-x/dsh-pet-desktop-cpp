@@ -512,6 +512,8 @@ private slots:
     void petWindowSelfTalkYieldsToAlert();
     // 4.4.197 第八轮旧版差距收尾：聊天输入框多行/IME/粘贴启发式 + 附件 chip
     void chatInputMultiLinePasteAndChips();
+    // 4.4.201 第十二轮旧版差距收尾：贴边身体框落位 / 菜单删子菜单保子项 / 交互身份精确关闭
+    void legacyParityRound44P1();
 };
 
 void TestCore::initTestCase() {
@@ -1970,7 +1972,7 @@ void TestCore::petWindowDragPhysicsThrow() {
 
     // 下方慢速拖拽后松手（低于死区）：原地放下、不进入抛掷、位置落盘。
     QSignalSpy committed(&window, &pet::PetWindow::positionCommitted);
-    const QPoint beforeSlow = window.pos();
+    const QPoint beforeSlow = window.framePos();
     QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230, 130));
     for (int step = 1; step <= 4; ++step) {
         QTest::mouseMove(&window, QPoint(230 + step * 8, 130));
@@ -1978,7 +1980,7 @@ void TestCore::petWindowDragPhysicsThrow() {
     }
     QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230 + 4 * 8, 130));
     QCOMPARE(window.mode(), pet::PetWindow::Mode::Idle);
-    QVERIFY(window.pos().x() > beforeSlow.x());
+    QVERIFY(window.framePos().x() > beforeSlow.x());
     QTRY_VERIFY_WITH_TIMEOUT(committed.count() >= 1, 2000);
     window.close();
 }
@@ -2254,7 +2256,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.100"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.101"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -4793,7 +4795,8 @@ void TestCore::animationSpeedScaleAndDragSwitches() {
     QCOMPARE(window.width(), 640);
     QCOMPARE(window.height(), 360);
     QCOMPARE(window.x() + window.width() / 2, oldCenterX);
-    QCOMPARE(window.y() + window.height(), oldBottom);
+    // 虚拟帧脚底锚定：窗口被钳回屏内时内容帧仍保持原底边。
+    QCOMPARE(window.contentRect().y() + window.height(), oldBottom);
     cfg.scale = 0.5;
     window.applyConfig(cfg);
     QCOMPARE(window.size(), QSize(320, 180));
@@ -6644,14 +6647,16 @@ void TestCore::edgeProbeAndMenuSettings() {
         QTRY_COMPARE_WITH_TIMEOUT(static_cast<int>(window.edgeProbeMode()),
                                   static_cast<int>(Mode::Straightened), 3000);
 
-        // 关闭开关 → 立即退出并恢复基础窗口尺寸与屏内贴边位置
+        // 关闭开关 → 立即退出并恢复基础窗口尺寸；身体贴回左缘（窗口留在屏内，
+        // 出屏部分由绘制偏移补偿）
         pet::Config off = wcfg;
         off.edgeProbeEnabled = false;
         window.applyConfig(off);
         QVERIFY(!window.edgeProbeActive());
         QCOMPARE(window.width(), window.displayWidth());
         QCOMPARE(window.height(), window.displayHeight());
-        QCOMPARE(window.x(), avail.left() - bx);  // 身体贴回左缘（帧画布留有透明边）
+        QCOMPARE(window.x(), avail.left());
+        QCOMPARE(window.contentRect().left() + bx, avail.left());
         window.close();
     }
 }
@@ -13223,10 +13228,14 @@ void TestCore::legacyStartupHelpersIconLimitsAndEnv() {
 }
 
 void TestCore::todoPanelSavesAndResetsFiredSlots() {
-    const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+    // 用“一小时后”的 once 待办，避免固定 09:30 在下午运行时已过期导致
+    // 「下一条」摘要为空（时间相关 flaky）。
+    const QDateTime soon = QDateTime::currentDateTime().addSecs(3600);
+    const QString today = soon.date().toString(QStringLiteral("yyyy-MM-dd"));
+    const QString soonTime = soon.time().toString(QStringLiteral("HH:mm"));
     QList<pet::todo::TodoItem> items;
     pet::todo::TodoItem item = pet::todo::newTodoItem(
-        QStringLiteral("提交周报"), QStringLiteral("once"), QStringLiteral("09:30"), today);
+        QStringLiteral("提交周报"), QStringLiteral("once"), soonTime, today);
     item.firedLeadSlot = QStringLiteral("slot-lead");
     item.firedDueSlot = QStringLiteral("slot-due");
     items.append(item);
@@ -13263,9 +13272,10 @@ void TestCore::todoPanelSavesAndResetsFiredSlots() {
     auto *badge = dialog.findChild<QLabel *>(QStringLiteral("todoBadgeLabel"));
     QVERIFY(badge != nullptr);
     QCOMPARE(badge->text(),
-             QStringLiteral("%1月%2日 09:30")
-                 .arg(QDate::currentDate().month())
-                 .arg(QDate::currentDate().day()));
+             QStringLiteral("%1月%2日 %3")
+                 .arg(soon.date().month())
+                 .arg(soon.date().day())
+                 .arg(soonTime));
 
     // 编辑：行内「编辑」→ 内嵌编辑卡 → 保存即时落盘 + 触发戳清空（旧版 save_editor）。
     auto *editBtn = dialog.findChild<QPushButton *>(QStringLiteral("todoEdit_") + item.id);
@@ -14104,6 +14114,178 @@ void TestCore::gifCharacterClipDecodesFrames() {
     QCOMPARE(f1.pixelColor(0, 0).alpha(), 0);
     QCOMPARE(f2.pixelColor(0, 0).red(), 255);
     player.stop();
+}
+
+void TestCore::legacyParityRound44P1() {
+    using namespace pet;
+
+    // ── 1) 身体框贴边落位（旧版 window_placement.move_window_towards 纯几何）──
+    {
+        const QRect avail(0, 0, 1920, 1080);
+        const QSize win(461, 259);
+        const QRect body(153, 43, 155, 194);
+        const auto left = placement::placeByBody(QPointF(-500, 300), win, body, avail);
+        QCOMPARE(left.windowTopLeft.x(), 0);
+        QCOMPARE(left.drawDelta.x(), -153);
+        const QRect leftBody(left.windowTopLeft.x() + left.drawDelta.x() + body.x(),
+                             left.windowTopLeft.y() + left.drawDelta.y() + body.y(),
+                             body.width(), body.height());
+        QCOMPARE(leftBody.left(), avail.left());
+        QCOMPARE(edgeprobe::edgeSideAtRest(leftBody, avail), QStringLiteral("left"));
+
+        const auto right = placement::placeByBody(QPointF(1800, 300), win, body, avail);
+        QCOMPARE(right.drawDelta.x(), 153);
+        QCOMPARE(right.windowTopLeft.x(), avail.right() + 1 - win.width());
+        const QRect rightBody(right.windowTopLeft.x() + right.drawDelta.x() + body.x(),
+                              right.windowTopLeft.y() + right.drawDelta.y() + body.y(),
+                              body.width(), body.height());
+        QCOMPARE(rightBody.left() + rightBody.width(), avail.right() + 1);
+        QCOMPARE(edgeprobe::edgeSideAtRest(rightBody, avail), QStringLiteral("right"));
+
+        const auto top = placement::placeByBody(QPointF(500, -500), win, body, avail);
+        QCOMPARE(top.drawDelta.y(), -43);
+        QCOMPARE(top.windowTopLeft.y(), 0);
+        const auto bottom = placement::placeByBody(QPointF(500, 2000), win, body, avail);
+        QCOMPARE(bottom.windowTopLeft.y(), avail.bottom() + 1 - win.height());
+        QCOMPARE(bottom.drawDelta.y(), 22);
+    }
+
+    // ── 2) PetWindow 拖拽到左缘：窗口留屏内、身体贴边（默认 allow_cross_screen=false）──
+    {
+        const QString assets =
+            QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+        PetWindow window(assets);
+        Config wcfg = Config::defaults();
+        wcfg.clickSoundEnabled = false;
+        wcfg.selfTalkEnabled = false;
+        wcfg.dragPhysics = false;
+        wcfg.edgeProbeEnabled = false;
+        window.applyConfig(wcfg);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QScreen *screen = QGuiApplication::primaryScreen();
+        QVERIFY(screen != nullptr);
+        const QRect avail = screen->availableGeometry();
+        QRect box = window.library().bodyBox();
+        if (!box.isValid())
+            box = QRect(212, 60, 216, 270);
+        const int bx = qRound(box.x() * window.petScale());
+        const int by = qRound(box.y() * window.petScale());
+        const int bw = qRound(box.width() * window.petScale());
+        const int bh = qRound(box.height() * window.petScale());
+        const QPoint local(bx + bw / 2, by + bh / 2);
+        const QPoint start = avail.topLeft() + QPoint(300, 200);
+        window.move(start);
+        QCoreApplication::processEvents();
+        const QPoint globalPress = window.frameGeometry().topLeft() + local;
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(globalPress),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &press);
+        const QPoint globalMove(avail.left(), globalPress.y());
+        QMouseEvent move(QEvent::MouseMove, QPointF(window.mapFromGlobal(globalMove)),
+                         QPointF(globalMove), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(window.mapFromGlobal(globalMove)),
+                            QPointF(globalMove), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &release);
+        QCOMPARE(window.x(), avail.left());
+        QCOMPARE(window.contentRect().left() + bx, avail.left());
+        window.close();
+    }
+
+    // ── 3) 菜单编排删除子菜单：子项保留并上移根菜单 ──
+    {
+        MenuLayoutEditor editor;
+        QTreeWidget *tree = editor.treeWidget();
+        int submenuIndex = -1;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            const QJsonObject data = tree->topLevelItem(i)->data(0, Qt::UserRole).toJsonObject();
+            if (data.value(QStringLiteral("type")).toString() == QStringLiteral("submenu")
+                && data.value(QStringLiteral("id")).toString() == QStringLiteral("pet_controls")) {
+                submenuIndex = i;
+                break;
+            }
+        }
+        QVERIFY(submenuIndex >= 0);
+        const QJsonObject subData =
+            tree->topLevelItem(submenuIndex)->data(0, Qt::UserRole).toJsonObject();
+        Q_UNUSED(subData);
+        const QList<menulayout::Node> before = editor.nodes();
+        QVERIFY(before.at(submenuIndex).children.size() >= 2);
+        const QStringList childIds = [&]() {
+            QStringList ids;
+            for (const menulayout::Node &c : before.at(submenuIndex).children)
+                ids << c.id;
+            return ids;
+        }();
+        tree->setCurrentItem(tree->topLevelItem(submenuIndex));
+        QTimer::singleShot(0, []() {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (box == nullptr)
+                return;
+            QAbstractButton *yes = box->button(QMessageBox::Yes);
+            if (yes != nullptr)
+                yes->click();
+            else if (!box->buttons().isEmpty())
+                box->buttons().first()->click();
+        });
+        editor.deleteSelected();
+        const QList<menulayout::Node> after = editor.nodes();
+        bool hasSubmenu = false;
+        for (const menulayout::Node &node : after) {
+            if (node.id == QLatin1String("pet_controls"))
+                hasSubmenu = true;
+        }
+        QVERIFY(!hasSubmenu);
+        QVERIFY(after.size() == before.size() - 1 + childIds.size());
+        QCOMPARE(after.at(submenuIndex).id, childIds.at(0));
+        QCOMPARE(after.at(submenuIndex + 1).id, childIds.at(1));
+    }
+
+    // ── 4) 交互提醒按来源+会话+身份精确关闭（并发审批只关自己）──
+    {
+        AlertQueue queue;
+        AlertItem a;
+        a.id = QStringLiteral("approval:dsh:s1:rpcA");
+        a.text = QStringLiteral("审批 A");
+        a.priority = 0;
+        a.sticky = true;
+        a.alertType = QStringLiteral("approval");
+        a.interactionKind = QStringLiteral("approval");
+        a.source = QStringLiteral("dsh");
+        a.sessionId = QStringLiteral("s1");
+        a.rpcId = QStringLiteral("rpcA");
+        AlertItem b = a;
+        b.id = QStringLiteral("approval:dsh:s1:rpcB");
+        b.text = QStringLiteral("审批 B");
+        b.rpcId = QStringLiteral("rpcB");
+        QVERIFY(queue.enqueue(a));
+        QVERIFY(queue.enqueue(b));
+        QHash<QString, QString> ids;
+        ids.insert(QStringLiteral("rpcId"), QStringLiteral("rpcA"));
+        QCOMPARE(queue.matchingInteractionIds(QStringLiteral("approval"), QStringLiteral("dsh"),
+                                              QStringLiteral("s1"), ids),
+                 QStringList{QStringLiteral("approval:dsh:s1:rpcA")});
+        QVERIFY(queue.matchingInteractionIds(QStringLiteral("question"), QStringLiteral("dsh"),
+                                             QStringLiteral("s1"), ids)
+                    .isEmpty());
+        // 多候选歧义不动；唯一候选才关闭
+        QHash<QString, QString> none;
+        QCOMPARE(queue.identityLessInteractionIds(QStringLiteral("approval"),
+                                                  QStringLiteral("dsh"),
+                                                  QStringLiteral("s1"))
+                     .size(),
+                 0);
+        QCOMPARE(queue.matchingInteractionIds(QStringLiteral("approval"), QStringLiteral("dsh"),
+                                              QStringLiteral("s1"), none)
+                     .size(),
+                 0);
+        QVERIFY(queue.resolveMatchingInteraction(QStringLiteral("approval"),
+                                                 QStringLiteral("dsh"),
+                                                 QStringLiteral("s1"), ids));
+        QCOMPARE(queue.allItems().size(), 1);
+        QCOMPARE(queue.allItems().first().id, b.id);
+    }
 }
 
 QTEST_MAIN(TestCore)

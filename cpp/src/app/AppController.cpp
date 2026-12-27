@@ -3990,13 +3990,37 @@ void AppController::resolveAlert(const QString &id) {
     }
 }
 
-void AppController::resolveInteractionAlerts(const QString &source,
-                                              const QString &sessionId,
-                                              const QString &kindPrefix) {
-    const QString prefix = kindPrefix + source + QLatin1Char(':')
-                           + (sessionId.isEmpty() ? QString() : sessionId + QLatin1Char(':'));
-    for (const QString &id : m_alertQueue.idsByPrefix(prefix))
-        resolveAlert(id);
+void AppController::resolveInteractionAlerts(const QString &source, const QString &kind,
+                                             const QString &sessionId,
+                                             const QHash<QString, QString> &identities) {
+    const QStringList candidates =
+        m_alertQueue.matchingInteractionIds(kind, source, sessionId, identities);
+    if (candidates.size() == 1) {
+        resolveAlert(candidates.first());
+        return;
+    }
+    if (candidates.size() > 1) {
+        qWarning().noquote() << QStringLiteral(
+                                    "交互收尾帧有 %1 条候选、归属不明：不动任何一条 kind=%2 "
+                                    "source=%3 session=%4")
+                                    .arg(candidates.size())
+                                    .arg(kind, source, sessionId);
+        return;
+    }
+    bool anyIdentity = false;
+    for (auto it = identities.constBegin(); it != identities.constEnd(); ++it) {
+        if (!it.value().isEmpty()) {
+            anyIdentity = true;
+            break;
+        }
+    }
+    if (anyIdentity)
+        return;  // 带 id 但未匹配 = 陈旧帧，绝不回退误关其他并发交互
+    // 无身份旧帧兜底：仅该来源+会话下唯一一条无身份提醒才关（旧版口径）。
+    const QStringList fallback =
+        m_alertQueue.identityLessInteractionIds(kind, source, sessionId);
+    if (fallback.size() == 1)
+        resolveAlert(fallback.first());
 }
 
 void AppController::pumpAlerts() {
@@ -5017,11 +5041,42 @@ void AppController::onAgentRecordObserved(const QString &source, const QJsonObje
     const QString label = record.value(QStringLiteral("label")).toString().trimmed();
     const QString payloadRequestId = record.value(QStringLiteral("payload")).toObject()
                                          .value(QStringLiteral("requestId")).toString().trimmed();
+    const auto readId = [&record](const QString &camel, const QString &snake) {
+        QString value = record.value(camel).toString().trimmed();
+        if (value.isEmpty())
+            value = record.value(snake).toString().trimmed();
+        if (value.isEmpty()) {
+            const QJsonObject payload = record.value(QStringLiteral("payload")).toObject();
+            value = payload.value(camel).toString().trimmed();
+            if (value.isEmpty())
+                value = payload.value(snake).toString().trimmed();
+        }
+        return value;
+    };
+    QHash<QString, QString> interactionIds;
+    interactionIds.insert(QStringLiteral("requestId"),
+                          readId(QStringLiteral("requestId"), QStringLiteral("request_id")));
+    interactionIds.insert(QStringLiteral("rpcId"),
+                          readId(QStringLiteral("rpcId"), QStringLiteral("rpc_id")));
+    interactionIds.insert(QStringLiteral("approvalId"),
+                          readId(QStringLiteral("approvalId"), QStringLiteral("approval_id")));
+    interactionIds.insert(QStringLiteral("callId"),
+                          readId(QStringLiteral("callId"), QStringLiteral("call_id")));
+    const auto primaryInteractionId = [&]() {
+        for (const QString &field : {QStringLiteral("requestId"), QStringLiteral("rpcId"),
+                                     QStringLiteral("approvalId"), QStringLiteral("callId")}) {
+            if (!interactionIds.value(field).isEmpty())
+                return interactionIds.value(field);
+        }
+        return step;
+    };
 
     // 审批/提问常驻提醒（旧版 _on_cordis_request / _on_approval_request / _on_question_request）：
-    // priority=0 sticky 队列，一次只展示一条；resolved 时按 alert_id 精确撤销并弹下一条。
-    if (event == QLatin1String("cordis/request-run") || event == QLatin1String("approval/request")) {
-        const QString reqId = payloadRequestId.isEmpty() ? step : payloadRequestId;
+    // priority=0 sticky 队列，一次只展示一条；resolved 时按来源+会话+身份精确撤销并弹下一条。
+    if (event == QLatin1String("cordis/request-run")
+        || event == QLatin1String("approval/request")
+        || event == QLatin1String("approval/requested")) {
+        const QString reqId = payloadRequestId.isEmpty() ? primaryInteractionId() : payloadRequestId;
         QString key = QStringLiteral("approval.generic");
         QString fallback = QStringLiteral("%1 有审批等你决定，请到 DSH 界面处理～").arg(agentName);
         if (!tool.isEmpty() || !label.isEmpty()) {
@@ -5042,6 +5097,15 @@ void AppController::onAgentRecordObserved(const QString &source, const QJsonObje
         item.priority = 0;
         item.sticky = true;
         item.alertType = QStringLiteral("approval");
+        item.interactionKind = event == QLatin1String("cordis/request-run")
+                                   ? QStringLiteral("cordis")
+                                   : QStringLiteral("approval");
+        item.source = source;
+        item.sessionId = sessionId;
+        item.requestId = interactionIds.value(QStringLiteral("requestId"));
+        item.rpcId = interactionIds.value(QStringLiteral("rpcId"));
+        item.approvalId = interactionIds.value(QStringLiteral("approvalId"));
+        item.callId = interactionIds.value(QStringLiteral("callId"));
         showAlert(item);
     } else if (event == QLatin1String("question/requested")) {
         const QJsonArray questions = record.value(QStringLiteral("questions")).toArray();
@@ -5068,19 +5132,40 @@ void AppController::onAgentRecordObserved(const QString &source, const QJsonObje
             m_personaPicker, cfg.dialogueMode, cfg.dialoguePhrases, key, fallback, values, {}, source);
         AlertItem item;
         item.id = QStringLiteral("question:") + source + QLatin1Char(':') + sessionId
-                  + QLatin1Char(':') + step;
+                  + QLatin1Char(':') + primaryInteractionId();
         item.text = text;
         item.priority = 0;
         item.sticky = true;
         item.alertType = QStringLiteral("question");
+        item.interactionKind = QStringLiteral("question");
+        item.source = source;
+        item.sessionId = sessionId;
+        item.requestId = interactionIds.value(QStringLiteral("requestId"));
+        item.rpcId = interactionIds.value(QStringLiteral("rpcId"));
+        item.approvalId = interactionIds.value(QStringLiteral("approvalId"));
+        item.callId = interactionIds.value(QStringLiteral("callId"));
         showAlert(item);
     } else if (event == QLatin1String("approval/decided")
-               || event == QLatin1String("cordis/request-run-resolved")) {
-        resolveInteractionAlerts(source, sessionId, QStringLiteral("approval:"));
-    } else if (event == QLatin1String("question/resolved")
-               || event == QLatin1String("interaction/resolved")) {
-        resolveInteractionAlerts(source, sessionId, QStringLiteral("question:"));
-        resolveInteractionAlerts(source, sessionId, QStringLiteral("approval:"));
+               || event == QLatin1String("approval/resolved")) {
+        resolveInteractionAlerts(source, QStringLiteral("approval"), sessionId, interactionIds);
+    } else if (event == QLatin1String("cordis/request-run-resolved")) {
+        resolveInteractionAlerts(source, QStringLiteral("cordis"), sessionId, interactionIds);
+    } else if (event == QLatin1String("question/resolved")) {
+        resolveInteractionAlerts(source, QStringLiteral("question"), sessionId, interactionIds);
+    } else if (event == QLatin1String("interaction/resolved")) {
+        const QString kind = record.value(QStringLiteral("kind")).toString().trimmed();
+        if (kind == QLatin1String("approval") || kind == QLatin1String("question"))
+            resolveInteractionAlerts(source, kind, sessionId, interactionIds);
+    } else if (event == QLatin1String("user_action")) {
+        const QString action = record.value(QStringLiteral("action")).toString().trimmed();
+        QString kind;
+        if (action == QLatin1String("approval_decided")
+            || action == QLatin1String("approval_resolved"))
+            kind = QStringLiteral("approval");
+        else if (action == QLatin1String("question_resolved"))
+            kind = QStringLiteral("question");
+        if (!kind.isEmpty())
+            resolveInteractionAlerts(source, kind, sessionId, interactionIds);
     }
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     std::optional<modelaccess::Alert> alert = m_modelAccessTracker.consumeAndAlert(
@@ -5241,11 +5326,16 @@ void AppController::onAgentRecordObserved(const QString &source, const QJsonObje
             QStringLiteral("assistant/message"), QStringLiteral("assistant/chunk"),
             QStringLiteral("cordis/request-run"), QStringLiteral("cordis/request-run-resolved"),
             QStringLiteral("approval/asked"), QStringLiteral("approval/request"),
-            QStringLiteral("approval/decided"), QStringLiteral("question/requested"),
+            QStringLiteral("approval/requested"), QStringLiteral("approval/decided"),
+            QStringLiteral("approval/resolved"), QStringLiteral("question/requested"),
             QStringLiteral("question/resolved"), QStringLiteral("interaction/resolved"),
+            QStringLiteral("user_action"),
             QStringLiteral("agent/request-error"), QStringLiteral("llm/retry"),
             QStringLiteral("model_access"), QStringLiteral("llm_error"),
-            QStringLiteral("execution/failed"), QStringLiteral("bridge/diagnostic")};
+            QStringLiteral("execution/failed"), QStringLiteral("bridge/diagnostic"),
+            QStringLiteral("web_search_begin"), QStringLiteral("web_search_end"),
+            QStringLiteral("context_compacted"), QStringLiteral("pet/control-queued"),
+            QStringLiteral("pet/control-clicked"), QStringLiteral("bridge/control-received")};
         if (!knownBridgeEvents.contains(event)
             && nowMs - m_unknownBridgeLastMs.value(source, -600000) >= 600000) {
             m_unknownBridgeLastMs.insert(source, nowMs);

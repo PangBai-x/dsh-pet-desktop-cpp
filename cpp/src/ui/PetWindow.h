@@ -309,12 +309,23 @@ private:
     bool isOnSomeScreen(const QPoint &topLeft) const;
     /// 活动边界（M4-T27）：默认当前屏可用区；allow_cross_screen 时为所有屏并集。
     QRect playBounds() const;
-    /// 拖动目标钳制（allow_cross_screen 关：留在当前屏可用区内；开：不钳制）。
+    /// 虚拟窗口位置（实际位置 + 贴边绘制偏移）与按身体框贴边的落位。
+    QPoint virtualFramePos() const;
+    QPoint clampVirtualTarget(const QPoint &virtualTopLeft) const;
+    void setDrawDelta(const QPoint &delta);
+    /// 无绘制偏移时帧原点在窗口内的位置（头顶余量让帧贴窗口底部）。
+    QPoint frameBaseOffsetLocal() const;
+    /// 窗口局部坐标下的身体框（含头顶余量；贴边落位用）。
+    QRect bodyWindowLocalRect() const;
+    void applyVirtualFramePos(const QPointF &virtualTopLeft,
+                              const QRect &bodyBounds = QRect());
+    /// 拖动目标钳制（allow_cross_screen 关：身体贴边、窗口留屏内；开：不钳制）。
     QPoint clampDragTarget(const QPoint &topLeft) const;
     /// 把 hide_from_capture 落到原生窗口（幂等；窗口重建后在 showEvent 重放）。
     void applyCaptureExclusion();
     /// 把 `effectiveMouseThrough()` 落到 Qt::WindowTransparentForInput（M4-T42）。
     void applyClickThrough();
+    QRect bodyLocalRect() const;
     QRectF bodyLocalRectF() const;
     /// 帧内容在窗口里的原点：平时贴窗口底部（头顶余量只往上长），探头放大窗里居中。
     QPoint frameOriginLocal() const;
@@ -410,6 +421,7 @@ private:
     /// 显示大小倍率（M4-T23，旧版 scale；默认 0.72 = 461×259）。
     double m_scale = CharacterLibrary::kDefaultScale;
     QPoint m_dragOffset;
+    QPoint m_drawDelta;  ///< 贴边绘制偏移（虚拟窗口位置 - 实际窗口位置）
     QPoint m_pressGlobal;
 
     Mode m_mode = Mode::Idle;

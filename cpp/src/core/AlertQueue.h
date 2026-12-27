@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -22,6 +23,15 @@ struct AlertItem {
     QString alertType;   ///< "approval" / "question" / "model_access" / "llm_error" / "failure"
     QStringList buttons; ///< 气泡按钮文案（如「知道了」）
     QString preemptedAlertId;
+    // 阻塞型交互的身份（旧版 _pending_interactions 的身份字段）：收尾帧按
+    // 来源 + 会话 + 同字段身份精确关闭，不能按前缀批量误关并发提醒。
+    QString interactionKind;  ///< "approval" / "question"；空 = 非交互提醒
+    QString source;
+    QString sessionId;
+    QString requestId;
+    QString rpcId;
+    QString approvalId;
+    QString callId;
 };
 
 /// 按优先级排序的单一展示提醒队列（旧版 `_alert_queue` / `resolve_alert` /
@@ -56,6 +66,24 @@ public:
     int overflowCount() const { return m_overflowCount; }
     /// 返回当前展示与队列中所有 id 以 prefix 开头的提醒 id（定向撤销用）。
     QStringList idsByPrefix(const QString &prefix) const;
+    /// 当前展示 + 队列全部提醒快照（匹配交互身份用，不改队列）。
+    QList<AlertItem> allItems() const;
+    /// 旧版 `_matching_interaction_ids`：按 kind/source/会话相容 + 同字段身份匹配。
+    /// identities 里任一非空字段与条目同字段相等即命中（字段名不跨比）。
+    QStringList matchingInteractionIds(const QString &kind, const QString &source,
+                                       const QString &sessionId,
+                                       const QHash<QString, QString> &identities) const;
+    /// 旧版 `_resolve_identity_less_interaction` 候选：同 kind/source/会话相容且
+    /// 条目不带任何身份字段。
+    QStringList identityLessInteractionIds(const QString &kind, const QString &source,
+                                           const QString &sessionId) const;
+    /// 按身份精确关闭唯一匹配；无候选/多候选返回 false 且不动队列（多候选歧义）。
+    bool resolveMatchingInteraction(const QString &kind, const QString &source,
+                                    const QString &sessionId,
+                                    const QHash<QString, QString> &identities);
+    /// 无身份旧帧兜底：仅唯一无身份候选时关闭。
+    bool resolveIdentityLessInteraction(const QString &kind, const QString &source,
+                                        const QString &sessionId);
 
 private:
     void pump();

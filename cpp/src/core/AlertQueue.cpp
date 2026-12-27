@@ -6,6 +6,63 @@
 
 namespace pet {
 
+namespace {
+
+const QString kIdentityFields[] = {
+    QStringLiteral("requestId"), QStringLiteral("rpcId"),
+    QStringLiteral("approvalId"), QStringLiteral("callId")};
+
+bool sessionMatches(const AlertItem &item, const QString &sessionId)
+{
+    // 任一侧为空 = 未知（旧桥/自定义桥可能不带 sessionId）；未知与未知可兼容，
+    // 不等同于不同会话（旧版 _session_matches）。
+    if (sessionId.isEmpty() || item.sessionId.isEmpty())
+        return true;
+    return item.sessionId == sessionId;
+}
+
+bool itemHasIdentity(const AlertItem &item)
+{
+    return !item.requestId.isEmpty() || !item.rpcId.isEmpty()
+           || !item.approvalId.isEmpty() || !item.callId.isEmpty();
+}
+
+QString itemIdentity(const AlertItem &item, const QString &field)
+{
+    if (field == QLatin1String("requestId"))
+        return item.requestId;
+    if (field == QLatin1String("rpcId"))
+        return item.rpcId;
+    if (field == QLatin1String("approvalId"))
+        return item.approvalId;
+    if (field == QLatin1String("callId"))
+        return item.callId;
+    return QString();
+}
+
+bool interactionMatches(const AlertItem &item, const QString &kind, const QString &source,
+                        const QString &sessionId,
+                        const QHash<QString, QString> &identities)
+{
+    const QString itemKind = item.interactionKind.isEmpty() ? item.alertType
+                                                            : item.interactionKind;
+    if (itemKind != kind || item.source != source)
+        return false;
+    if (!sessionMatches(item, sessionId))
+        return false;
+    // 有身份但同字段均不等，或根本没有身份 → 不命中（无身份走 identityLess 兜底）。
+    for (const QString &field : kIdentityFields) {
+        const QString value = identities.value(field);
+        if (value.isEmpty())
+            continue;
+        if (itemIdentity(item, field) == value)
+            return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 bool AlertQueue::enqueue(const AlertItem &item)
 {
     if (item.id.isEmpty() && item.text.trimmed().isEmpty())
@@ -162,6 +219,76 @@ QStringList AlertQueue::idsByPrefix(const QString &prefix) const
             ids.append(item.id);
     }
     return ids;
+}
+
+QList<AlertItem> AlertQueue::allItems() const
+{
+    QList<AlertItem> items;
+    if (m_current.has_value())
+        items.append(*m_current);
+    items.append(m_queue);
+    return items;
+}
+
+QStringList AlertQueue::matchingInteractionIds(const QString &kind, const QString &source,
+                                               const QString &sessionId,
+                                               const QHash<QString, QString> &identities) const
+{
+    QStringList ids;
+    const QList<AlertItem> items = allItems();
+    for (const AlertItem &item : items) {
+        if (item.id.isEmpty())
+            continue;
+        if (interactionMatches(item, kind, source, sessionId, identities))
+            ids.append(item.id);
+    }
+    return ids;
+}
+
+QStringList AlertQueue::identityLessInteractionIds(const QString &kind, const QString &source,
+                                                   const QString &sessionId) const
+{
+    QStringList ids;
+    const QList<AlertItem> items = allItems();
+    for (const AlertItem &item : items) {
+        if (item.id.isEmpty() || itemHasIdentity(item))
+            continue;
+        const QString itemKind = item.interactionKind.isEmpty() ? item.alertType
+                                                                : item.interactionKind;
+        if (itemKind == kind && item.source == source && sessionMatches(item, sessionId))
+            ids.append(item.id);
+    }
+    return ids;
+}
+
+bool AlertQueue::resolveMatchingInteraction(const QString &kind, const QString &source,
+                                            const QString &sessionId,
+                                            const QHash<QString, QString> &identities)
+{
+    const QStringList candidates = matchingInteractionIds(kind, source, sessionId, identities);
+    if (candidates.size() == 1) {
+        resolve(candidates.first());
+        return true;
+    }
+    if (candidates.size() > 1) {
+        qWarning().noquote() << QStringLiteral(
+                                    "交互收尾帧有 %1 条候选、归属不明：不动任何一条 kind=%2 "
+                                    "source=%3 session=%4")
+                                    .arg(candidates.size())
+                                    .arg(kind, source, sessionId);
+    }
+    return false;
+}
+
+bool AlertQueue::resolveIdentityLessInteraction(const QString &kind, const QString &source,
+                                                const QString &sessionId)
+{
+    const QStringList candidates = identityLessInteractionIds(kind, source, sessionId);
+    if (candidates.size() == 1) {
+        resolve(candidates.first());
+        return true;
+    }
+    return false;
 }
 
 void AlertQueue::clear()

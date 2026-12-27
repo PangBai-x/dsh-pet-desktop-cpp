@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 373 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 374 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -386,6 +386,7 @@
 | R41 / 12-27 · C++（Qt 6.12）重构 M4-T111——第九轮旧版差距 P0–P3 全量收尾（4.4.198） | 2026-12-27 | R41 第九轮旧版差距全量收尾（4.4.198） | v4.4.198 |
 | R42 / 12-27 · C++（Qt 6.12）重构 M4-T112——逐事件自定义台词框 / 本地情绪音色服务尝试链 / 设置页独立进程隔离 / 搜索别名补齐（4.4.199） | 2026-12-27 | R42 第十轮旧版差距 4 项收尾（4.4.199） | v4.4.199 |
 | R43 / 12-27 · C++（Qt 6.12）重构 M4-T113——配置目录跨进程写锁与锁内三路合并 / macOS Dock 右键菜单 / 点外部关闭菜单守卫 / GIF 形象播放路线（4.4.200） | 2026-12-27 | R43 第十一轮旧版差距 4 项收尾（4.4.200） | v4.4.200 |
+| R44 / 12-27 · C++（Qt 6.12）重构 M4-T114——身体框贴边落位 / 菜单编排删除子菜单保留子项 / 并发交互提醒按身份精确收尾（4.4.201） | 2026-12-27 | R44 第十二轮旧版差距 3 项收尾（4.4.201） | v4.4.201 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3053,6 +3054,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **GIF 形象播放（旧版 `pet/library.py::GifClip`）**：`ClipPlayer.cpp` 新增 `GifDecoder`——`QImageReader` 同步逐帧读（不依赖线程事件循环，直接跑在 worker 线程），保留透明通道与帧延迟（`delay<=0` 回退 10fps），`rewind()` 重开；`makeDecoder` 按 `.gif` 后缀分派；`CharacterLibrary` 的 `listWebm` / `listWebmRecursive` 扫描纳入 `*.gif`。用户自备外部 GIF 形象可像 webm 一样播放与取缩略图。
 - **文档过期口径修正**：`cpp/README.md` 删去「旧 Python 版有抽签卡片样式」（两侧 `divination.card_lines` / `divinationCardLines` 同源同格式）与「本地 zip 仅 ZIP_STORED」（R37 已解除）两处虚报。
 - **验证**：`test_core` 新增 `configWriteLockAndThreeWayMerge`、`macDockMenuActionsResolveCurrentWindow`、`outsideClickDismissClosesMenus`、`gifCharacterClipDecodesFrames`（161 passed / 0 failed / 1 skipped）；全量构建通过（仅 2 个既有 `C4457` 警告）；十二套 QtTest **312 passed / 0 failed / 4 skipped**（161/9/12/12/14/20/12/15/27/9/11/10）；版本三处 `4.4.200 / 0.15.100` 同步；部署目录真实平台自检与 WIN 安装包 0.15.100 构建通过（见 M4-T113）。剩余仅 R36 C17 真机/目标机验收项。
+
+### ▌R44 · 第十二轮旧版差距 3 项收尾（4.4.201）
+
+**R44 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T114——身体框贴边落位 / 菜单编排删除子菜单保留子项 / 并发交互提醒按身份精确收尾（4.4.201）**。用户口径「逐个开始做吧」（承接第十一轮只读差集排查的 P1 三项；排除已退役功能与 Python 架构专属项）：
+
+- **窗口按身体框贴边落位（旧版 `window_placement.move_window_towards` + `_draw_delta`）**：新增 `placement::placeByBody`（虚拟窗口位置 + `bodyLocal` 先钳进可用区/放宽区，实际窗口再钳进可用区，差值即 `drawDelta`）与 `PetWindow` 虚拟帧坐标体系——`frameBaseOffsetLocal` / `bodyWindowLocalRect` / `applyVirtualFramePos` / `clampVirtualTarget`；`frameOriginLocal`/`frameOriginOnScreen`/`contentRect` 计入偏移（探头姿态除外），拖拽（物理/非物理）、抛掷边界与落地、弹弓锚点、自动走动、缩放（保持帧底边中心）、捕获头顶余量、探头进入/退出、位置恢复统一走虚拟帧坐标，窗口留在屏内而角色身体可贴到工作区四边（`allow_cross_screen` 保持自由落位）。
+- **菜单编排删除子菜单保留子项（旧版 `settings_menu_layout_editor` 口径）**：`MenuLayoutEditor::deleteSelected` 删除带子项的 submenu 时先暂存节点与子项，确认框明确「其中的菜单项会保留并移到根菜单」，删除子菜单后在原位置插入子项并更新选中路径；普通叶节点维持原有的邻项选中行为。
+- **并发审批/问题提醒按来源+会话+同字段身份精确收尾（旧版 `_matching_interaction_ids` / `_resolve_identity_less_interaction` / `_on_user_action`）**：`AlertItem` 携带 `interactionKind`/`source`/`sessionId`/`requestId`/`rpcId`/`approvalId`/`callId`；`AlertQueue` 新增 `allItems` / `matchingInteractionIds` / `identityLessInteractionIds` / `resolveMatchingInteraction` / `resolveIdentityLessInteraction`（同字段才相等、会话未知兼容、多候选歧义只留 warning 不动任何一条、带 id 未匹配绝不回退）；`AppController::resolveInteractionAlerts` 改身份匹配并覆盖 `approval/requested`、`approval/resolved`、`cordis/request-run-resolved`（kind=cordis）、`question/resolved`、`interaction/resolved(kind)`、`user_action`（`approval_decided`/`approval_resolved`/`question_resolved`），已知桥接事件表补齐 `approval/requested`/`approval/resolved`/`user_action` 等，避免误报未知事件。
+- **测试与验证**：`test_core` 新增 `legacyParityRound44P1`（身体贴边纯几何 + 真实窗口拖到左缘 + 删除子菜单保留子项 + 并发审批唯一匹配/歧义保护）；同步更新 `edgeProbeAndMenuSettings`、`petWindowCaptureHeadroomKeepsFeet` 等窗口测试改用虚拟帧位置断言，并将 `todoPanelSavesAndResetsFiredSlots` 的固定 `09:30` 改为「一小时后」消除时间相关 flaky；全量构建通过；十二套 QtTest **313 passed / 0 failed / 4 skipped**（162/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.201、`cpp/CMakeLists.txt` 0.15.101 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPoint>
+#include <QPointF>
 #include <QRect>
 #include <QSize>
 #include <QString>
@@ -19,6 +20,18 @@ struct Placement {
     double ry = -1.0;
     bool valid() const { return rx >= 0.0 && ry >= 0.0; }
 };
+
+/// 身体框贴边落位结果（旧版 `window_placement.move_window_towards` 的纯几何）：
+/// 虚拟窗口位置 = 实际窗口位置 + 绘制偏移；身体框（虚拟位置 + bodyLocal）先钳进
+/// 可用区，窗口再钳进可用区，两者之差即绘制偏移（角色贴边而窗口不出屏）。
+struct BodyPlacement {
+    QPoint windowTopLeft;
+    QPoint drawDelta;
+};
+
+BodyPlacement placeByBody(const QPointF &virtualTopLeft, const QSize &windowSize,
+                          const QRect &bodyLocal, const QRect &available,
+                          const QRect &bodyBoundsOverride = QRect());
 
 Placement capture(const QPoint &pos, const QSize &size, const QRect &available,
                   const QString &screenName);

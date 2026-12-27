@@ -5,6 +5,32 @@
 
 namespace pet::placement {
 
+BodyPlacement placeByBody(const QPointF &virtualTopLeft, const QSize &windowSize,
+                          const QRect &bodyLocal, const QRect &available,
+                          const QRect &bodyBoundsOverride) {
+    const QPoint virtualRounded(qRound(virtualTopLeft.x()), qRound(virtualTopLeft.y()));
+    if (available.isEmpty() || windowSize.isEmpty())
+        return {virtualRounded, QPoint()};
+
+    const QRect bounds = bodyBoundsOverride.isNull() ? available : bodyBoundsOverride;
+    const int bw = qMax(1, bodyLocal.width());
+    const int bh = qMax(1, bodyLocal.height());
+    const int bodyLeft = virtualRounded.x() + bodyLocal.x();
+    const int bodyTop = virtualRounded.y() + bodyLocal.y();
+    const int maxBodyLeft = bounds.left() + qMax(0, bounds.width() - bw);
+    const int maxBodyTop = bounds.top() + qMax(0, bounds.height() - bh);
+    const int clampedBodyLeft = qBound(bounds.left(), bodyLeft, maxBodyLeft);
+    const int clampedBodyTop = qBound(bounds.top(), bodyTop, maxBodyTop);
+    const QPoint virtualAdjusted(clampedBodyLeft - bodyLocal.x(),
+                                 clampedBodyTop - bodyLocal.y());
+
+    const int maxWx = available.left() + qMax(0, available.width() - windowSize.width());
+    const int maxWy = available.top() + qMax(0, available.height() - windowSize.height());
+    const QPoint windowTopLeft(qBound(available.left(), virtualAdjusted.x(), maxWx),
+                               qBound(available.top(), virtualAdjusted.y(), maxWy));
+    return {windowTopLeft, virtualAdjusted - windowTopLeft};
+}
+
 Placement capture(const QPoint &pos, const QSize &size, const QRect &available,
                   const QString &screenName) {
     if (available.width() <= 0 || available.height() <= 0 || size.isEmpty())

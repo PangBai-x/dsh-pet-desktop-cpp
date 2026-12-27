@@ -287,8 +287,9 @@ private:
     /// 穿透类重挂、被隐藏的普通限时提醒结束并推进下一条、无 current 则推进队列。
     void restoreAfterSuppression();
     void onAlertButtonClicked(int index);
-    void resolveInteractionAlerts(const QString &source, const QString &sessionId,
-                                  const QString &kindPrefix);
+    void resolveInteractionAlerts(const QString &source, const QString &kind,
+                                  const QString &sessionId,
+                                  const QHash<QString, QString> &identities);
     void applyAgentLinkConfig();
     /// 开启联动但本机缺对应 Agent/事件文件时提示（旧版 _warn_if_agent_absent）。
     void warnMissingAgents(const QJsonObject &agentLink);
