@@ -149,6 +149,72 @@ int framesOnDisk(const QString &dir) {
     return infos.size();
 }
 
+/// 解析 move_strides.json（旧版 `_load_move_sidecar` / `_move_stride_of` /
+/// `_move_curve_of`）：数值项或 {"stride": 数值} 对象项均收；曲线需为 >=2 个数的
+/// 列表、全部落在 [0,1]、单调不减、首 0 尾 1 才采纳（否则静默丢弃曲线）。
+void loadMoveStrides(const QString &dir, QHash<QString, MoveMotion> *out) {
+    QFile stridesFile(QDir(dir).filePath(QStringLiteral("move_strides.json")));
+    if (!stridesFile.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(stridesFile.readAll());
+    if (!doc.isObject())
+        return;
+    const QJsonObject obj = doc.object();
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        const QJsonValue value = it.value();
+        MoveMotion motion;
+        bool hasValue = false;
+        if (value.isDouble()) {
+            // bool / string / array / null 都不符合数值项。
+            motion.stridePx = value.toDouble();
+            hasValue = true;
+        } else if (value.isObject()) {
+            const QJsonObject entry = value.toObject();
+            const QJsonValue strideValue = entry.value(QStringLiteral("stride"));
+            if (strideValue.isDouble()) {
+                motion.stridePx = strideValue.toDouble();
+                hasValue = true;
+            }
+            const QJsonValue curveValue = entry.value(QStringLiteral("curve"));
+            if (curveValue.isArray()) {
+                const QJsonArray arr = curveValue.toArray();
+                QVector<double> curve;
+                curve.reserve(arr.size());
+                bool valid = arr.size() >= 2;
+                for (const QJsonValue &v : arr) {
+                    if (!v.isDouble()) {
+                        valid = false;
+                        break;
+                    }
+                    const double number = v.toDouble();
+                    if (!std::isfinite(number)) {
+                        valid = false;
+                        break;
+                    }
+                    curve.append(number);
+                }
+                if (valid) {
+                    if (curve.first() != 0.0 || curve.last() != 1.0)
+                        valid = false;
+                    for (int i = 0; valid && i < curve.size(); ++i) {
+                        if (curve.at(i) < 0.0 || curve.at(i) > 1.0)
+                            valid = false;
+                        else if (i > 0 && curve.at(i) < curve.at(i - 1))
+                            valid = false;
+                    }
+                }
+                if (valid) {
+                    motion.curve = curve;
+                    hasValue = true;
+                }
+            }
+        }
+        if (!hasValue && motion.curve.isEmpty())
+            continue;
+        out->insert(it.key(), motion);
+    }
+}
+
 QRect boxFromJson(const QJsonObject &obj, const QString &key) {
     const QJsonValue value = obj.value(key);
     if (!value.isArray())
@@ -543,41 +609,7 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
     loadNoMirror(m_videosDir, &m_noMirror);
 
     // move_strides.json（可选）：每移动动画的步幅与圈内逐帧位移曲线。
-    // "_comment" 等非对象/无 stride 项直接忽略（与旧版库加载口径一致）。
-    QFile stridesFile(QDir(m_videosDir).filePath(QStringLiteral("move_strides.json")));
-    if (stridesFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument doc = QJsonDocument::fromJson(stridesFile.readAll());
-        if (doc.isObject()) {
-            const QJsonObject obj = doc.object();
-            for (auto it = obj.begin(); it != obj.end(); ++it) {
-                if (!it.value().isObject())
-                    continue;
-                const QJsonObject entry = it.value().toObject();
-                const QJsonValue strideValue = entry.value(QStringLiteral("stride"));
-                if (!strideValue.isDouble() || strideValue.toDouble() <= 0.0)
-                    continue;
-                MoveMotion motion;
-                motion.stridePx = strideValue.toDouble();
-                const QJsonValue curveValue = entry.value(QStringLiteral("curve"));
-                if (curveValue.isArray()) {
-                    const QJsonArray arr = curveValue.toArray();
-                    QVector<double> curve;
-                    curve.reserve(arr.size());
-                    bool allNumbers = true;
-                    for (const QJsonValue &v : arr) {
-                        if (!v.isDouble()) {
-                            allNumbers = false;
-                            break;
-                        }
-                        curve.append(v.toDouble());
-                    }
-                    if (allNumbers && curve.size() >= 2)
-                        motion.curve = curve;
-                }
-                m_moveMotions.insert(it.key(), motion);
-            }
-        }
-    }
+    loadMoveStrides(m_videosDir, &m_moveMotions);
     return true;
 }
 
@@ -817,40 +849,7 @@ void CharacterLibrary::loadPackSidecars(const QString &packDir) {
         }
     }
     // move_strides.json（可选）：步幅与圈内位移曲线。
-    QFile stridesFile(QDir(packDir).filePath(QStringLiteral("move_strides.json")));
-    if (stridesFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument doc = QJsonDocument::fromJson(stridesFile.readAll());
-        if (doc.isObject()) {
-            const QJsonObject obj = doc.object();
-            for (auto it = obj.begin(); it != obj.end(); ++it) {
-                if (!it.value().isObject())
-                    continue;
-                const QJsonObject entry = it.value().toObject();
-                const QJsonValue strideValue = entry.value(QStringLiteral("stride"));
-                if (!strideValue.isDouble() || strideValue.toDouble() <= 0.0)
-                    continue;
-                MoveMotion motion;
-                motion.stridePx = strideValue.toDouble();
-                const QJsonValue curveValue = entry.value(QStringLiteral("curve"));
-                if (curveValue.isArray()) {
-                    const QJsonArray arr = curveValue.toArray();
-                    QVector<double> curve;
-                    curve.reserve(arr.size());
-                    bool allNumbers = true;
-                    for (const QJsonValue &v : arr) {
-                        if (!v.isDouble()) {
-                            allNumbers = false;
-                            break;
-                        }
-                        curve.append(v.toDouble());
-                    }
-                    if (allNumbers && curve.size() >= 2)
-                        motion.curve = curve;
-                }
-                m_moveMotions.insert(it.key(), motion);
-            }
-        }
-    }
+    loadMoveStrides(packDir, &m_moveMotions);
     loadNoMirror(packDir, &m_noMirror);
 }
 

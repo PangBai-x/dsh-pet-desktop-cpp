@@ -525,6 +525,8 @@ private slots:
     void legacyParityRound48P2D();
     // 4.4.206 第十三轮旧版差距收尾：传统角色 frameseq 世代采纳 / FrameSeqClip meta 24fps+glob 兜底
     void legacyParityRound49P3A();
+    // 4.4.207 第十三轮旧版差距收尾：move_strides.json 数值项与曲线范围/单调/首尾校验
+    void legacyParityRound50P3B();
 };
 
 void TestCore::initTestCase() {
@@ -2269,7 +2271,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.106"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.107"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15066,6 +15068,98 @@ void TestCore::legacyParityRound49P3A() {
         }
     }
     QVERIFY(eventAdopted);
+}
+
+
+void TestCore::legacyParityRound50P3B() {
+    using namespace pet;
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString videos = QDir(tmp.path()).filePath(QStringLiteral("characters/dafeiyu/videos"));
+    QVERIFY(QDir().mkpath(QDir(videos).filePath(QStringLiteral("idle"))));
+    QVERIFY(QDir().mkpath(QDir(videos).filePath(QStringLiteral("move"))));
+    const auto touch = [](const QString &path) {
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly))
+            return false;
+        f.write("placeholder");
+        return true;
+    };
+    QVERIFY(touch(QDir(videos).filePath(QStringLiteral("idle/待机.webm"))));
+    QVERIFY(touch(QDir(videos).filePath(QStringLiteral("move/走.webm"))));
+    const QJsonObject root{
+        {QStringLiteral("_comment"), QStringLiteral("note")},
+        {QStringLiteral("数字步幅"), 155.0},
+        {QStringLiteral("小数步幅"), 88.5},
+        {QStringLiteral("对象步幅"), QJsonObject{{QStringLiteral("stride"), 240.0}}},
+        {QStringLiteral("合法曲线"),
+         QJsonObject{{QStringLiteral("stride"), 200.0},
+                     {QStringLiteral("curve"), QJsonArray{0.0, 0.0, 0.25, 1.0, 1.0}}}},
+        {QStringLiteral("曲线越界"),
+         QJsonObject{{QStringLiteral("stride"), 101.0},
+                     {QStringLiteral("curve"), QJsonArray{0.0, 0.4, 1.2, 1.0}}}},
+        {QStringLiteral("曲线回退"),
+         QJsonObject{{QStringLiteral("stride"), 102.0},
+                     {QStringLiteral("curve"), QJsonArray{0.0, 0.6, 0.5, 1.0}}}},
+        {QStringLiteral("曲线首错"),
+         QJsonObject{{QStringLiteral("stride"), 103.0},
+                     {QStringLiteral("curve"), QJsonArray{0.1, 0.5, 1.0}}}},
+        {QStringLiteral("曲线尾错"),
+         QJsonObject{{QStringLiteral("stride"), 104.0},
+                     {QStringLiteral("curve"), QJsonArray{0.0, 0.8, 0.9}}}},
+        {QStringLiteral("曲线太短"),
+         QJsonObject{{QStringLiteral("stride"), 105.0},
+                     {QStringLiteral("curve"), QJsonArray{0.0}}}},
+        {QStringLiteral("曲线非数"),
+         QJsonObject{{QStringLiteral("stride"), 106.0},
+                     {QStringLiteral("curve"), QJsonArray{0.0, QStringLiteral("x"), 1.0}}}},
+        {QStringLiteral("仅曲线"),
+         QJsonObject{{QStringLiteral("curve"), QJsonArray{0.0, 0.5, 1.0}}}},
+        {QStringLiteral("布尔项"), true},
+        {QStringLiteral("字符串项"), QStringLiteral("220")}};
+    {
+        QFile f(QDir(videos).filePath(QStringLiteral("move_strides.json")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(root).toJson());
+    }
+    CharacterLibrary lib;
+    QString err;
+    QVERIFY2(lib.load(tmp.path(), QStringLiteral("dafeiyu"), &err), qPrintable(err));
+    // 数值项直接当步幅（旧版 `_move_stride_of` 支持 int/float）。
+    QCOMPARE(lib.moveStride(QStringLiteral("数字步幅")), 155.0);
+    QCOMPARE(lib.moveStride(QStringLiteral("小数步幅")), 88.5);
+    QCOMPARE(lib.moveStride(QStringLiteral("对象步幅")), 240.0);
+    QCOMPARE(lib.moveStride(QStringLiteral("合法曲线")), 200.0);
+    {
+        const QVector<double> curve = lib.moveCurve(QStringLiteral("合法曲线"));
+        QCOMPARE(curve.size(), 5);
+        QCOMPARE(curve.at(0), 0.0);
+        QCOMPARE(curve.at(1), 0.0);
+        QCOMPARE(curve.at(2), 0.25);
+        QCOMPARE(curve.at(3), 1.0);
+        QCOMPARE(curve.at(4), 1.0);
+    }
+    // 曲线校验不过：步幅仍生效，曲线忽略。
+    QCOMPARE(lib.moveStride(QStringLiteral("曲线越界")), 101.0);
+    QVERIFY(lib.moveCurve(QStringLiteral("曲线越界")).isEmpty());
+    QVERIFY(lib.moveCurve(QStringLiteral("曲线回退")).isEmpty());
+    QVERIFY(lib.moveCurve(QStringLiteral("曲线首错")).isEmpty());
+    QVERIFY(lib.moveCurve(QStringLiteral("曲线尾错")).isEmpty());
+    QVERIFY(lib.moveCurve(QStringLiteral("曲线太短")).isEmpty());
+    QVERIFY(lib.moveCurve(QStringLiteral("曲线非数")).isEmpty());
+    // 仅曲线对象：曲线采纳，缺步幅回退默认 120。
+    QCOMPARE(lib.moveStride(QStringLiteral("仅曲线")), 120.0);
+    {
+        const QVector<double> curve = lib.moveCurve(QStringLiteral("仅曲线"));
+        QCOMPARE(curve.size(), 3);
+        QCOMPARE(curve.at(0), 0.0);
+        QCOMPARE(curve.at(1), 0.5);
+        QCOMPARE(curve.at(2), 1.0);
+    }
+    // 非数值/非对象项忽略。
+    QCOMPARE(lib.moveStride(QStringLiteral("布尔项")), 120.0);
+    QCOMPARE(lib.moveStride(QStringLiteral("字符串项")), 120.0);
+    QVERIFY(lib.moveCurve(QStringLiteral("_comment")).isEmpty());
 }
 
 QTEST_MAIN(TestCore)
