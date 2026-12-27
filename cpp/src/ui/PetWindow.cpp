@@ -351,7 +351,7 @@ void PetWindow::setDrawDelta(const QPoint &delta) {
     m_drawDelta = delta;
     update();
     if (m_bubble != nullptr && m_bubble->isVisible())
-        m_bubble->moveAnchor(bubbleAnchorGlobal());
+        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
     emit moved(framePos());
 }
 
@@ -3335,7 +3335,7 @@ void PetWindow::showEvent(QShowEvent *event) {
     }
     if (m_bubble != nullptr && m_bubble->isVisible()) {
         m_bubble->setAnchorRect(contentRect());
-        m_bubble->moveAnchor(bubbleAnchorGlobal());
+        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
     }
     if (m_cfg.hideFromCapture)
         applyCaptureExclusion();  // 原生句柄重建后重放（M4-T27）
@@ -3376,7 +3376,7 @@ void PetWindow::hideEvent(QHideEvent *event) {
 void PetWindow::moveEvent(QMoveEvent *event) {
     QWidget::moveEvent(event);
     if (m_bubble != nullptr && m_bubble->isVisible())
-        m_bubble->moveAnchor(bubbleAnchorGlobal());
+        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
     emit moved(framePos());
 }
 

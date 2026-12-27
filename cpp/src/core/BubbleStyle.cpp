@@ -92,4 +92,27 @@ QRect bubbleRectForAnchor(const QRect &anchorRect, const QSize &bubbleSize,
     return best.isValid() ? best : QRect(available.topLeft(), bubbleSize);
 }
 
+QPainterPath breathMainPath(const QSize &canvas, int tailX) {
+    const qreal w = canvas.width();
+    const qreal h = canvas.height();
+    const qreal bubbleBottom = h - 10.0;  // 与 SpeechBubble::paintEvent kTailHeight 一致
+    QPainterPath path;
+    path.addEllipse(QRectF(0.75, 0.75, w - 1.5, bubbleBottom - 1.5));
+    const qreal cx = tailX > 0 ? tailX : w / 2.0;
+    QPainterPath tail;
+    tail.moveTo(cx - 7.0, bubbleBottom - 3.0);
+    tail.lineTo(cx + 7.0, bubbleBottom - 3.0);
+    tail.lineTo(cx + 3.0, h - 0.5);
+    tail.closeSubpath();
+    return path.united(tail);
+}
+
+QPainterPath breathSurfacePath(const QSize &canvas, int tailX) {
+    QPainterPath path = breathMainPath(canvas, tailX);
+    const qreal w = canvas.width();
+    path.addEllipse(QRectF(w - 12.0, 3.0, 7.0, 7.0));
+    path.addEllipse(QRectF(w - 4.0, 12.0, 4.0, 4.0));
+    return path;
+}
+
 }  // namespace pet::bubblestyle

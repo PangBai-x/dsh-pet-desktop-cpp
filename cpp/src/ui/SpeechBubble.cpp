@@ -1,6 +1,7 @@
 #include "ui/SpeechBubble.h"
 
 #include <QCursor>
+#include <QEasingCurve>
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QFont>
@@ -10,6 +11,9 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
+
+#include <algorithm>
+#include <cmath>
 
 namespace pet {
 
@@ -23,6 +27,10 @@ constexpr int kButtonRowHeight = 24;
 constexpr int kButtonGap = 6;
 constexpr int kDotsRowHeight = 16;  ///< 多页气泡的页码行（单页不占位）
 constexpr int kDotsFontPx = 10;
+constexpr int kPageFadeOutMs = 110;  ///< 旧版 PAGE_FADE_OUT_MS
+constexpr int kPageFadeInMs = 150;   ///< 旧版 PAGE_FADE_IN_MS
+constexpr int kPosSlideMs = 260;     ///< 旧版 _move_smooth 260ms OutCubic
+constexpr qreal kBreathVisualGap = 7.0;  ///< 旧版呼吸泡可见轮廓与桌宠间距
 
 /// 插件 presentation.accents 的合法色值：#RRGGBB（非法 / 空串回退预设色）。
 QString normalizeAccent(const QString &raw) {
@@ -181,6 +189,7 @@ void SpeechBubble::setButtons(const QStringList &labels) {
     if (!m_rawText.isEmpty()) {
         // 带不带按钮决定单页 / 分页，整份重排（页码回首页）。
         m_pageTimer.stop();
+        stopPageFade();
         layoutForText(false);
         if (isVisible() && !m_anchor.isNull())
             moveAnchor(m_anchor);
@@ -202,6 +211,7 @@ void SpeechBubble::setSubtitle(const QString &subtitle) {
         return;
     m_subtitle = trimmed;
     if (!m_rawText.isEmpty()) {
+        stopPageFade();
         layoutForText(true);
         if (isVisible() && !m_anchor.isNull())
             moveAnchor(m_anchor);
@@ -219,6 +229,7 @@ void SpeechBubble::setTextScalePercent(int percent) {
     f.setPixelSize(qMax(1, qRound(16.0 * m_textScalePercent / 100.0)));
     setFont(f);
     if (!m_rawText.isEmpty()) {
+        stopPageFade();
         layoutForText(true);
         if (isVisible() && !m_anchor.isNull())
             moveAnchor(m_anchor);
@@ -262,14 +273,51 @@ void SpeechBubble::setCaptureCompat(bool on, QWidget *host) {
     }
 }
 
-void SpeechBubble::moveAnchor(const QPoint &anchorBottomCenter) {
+void SpeechBubble::moveSmooth(const QPoint &target) {
+    // 旧版 _move_smooth：未显示直接落位（避免首次显示从旧位置飞过来；隐藏中
+    // 可能残留动画先停掉），已显示走 260ms OutCubic 滑动，连续跟随不走这里。
+    if (!isVisible()) {
+        if (m_posAnim != nullptr)
+            m_posAnim->stop();
+        if (pos() != target)
+            move(target);
+        return;
+    }
+    if (pos() == target)
+        return;
+    QPropertyAnimation *anim = m_posAnim.data();
+    if (anim == nullptr) {
+        anim = new QPropertyAnimation(this, "pos", this);
+        anim->setDuration(kPosSlideMs);
+        anim->setEasingCurve(QEasingCurve::OutCubic);
+        m_posAnim = anim;
+    }
+    anim->stop();
+    anim->setStartValue(pos());
+    anim->setEndValue(target);
+    anim->start();
+}
+
+void SpeechBubble::moveDirect(const QPoint &target) {
+    if (m_posAnim != nullptr)
+        m_posAnim->stop();
+    if (pos() != target)
+        move(target);
+}
+
+void SpeechBubble::moveAnchor(const QPoint &anchorBottomCenter, bool animate) {
     m_anchor = anchorBottomCenter;
     // 捕获兼容（主窗子控件）：可用区收窄为主窗矩形，坐标落到主窗的局部系。
     QWidget *host = m_captureCompat ? m_captureHost.data() : nullptr;
     if (host != nullptr && host->geometry().isEmpty())
         host = nullptr;
-    const auto moveTo = [host](QWidget *w, const QPoint &globalTopLeft) {
-        w->move(host != nullptr ? host->mapFromGlobal(globalTopLeft) : globalTopLeft);
+    const auto moveTo = [this, host, animate](const QPoint &globalTopLeft) {
+        const QPoint target =
+            host != nullptr ? host->mapFromGlobal(globalTopLeft) : globalTopLeft;
+        if (animate)
+            moveSmooth(target);
+        else
+            moveDirect(target);
     };
     // 未给桌宠矩形（纯点锚点的兼容调用）维持旧式「正上方居中 + 夹回屏内」。
     if (!m_anchorRect.isValid()) {
@@ -285,7 +333,7 @@ void SpeechBubble::moveAnchor(const QPoint &anchorBottomCenter) {
             topLeft.setY(qBound(avail.top(), topLeft.y(), avail.bottom() - height() + 1));
         }
         m_tailX = width() / 2;
-        moveTo(this, topLeft);
+        moveTo(topLeft);
         return;
     }
     const QRect anchor = m_anchorRect;
@@ -293,10 +341,72 @@ void SpeechBubble::moveAnchor(const QPoint &anchorBottomCenter) {
     QRect avail = screen != nullptr ? screen->availableGeometry() : QRect(0, 0, 1920, 1080);
     if (host != nullptr)
         avail = host->geometry();
-    const QRect target = bubblestyle::bubbleRectForAnchor(
-        anchor, size(), avail, m_preset.placement);
+    QRect target = bubblestyle::bubbleRectForAnchor(anchor, size(), avail, m_preset.placement);
+    // 旧版 _place：气泡高过整块可用区时顶边贴住可用区上沿，别让夹取退化到屏外。
+    if (target.height() > avail.height())
+        target.moveTop(avail.top());
     m_tailX = qBound(16, anchor.center().x() - target.left(), qMax(16, width() - 16));
-    moveTo(this, target.topLeft());
+    // 吐气水泡按实际绘制轮廓底边做 visual_gap=7 修正，别把底部透明留白算进间距。
+    if (m_preset.breath && target.bottom() < anchor.top()) {
+        const qreal visualBottom =
+            bubblestyle::breathSurfacePath(size(), m_tailX).boundingRect().bottom();
+        int top = static_cast<int>(std::nearbyint(anchor.top() - kBreathVisualGap - visualBottom));
+        top = std::min(std::max(top, avail.top()), avail.bottom() - target.height() + 1);
+        target.moveTop(top);
+    }
+    moveTo(target.topLeft());
+}
+
+void SpeechBubble::setTextOpacity(qreal opacity) {
+    m_textOpacity = qBound(0.0, opacity, 1.0);
+    update();
+}
+
+void SpeechBubble::stopPageFade() {
+    QPropertyAnimation *anim = m_pageFade.data();
+    m_pageFade.clear();
+    if (anim != nullptr) {
+        anim->stop();  // stop 不触发 finished，换字回调不会执行
+        anim->deleteLater();
+    }
+    setTextOpacity(1.0);
+}
+
+void SpeechBubble::flipToPage(int index) {
+    stopPageFade();
+    if (index < 0 || index >= m_pages.size())
+        return;
+    auto *fadeOut = new QPropertyAnimation(this, "textOpacity", this);
+    fadeOut->setDuration(kPageFadeOutMs);
+    fadeOut->setStartValue(1.0);
+    fadeOut->setEndValue(0.0);
+    m_pageFade = fadeOut;
+    connect(fadeOut, &QPropertyAnimation::finished, this, [this, fadeOut, index]() {
+        if (m_pageFade.data() != fadeOut)
+            return;  // 已被 stopPageFade / 新翻页打断
+        m_pageFade.clear();
+        fadeOut->deleteLater();
+        // 换页：layoutForText(true) 按已递增的 m_pageIndex 刷新正文与圆点，
+        // 尺寸按所有页量过所以不跳；重排后仍按离散修正平滑落位。
+        layoutForText(true);
+        if (isVisible() && !m_anchor.isNull())
+            moveAnchor(m_anchor);
+        update();
+        auto *fadeIn = new QPropertyAnimation(this, "textOpacity", this);
+        fadeIn->setDuration(kPageFadeInMs);
+        fadeIn->setStartValue(0.0);
+        fadeIn->setEndValue(1.0);
+        m_pageFade = fadeIn;
+        connect(fadeIn, &QPropertyAnimation::finished, this, [this, fadeIn]() {
+            if (m_pageFade.data() != fadeIn)
+                return;
+            m_pageFade.clear();
+            fadeIn->deleteLater();
+            setTextOpacity(1.0);
+        });
+        fadeIn->start();
+    });
+    fadeOut->start();
 }
 
 void SpeechBubble::showText(const QString &text, const QPoint &anchorBottomCenter,
@@ -316,6 +426,7 @@ void SpeechBubble::showText(const QString &text, const QPoint &anchorBottomCente
     m_baseMs = qMax(200, durationMs);
     m_held = false;
     m_pageTimer.stop();
+    stopPageFade();
     layoutForText(false);
     m_remainingMs = m_totalMs;
 
@@ -335,6 +446,7 @@ void SpeechBubble::showImage(const QPixmap &image, const QPoint &anchorBottomCen
         return;
     }
     m_pageTimer.stop();
+    stopPageFade();
     m_rawText.clear();
     m_displayText.clear();
     m_pages.clear();
@@ -370,17 +482,14 @@ void SpeechBubble::onPageTimeout() {
     if (m_pageIndex + 1 >= m_pages.size() || m_pageDwellMs.isEmpty())
         return;
     ++m_pageIndex;
-    const QPoint anchor = m_anchor;
-    layoutForText(true);
-    if (isVisible() && !anchor.isNull())
-        moveAnchor(anchor);
-    update();
+    flipToPage(m_pageIndex);
     startPageTimer();
 }
 
 void SpeechBubble::dismiss() {
     m_hideTimer.stop();
     m_pageTimer.stop();
+    stopPageFade();
     m_held = false;
     m_remainingMs = 0;
     if (isVisible())
@@ -390,6 +499,7 @@ void SpeechBubble::dismiss() {
 void SpeechBubble::hideQuietly() {
     m_hideTimer.stop();
     m_pageTimer.stop();
+    stopPageFade();
     m_held = false;
     m_remainingMs = 0;
     if (isVisible()) {
@@ -444,15 +554,7 @@ void SpeechBubble::paintEvent(QPaintEvent * /*event*/) {
     QPainterPath path;
     if (m_preset.breath) {
         // 吐气水泡：有机椭圆轮廓 + 底部小尾巴 + 两枚小水泡点缀。
-        const QRectF body(0.75, 0.75, width() - 1.5, bubbleBottom - 1.5);
-        path.addEllipse(body);
-        const qreal cx = m_tailX > 0 ? m_tailX : width() / 2.0;
-        QPainterPath tail;
-        tail.moveTo(cx - 7.0, bubbleBottom - 3.0);
-        tail.lineTo(cx + 7.0, bubbleBottom - 3.0);
-        tail.lineTo(cx + 3.0, height() - 0.5);
-        tail.closeSubpath();
-        path = path.united(tail);
+        path = bubblestyle::breathMainPath(size(), m_tailX);
         painter.setPen(QPen(border, 1.6));
         painter.setBrush(QColor(m_preset.background));
         painter.drawPath(path);
@@ -494,6 +596,9 @@ void SpeechBubble::paintEvent(QPaintEvent * /*event*/) {
 
     // 正文：行是 `bubbletext` 逐字量出来的，这里逐行照画——不让 Qt 再折一次行
     // （二次排版可以差一个字，行尾会被切掉），行高按 lineSpacing 走，与量高一致。
+    // 翻页淡入淡出只作用于正文（旧版 label 透明度效果；气泡背景/圆点不淡）。
+    painter.save();
+    painter.setOpacity(m_textOpacity);
     painter.setPen(QColor(m_preset.foreground));
     painter.setFont(font());
     const QFontMetrics fm(font());
@@ -503,6 +608,7 @@ void SpeechBubble::paintEvent(QPaintEvent * /*event*/) {
         painter.drawText(QPoint(m_textRect.left(), y), line);
         y += fm.lineSpacing();
     }
+    painter.restore();
     if (m_subtitleRect.isValid() && !m_subtitle.isEmpty()) {
         QFont subFont = font();
         subFont.setPixelSize(qMax(1, qRound(12.0 * m_textScalePercent / 100.0)));
@@ -561,6 +667,7 @@ void SpeechBubble::mouseReleaseEvent(QMouseEvent *event) {
 void SpeechBubble::hideEvent(QHideEvent *event) {
     m_hideTimer.stop();
     m_pageTimer.stop();
+    stopPageFade();
     m_held = false;
     m_remainingMs = 0;
     QWidget::hideEvent(event);

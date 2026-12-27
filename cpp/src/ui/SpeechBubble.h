@@ -5,6 +5,7 @@
 #include <QPixmap>
 #include <QPoint>
 #include <QPointer>
+#include <QPropertyAnimation>
 #include <QRect>
 #include <QString>
 #include <QStringList>
@@ -37,6 +38,7 @@ namespace pet {
 /// 按它对账），``displayText()`` 才是当前页画出来的字。
 class SpeechBubble : public QWidget {
     Q_OBJECT
+    Q_PROPERTY(qreal textOpacity READ textOpacity WRITE setTextOpacity)
 
 public:
     explicit SpeechBubble(QWidget *parent = nullptr);
@@ -63,8 +65,10 @@ public:
     /// 气泡按钮（旧版提醒队列 buttons，如「知道了」）；空列表移除按钮。
     /// 带按钮 = 交互气泡，强制单页。
     void setButtons(const QStringList &labels);
-    /// 仅移动锚点（桌宠拖动/换位时跟随），不重置已走的倒计时。
-    void moveAnchor(const QPoint &anchorBottomCenter);
+    /// 移动锚点（气泡尾巴尖全局坐标），不重置已走的倒计时。``animate=true`` 时
+    /// 离散修正（换内容/重排/换样式）按旧版 `_move_smooth` 260ms OutCubic 滑过去；
+    /// 桌宠拖动/游走等连续跟随传 ``false`` 直移，避免拖尾滞后。
+    void moveAnchor(const QPoint &anchorBottomCenter, bool animate = true);
     void dismiss();
     /// 静默收起（M4-T94）：不发 ``hidden`` 信号——设置页抑制等「暂时让位」场景用，
     /// 上层据此保留提醒队列当前项，恢复后再泵回；超时/用户关闭仍走 ``dismiss``。
@@ -100,6 +104,11 @@ public:
     /// 让单测去等 2.5–8 秒——测试用它把翻页压到几十毫秒。
     void setFixedPageDwellMs(int ms) { m_fixedPageDwellMs = ms; }
 
+    /// 翻页淡入淡出中的正文透明度（旧版 label 的 QGraphicsOpacityEffect 口径）。
+    qreal textOpacity() const { return m_textOpacity; }
+    void setTextOpacity(qreal opacity);
+    bool pageFadeActive() const { return !m_pageFade.isNull(); }
+
     bool isHoldingAutoHide() const { return m_held; }
     /// 不暂停时返回当前剩余倒计时（ms），暂停时返回被记住的剩余值。
     int remainingAutoHideMs() const;
@@ -129,6 +138,13 @@ private:
     /// 按 ``m_pageDwellMs`` 启动当前页的翻页计时。
     void startPageTimer();
     void onPageTimeout();
+    /// 260ms OutCubic 滑动到目标局部坐标；未显示/隐藏时直接落位。
+    void moveSmooth(const QPoint &target);
+    void moveDirect(const QPoint &target);
+    /// 打断翻页淡入淡出并复位正文透明度（换内容/隐藏/连翻兜底）。
+    void stopPageFade();
+    /// 翻到指定页：110ms 淡出 → 换字与圆点 → 150ms 淡入。
+    void flipToPage(int index);
 
     QString m_rawText;         ///< 原文
     QString m_displayText;     ///< 当前页的字（逐字换行后的行，`\n` 分隔）
@@ -159,6 +175,9 @@ private:
     QTimer m_hideTimer;
     QTimer m_pageTimer;
     QElapsedTimer m_elapsed;
+    QPointer<QPropertyAnimation> m_posAnim;   ///< 位置滑动动画（懒创建）
+    QPointer<QPropertyAnimation> m_pageFade;  ///< 翻页淡入淡出动画
+    qreal m_textOpacity = 1.0;
     int m_baseMs = 3200;   ///< 调用方给的时长（多页时是总时长的下限）
     int m_totalMs = 3200;  ///< 实际倒计时（多页时 = max(入参, 逐页停留之和)）
     int m_remainingMs = 0;

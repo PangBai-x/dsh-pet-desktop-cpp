@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QPainterPath>
 #include <QRect>
 #include <QSize>
 #include <QString>
@@ -32,5 +33,10 @@ QString cleanStyle(const QString &raw);
 QRect bubbleRectForAnchor(const QRect &anchorRect, const QSize &bubbleSize,
                           const QRect &available, const QString &placement,
                           int gap = 12);
+
+/// 吐气水泡绘制轮廓（主椭圆 + 底部尾巴 + 两枚小水泡），与 paintEvent 同一几何。
+/// 旧版 `_place` 按轮廓包围盒底边做 `visual_gap=7` 修正，不把透明窗口边算进间距。
+QPainterPath breathMainPath(const QSize &canvas, int tailX = -1);
+QPainterPath breathSurfacePath(const QSize &canvas, int tailX = -1);
 
 }  // namespace pet::bubblestyle

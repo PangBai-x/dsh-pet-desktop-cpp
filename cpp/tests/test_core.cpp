@@ -64,7 +64,9 @@
 #include "platform/AutoStart.h"
 #include "platform/SecretStore.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -544,6 +546,8 @@ private slots:
     void legacyParityRound56P2B();
     // 4.4.214 右键菜单避宠落位/滑入动画/预热门控
     void legacyParityRound57P2C();
+    // 4.4.215 气泡平滑移动/翻页淡入淡出/呼吸轮廓校正
+    void legacyParityRound58P2D();
 };
 
 void TestCore::initTestCase() {
@@ -921,7 +925,7 @@ void TestCore::speechBubblePaginatesLongText() {
     const QString longText = QString(300, QChar(0x5B57));
 
     pet::SpeechBubble bubble;
-    bubble.setFixedPageDwellMs(80);  // 测试用：固定每页停留，免等自适应的 2.5–8 s
+    bubble.setFixedPageDwellMs(300);  // 测试用：固定每页停留，且大于翻页淡入淡出 260ms
     bubble.showText(longText, QPoint(500, 500), 3200);
     QVERIFY(bubble.pageCount() >= 2);
     QCOMPARE(bubble.text(), longText);  // 原文完整保留（提醒队列按 text() 对账）
@@ -934,8 +938,10 @@ void TestCore::speechBubblePaginatesLongText() {
     QVERIFY(bubble.remainingAutoHideMs() > 3000 && bubble.remainingAutoHideMs() <= 3200);
     const QImage firstShot = bubble.grab().toImage();
     QVERIFY(!firstShot.isNull());
-    QTRY_COMPARE(bubble.pageIndex(), 1);           // 自动翻页
-    QCOMPARE(bubble.pageDotsText().at(2), QChar(0x25CF));
+    QTRY_COMPARE(bubble.pageIndex(), 1);           // 自动翻页：页码先递增
+    // 淡出结束才换字与圆点，再淡入；等动画走完再抓次页截图。
+    QTRY_VERIFY_WITH_TIMEOUT(bubble.pageDotsText().at(2) == QChar(0x25CF), 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(!bubble.pageFadeActive(), 1500);
     // 翻页不改尺寸；两页画出来的确是各自的字（正文像素有差异）。设了 PET_CPP_TEST_SHOT
     // 就把首页 / 次页截图落盘供人工核对（沿用 petWindowShowsIdleAndClickByMouse 的约定）。
     const QImage firstPage = firstShot;
@@ -2288,7 +2294,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.114"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.115"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -5885,14 +5891,14 @@ void TestCore::proactiveAgentMenusAndDisplayTweaks() {
         const int normalBottom = bubble.geometry().bottom();
         QVERIFY(qAbs(bubble.geometry().center().x() - anchor.x()) <= 1);
 
-        // 200%：字号 32px、尺寸变大，尾巴尖锚点（底边中心）不动。
+        // 200%：字号 32px、尺寸变大，尾巴尖锚点（底边中心）经 260ms 滑动回到原处。
         bubble.setTextScalePercent(200);
         QCOMPARE(bubble.textScalePercent(), 200);
         QCOMPARE(bubble.font().pixelSize(), 32);
         QVERIFY2(bubble.width() > normalSize.width() || bubble.height() > normalSize.height(),
                  "200% 气泡应比 100% 更大");
-        QCOMPARE(bubble.geometry().bottom(), normalBottom);
-        QVERIFY(qAbs(bubble.geometry().center().x() - anchor.x()) <= 1);
+        QTRY_COMPARE_WITH_TIMEOUT(bubble.geometry().bottom(), normalBottom, 1500);
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(bubble.geometry().center().x() - anchor.x()) <= 1, 1500);
 
         // 缩回 100%：相同文案尺寸回到基准。
         bubble.setTextScalePercent(100);
@@ -15713,6 +15719,11 @@ void TestCore::legacyParityRound57P2C() {
     bool holdDuring = false;
     bool finalized = false;
     QString failure;
+    // 落位用打开菜单当刻的角色轮廓计算（播放中的待机动画帧会继续变化，
+    // 回调里再取 visibleContentRect 可能差 1px；在 sendEvent 前同一调用栈取值稳定）。
+    const QRect petRectBefore = window.visibleContentRect();
+    const QScreen *scrBefore = QGuiApplication::screenAt(petRectBefore.center());
+    const QRect availBefore = (scrBefore != nullptr ? scrBefore : screen)->availableGeometry();
     QTimer::singleShot(0, [&]() {
         QMenu *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         if (popup == nullptr) {
@@ -15722,17 +15733,13 @@ void TestCore::legacyParityRound57P2C() {
         sawPopup = true;
         openDuring = window.contextMenuOpen();
         holdDuring = mediacache::interactionHeld();
-        const QRect petRect = window.visibleContentRect();
-        const QScreen *scr = QGuiApplication::screenAt(petRect.center());
-        if (scr == nullptr)
-            scr = screen;
-        const QRect avail = scr->availableGeometry();
         int submenuWidth = 0;
         for (QMenu *child : popup->findChildren<QMenu *>())
             submenuWidth = qMax(submenuWidth, child->sizeHint().width());
         const QPoint expected =
-            pickContextMenuPosition(petRect, popup->sizeHint(), submenuWidth, avail).pos;
-        QTimer::singleShot(300, [&, popup, expected, petRect]() {
+            pickContextMenuPosition(petRectBefore, popup->sizeHint(), submenuWidth,
+                                    availBefore).pos;
+        QTimer::singleShot(300, [&, popup, expected, petRectBefore, availBefore]() {
             if (popup->isVisible()) {
                 if (popup->pos() != expected) {
                     failure = QStringLiteral("菜单最终位置 %1,%2 ≠ 期望 %3,%4")
@@ -15742,13 +15749,13 @@ void TestCore::legacyParityRound57P2C() {
                                   .arg(expected.y());
                 } else if (popup->layoutDirection() != Qt::LeftToRight) {
                     failure = QStringLiteral("菜单布局方向不是 LTR");
-                } else if (popup->geometry().intersects(petRect)) {
+                } else if (popup->geometry().intersects(petRectBefore)) {
                     // 仅当存在可避让方向时才要求不重叠（小屏兜底允许最小重叠）。
-                    const QRect availNow = screen->availableGeometry();
                     const QSize menuSize = popup->sizeHint();
-                    const bool room = petRect.left() - 10 - menuSize.width() >= availNow.left()
-                                      || petRect.right() + 10 + menuSize.width()
-                                             <= availNow.right();
+                    const bool room = petRectBefore.left() - 10 - menuSize.width()
+                                          >= availBefore.left()
+                                      || petRectBefore.right() + 10 + menuSize.width()
+                                             <= availBefore.right();
                     if (room)
                         failure = QStringLiteral("有空间时菜单仍与桌宠重叠");
                 }
@@ -15768,6 +15775,100 @@ void TestCore::legacyParityRound57P2C() {
     QVERIFY(!mediacache::interactionHeld());
     window.shutdown();
     window.close();
+}
+
+void TestCore::legacyParityRound58P2D() {
+    using namespace pet;
+
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen != nullptr);
+    const QRect avail = screen->availableGeometry();
+    const QPoint center = avail.center();
+
+    // 1) 呼吸气泡绘制轮廓（主椭圆 + 尾巴 + 两枚小水泡）：包围盒底边 = height-0.5，
+    //    与 SpeechBubble::paintEvent 同源；定位按 visual_gap=7 修正透明留白。
+    {
+        const QSize canvas(168, 137);
+        const QPainterPath surface = bubblestyle::breathSurfacePath(canvas);
+        QVERIFY(!surface.isEmpty());
+        QCOMPARE(surface.boundingRect().bottom(), canvas.height() - 0.5);
+        QVERIFY(bubblestyle::breathSurfacePath(canvas, 40).boundingRect().bottom() ==
+                canvas.height() - 0.5);
+
+        SpeechBubble bubble;
+        bubble.setStyleId(QStringLiteral("breath_bubble"));
+        const QRect anchor(center.x() - 40, center.y() - 40, 80, 80);
+        bubble.setAnchorRect(anchor);
+        bubble.showText(QStringLiteral("呼吸"), QPoint(anchor.center().x(), anchor.bottom()), 3000);
+        const QRect generic = bubblestyle::bubbleRectForAnchor(
+            anchor, bubble.size(), avail, QStringLiteral("top_left"));
+        QRect expected = generic;
+        if (expected.height() > avail.height())
+            expected.moveTop(avail.top());
+        if (expected.bottom() < anchor.top()) {
+            const qreal visualBottom = bubblestyle::breathSurfacePath(bubble.size()).boundingRect().bottom();
+            int top = static_cast<int>(std::nearbyint(anchor.top() - 7.0 - visualBottom));
+            top = std::min(std::max(top, avail.top()), avail.bottom() - expected.height() + 1);
+            expected.moveTop(top);
+        }
+        QCOMPARE(bubble.pos(), expected.topLeft());
+        bubble.dismiss();
+    }
+
+    // 2) 平滑移动：已显示时离散修正 260ms OutCubic 滑到目标；连续跟随直移零延迟。
+    {
+        SpeechBubble bubble;
+        const QPoint startAnchor(center.x(), center.y());
+        bubble.showText(QStringLiteral("平滑"), startAnchor, 5000);
+        const QPoint startPos = bubble.pos();
+        QPoint targetAnchor = startAnchor + QPoint(60, 0);
+        const QPoint expected(center.x() + 60 - bubble.width() / 2,
+                              center.y() - bubble.height());
+        bubble.moveAnchor(targetAnchor);
+        QCOMPARE(bubble.pos(), startPos);  // 动画启动前未瞬移
+        QTRY_COMPARE_WITH_TIMEOUT(bubble.pos(), expected, 1500);
+
+        const QPoint followAnchor(center.x() - 40, center.y());
+        const QPoint followTarget(center.x() - 40 - bubble.width() / 2,
+                                  center.y() - bubble.height());
+        bubble.moveAnchor(followAnchor, false);
+        QCOMPARE(bubble.pos(), followTarget);  // 直移同步落位
+        bubble.dismiss();
+    }
+
+    // 3) 翻页淡入淡出：淡出 → 换字/圆点 → 淡入；中途换内容打断并复位透明度。
+    const QString longText =
+        QStringLiteral("主人～DSH开始干活啦，人家会帮您盯着它的～").repeated(20);
+    {
+        SpeechBubble bubble;
+        bubble.setFixedPageDwellMs(400);
+        bubble.showText(longText, center, 5000);
+        QVERIFY(bubble.pageCount() > 1);
+        const QString page0 = bubble.displayText();
+        const QString dots0 = bubble.pageDotsText();
+        QCOMPARE(bubble.pageIndex(), 0);
+        QCOMPARE(bubble.textOpacity(), 1.0);
+        QTRY_VERIFY_WITH_TIMEOUT(bubble.pageIndex() == 1, 2000);
+        QVERIFY(bubble.pageFadeActive());
+        QTRY_VERIFY_WITH_TIMEOUT(bubble.displayText() != page0, 1500);
+        QCOMPARE(bubble.pageDotsText(), bubbletext::pageDots(1, bubble.pageCount()));
+        QVERIFY(bubble.pageDotsText() != dots0);
+        QTRY_VERIFY_WITH_TIMEOUT(!bubble.pageFadeActive(), 1500);
+        QCOMPARE(bubble.textOpacity(), 1.0);
+        bubble.dismiss();
+    }
+    {
+        SpeechBubble bubble;
+        bubble.setFixedPageDwellMs(400);
+        bubble.showText(longText, center, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(bubble.pageIndex() == 1, 2000);
+        QVERIFY(bubble.pageFadeActive());
+        bubble.showText(QStringLiteral("打断翻页"), center, 3000);
+        QVERIFY(!bubble.pageFadeActive());
+        QCOMPARE(bubble.textOpacity(), 1.0);
+        QCOMPARE(bubble.pageIndex(), 0);
+        bubble.dismiss();
+    }
 }
 
 QTEST_MAIN(TestCore)

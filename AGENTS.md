@@ -233,7 +233,7 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.4.214` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.4.215` (`pet/__init__.py` `__version__`);
   full pytest baseline **7495 passed / 0 failed / 15 skipped** (collected 7510,
   full parallel rerun on 4.4.96, 2026-12-23, 158.1 s; 4.4.97 only bumps
   version markers, cpp-only packaging additions rerun cpp suites + self-test);
@@ -243,7 +243,7 @@ permission rather than treating errno 1 as a product failure.
   name; M4-T9-1 builds a local C++ installer `whale-pet-cpp-0.12.0-setup.exe`
   78.5 MB via cpp/scripts/package_windows.py, not published);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T127; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T128; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   upstream MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset to a single AGPL
@@ -253,6 +253,7 @@ permission rather than treating errno 1 as a product failure.
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
   next = install the next packaged build and verify on real hardware:
+  (a000000000) 4.4.215: C++ M4-T128 - bubble smooth reposition/page fade/breath contour placement (user: 按你的顺序逐个做吧): SpeechBubble discrete move corrections slide 260ms OutCubic (legacy _move_smooth) while PetWindow continuous follow moves direct; page flip fades text 110ms out -> swap text/dots -> 150ms in with interruption reset in dismiss/hide/new content; core/BubbleStyle::breathSurfacePath shares painted breath contour bbox, placement applies visual_gap=7 correction and tall-bubble top clamp; existing paging/scale tests updated to poll animation; test_core +1 test legacyParityRound58P2D; 12 QtTest 327 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R58 T128;
   (a000000000) 4.4.214: C++ M4-T127 - context menu avoid-pet placement/slide animation/prewarm hold (user: 按你的顺序逐个做吧): new core/ContextMenuPlacement matching legacy pick_context_menu_position/clamp/slide start (right→left→min-overlap corner, LTR); PetWindow showContextMenu places beside visibleContentRect, 140ms OutCubic QPropertyAnimation slide from transition start, MediaCache begin/endInteraction gate and prewarm timer skip while menu open; test_core +1 test legacyParityRound57P2C; 12 QtTest 326 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R57 T127;
   (a000000000) 4.4.213: C++ M4-T126 - chat window open/follow near-pet placement (user: 按你的顺序逐个做吧): new core/ChatPlacement matching legacy pet/chat/geometry.py (right/left/below/above candidates, clamp into available, min overlap/displacement fallback, compact width shrink for modern style <1000); PetWindow::visibleContentRect computes alpha>=16 visible bounds and maps to screen; ChatWindow::positionNearPet places beside pet on open, setPetVisibleRect debounces follow reposition by 40ms, follow toggle repositions immediately; AppController wires pet moved/open/config; old follow test updated; test_core +1 test legacyParityRound56P2B; 12 QtTest 325 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R56 T126;
   (a000000000) 4.4.212: C++ M4-T125 - click/slingshot rebound Q-bounce squash animation (user: 按你的顺序逐个做吧): new core/Squash pure helpers matching legacy _squash_geometry (bottom-center 220ms) and _slingshot_geometry rebound (center-anchored, bounds clamped); PetWindow precise 16ms squash timer, click reaction starts squash, slingshot launch/cancel (resume drag or anchor) starts rebound scaled by pull progress, drawing and alpha hit share squash rect; test_core +1 test legacyParityRound55P2A; 12 QtTest 324 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R55 T125;
