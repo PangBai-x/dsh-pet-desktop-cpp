@@ -527,6 +527,8 @@ private slots:
     void legacyParityRound49P3A();
     // 4.4.207 第十三轮旧版差距收尾：move_strides.json 数值项与曲线范围/单调/首尾校验
     void legacyParityRound50P3B();
+    // 4.4.208 第十三轮旧版差距收尾：聊天图片/文本附件按规范路径去重
+    void legacyParityRound51P3C();
 };
 
 void TestCore::initTestCase() {
@@ -2271,7 +2273,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.107"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.108"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15160,6 +15162,58 @@ void TestCore::legacyParityRound50P3B() {
     QCOMPARE(lib.moveStride(QStringLiteral("布尔项")), 120.0);
     QCOMPARE(lib.moveStride(QStringLiteral("字符串项")), 120.0);
     QVERIFY(lib.moveCurve(QStringLiteral("_comment")).isEmpty());
+}
+
+
+void TestCore::legacyParityRound51P3C() {
+    using namespace pet;
+    ChatWindow window(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto writeFile = [&dir](const QString &name, const QByteArray &bytes) {
+        const QString path = QDir(dir.path()).filePath(name);
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly))
+            return QString();
+        f.write(bytes);
+        return path;
+    };
+    const QString image1 = writeFile(QStringLiteral("same.png"), QByteArrayLiteral("PNG-1"));
+    const QString image2 = writeFile(QStringLiteral("other.png"), QByteArrayLiteral("PNG-2"));
+    const QString text1 = writeFile(QStringLiteral("note.txt"), QByteArrayLiteral("hello"));
+    QVERIFY(!image1.isEmpty() && !image2.isEmpty() && !text1.isEmpty());
+    QString error;
+
+    // 同一图片文件重复添加（含 ./ 相对段别名）→ 忽略、不占额度。
+    QVERIFY(window.addImageFile(image1, &error));
+    QCOMPARE(window.pendingImages().size(), 1);
+    QVERIFY(window.addImageFile(image1, &error));
+    QCOMPARE(window.pendingImages().size(), 1);
+    const QString image1Alias = QDir(dir.path()).filePath(QStringLiteral("./same.png"));
+    QVERIFY(window.addImageFile(image1Alias, &error));
+    QCOMPARE(window.pendingImages().size(), 1);
+    // 不同图片照常添加；移除后同一路径可再次加入（同步清掉路径记录）。
+    QVERIFY(window.addImageFile(image2, &error));
+    QCOMPARE(window.pendingImages().size(), 2);
+    window.removePendingImage(0);
+    QCOMPARE(window.pendingImages().size(), 1);
+    QCOMPARE(window.pendingImages().first().name, QStringLiteral("other.png"));
+    QVERIFY(window.addImageFile(image1, &error));
+    QCOMPARE(window.pendingImages().size(), 2);
+
+    // 文本附件同样按规范路径去重。
+    QVERIFY(window.addTextFile(text1, &error));
+    QCOMPARE(window.pendingTextFiles().size(), 1);
+    const QString text1Alias = QDir(dir.path()).filePath(QStringLiteral("./note.txt"));
+    QVERIFY(window.addTextFile(text1Alias, &error));
+    QCOMPARE(window.pendingTextFiles().size(), 1);
+
+    // 拖放路径混合重复：只保留一份图片、一份文本。
+    window.clearPendingAttachments();
+    window.handlePaths({image1, image1Alias, text1, text1Alias});
+    QCOMPARE(window.pendingImages().size(), 1);
+    QCOMPARE(window.pendingTextFiles().size(), 1);
+    window.close();
 }
 
 QTEST_MAIN(TestCore)

@@ -233,7 +233,7 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.4.207` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.4.208` (`pet/__init__.py` `__version__`);
   full pytest baseline **7495 passed / 0 failed / 15 skipped** (collected 7510,
   full parallel rerun on 4.4.96, 2026-12-23, 158.1 s; 4.4.97 only bumps
   version markers, cpp-only packaging additions rerun cpp suites + self-test);
@@ -243,7 +243,7 @@ permission rather than treating errno 1 as a product failure.
   name; M4-T9-1 builds a local C++ installer `whale-pet-cpp-0.12.0-setup.exe`
   78.5 MB via cpp/scripts/package_windows.py, not published);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T120; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T121; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   upstream MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset to a single AGPL
@@ -253,6 +253,7 @@ permission rather than treating errno 1 as a product failure.
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
   next = install the next packaged build and verify on real hardware:
+  (a000000000) 4.4.208: C++ M4-T121 - thirteenth-round legacy gap P3 chat attachment path dedup (user: 逐个开始做吧): ChatWindow tracks normalized pending image source paths alongside image attachments; duplicate image/text paths (canonicalFilePath fallback clean absolute, ./ alias) ignored without consuming quota; remove/clear keep path list in sync; test_core +1 test legacyParityRound51P3C; 12 QtTest 320 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R51 T121;
   (a000000000) 4.4.207: C++ M4-T120 - thirteenth-round legacy gap P3 move_strides numeric item support + curve validation (user: 逐个开始做吧): CharacterLibrary shared loadMoveStrides parser for traditional + pack sidecars: numeric items accepted as stride, object {'stride'} accepted, curve only kept when >=2 finite numbers in [0,1], non-decreasing, first 0 last 1; test_core +1 test legacyParityRound50P3B; 12 QtTest 319 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R50 T120;
   (a000000000) 4.4.206: C++ M4-T119 - thirteenth-round legacy gap P3 traditional frameseq adoption + FrameSeqClip meta fallback (user: 逐个开始做吧): CharacterLibrary adopts frameseq generations for traditional webm trees (CharacterClip.sequencePath + playbackPath/playbackPathFor; recursive scanner, source sha256 + encoder desc + meta stamp/frame-count gate, webm fallback on mismatch; thumbnails/webm source path preserved); FrameSeqClip falls back to 24fps and f_*.webp glob when meta.json missing/invalid or fields bad, valid meta unchanged; test_core +1 test legacyParityRound49P3A; 12 QtTest 318 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R49 T119;
   (a000000000) 4.4.205: C++ M4-T118 - thirteenth-round legacy gap P2 live/proactive speech-bound bubbles + click lock + proactive subtitle (user: 逐个开始做吧): ChatLink tagged bubble handler (subtitle/accent) + showSpeechBoundBubble sharing speech-tail dismissal; ReplySpeechReader::feed returns queued bool and releases binding on feed failure; AppController replyWillSpeak shared helper, live replies bind when speak && willSpeak with source label/accent and fallback 8s bubble, proactive items bind with 主动搭话 subtitle and fallback 8s bubble; test_core +1 test legacyParityRound48P2D; 12 QtTest 317 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R48 T118;

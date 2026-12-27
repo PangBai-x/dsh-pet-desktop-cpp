@@ -1845,7 +1845,28 @@ QString ChatWindow::transcriptPlainText() const {
 
 // ── 待发送附件（图片 + 文本，对齐旧版 widgets.py）────────────────────────
 
+namespace {
+
+/// 附件路径去重键：优先 canonicalFilePath（解析符号链接/相对段/大小写），不存在
+/// 时退回 cleanPath(absoluteFilePath)（旧版 `Path.resolve()` 口径）。
+QString attachmentDedupKey(const QString &path) {
+    if (path.trimmed().isEmpty())
+        return QString();
+    const QFileInfo info(path);
+    const QString canonical = info.canonicalFilePath();
+    if (!canonical.isEmpty())
+        return QDir::cleanPath(canonical);
+    return QDir::cleanPath(info.absoluteFilePath());
+}
+
+}  // namespace
+
 bool ChatWindow::addImageData(const QString &name, const QByteArray &bytes, QString *error) {
+    return addImageDataInternal(name, bytes, QString(), error);
+}
+
+bool ChatWindow::addImageDataInternal(const QString &name, const QByteArray &bytes,
+                                      const QString &sourcePath, QString *error) {
     if (bytes.isEmpty()) {
         if (error != nullptr)
             *error = QStringLiteral("图片内容为空：%1").arg(name);
@@ -1873,6 +1894,7 @@ bool ChatWindow::addImageData(const QString &name, const QByteArray &bytes, QStr
     image.name = name.trimmed().isEmpty() ? QStringLiteral("image.png") : name.trimmed().left(200);
     image.data = bytes;
     m_pendingImages.append(image);
+    m_pendingImagePaths.append(attachmentDedupKey(sourcePath));
     updateAttachLabel();
     return true;
 }
@@ -1883,6 +1905,10 @@ bool ChatWindow::addImageFile(const QString &path, QString *error) {
             *error = QStringLiteral("不支持的图片类型：%1").arg(QFileInfo(path).fileName());
         return false;
     }
+    // 重复路径直接忽略（同旧版 validate_attachment_additions：不占额度、不提示超限）。
+    const QString dedupKey = attachmentDedupKey(path);
+    if (m_pendingImagePaths.contains(dedupKey))
+        return true;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error != nullptr)
@@ -1890,7 +1916,7 @@ bool ChatWindow::addImageFile(const QString &path, QString *error) {
         return false;
     }
     const QByteArray bytes = file.read(kMaxChatImageBytes + 1);
-    return addImageData(QFileInfo(path).fileName(), bytes, error);
+    return addImageDataInternal(QFileInfo(path).fileName(), bytes, path, error);
 }
 
 bool ChatWindow::addTextFile(const QString &path, QString *error) {
@@ -1900,8 +1926,13 @@ bool ChatWindow::addTextFile(const QString &path, QString *error) {
             *error = QStringLiteral("暂不支持 %1 的文件格式（支持：文本和图片）").arg(name);
         return false;
     }
-    if (m_pendingTextFiles.contains(path))  // 重复路径忽略（同旧版 seen）
-        return true;
+    {
+        const QString dedupKey = attachmentDedupKey(path);
+        for (const QString &existing : m_pendingTextFiles) {
+            if (attachmentDedupKey(existing) == dedupKey)
+                return true;  // 重复路径忽略（同旧版 seen，按规范路径）
+        }
+    }
     if (m_pendingImages.size() + m_pendingTextFiles.size() >= kMaxChatAttachments) {
         if (error != nullptr)
             *error = QStringLiteral("附件最多 %1 个，%2 未添加").arg(kMaxChatAttachments).arg(name);
@@ -1937,6 +1968,7 @@ bool ChatWindow::addTextFile(const QString &path, QString *error) {
 
 void ChatWindow::clearPendingAttachments() {
     m_pendingImages.clear();
+    m_pendingImagePaths.clear();
     m_pendingTextFiles.clear();
     m_pendingTextSizes.clear();
     m_pendingTextChars = 0;
@@ -1947,6 +1979,8 @@ void ChatWindow::removePendingImage(int index) {
     if (index < 0 || index >= m_pendingImages.size())
         return;
     m_pendingImages.removeAt(index);
+    if (index < m_pendingImagePaths.size())
+        m_pendingImagePaths.removeAt(index);
     updateAttachLabel();
 }
 

@@ -373,7 +373,10 @@ private:
     bool m_hasPetPos = false;
     void updateFollowPosition();
 
+    bool addImageDataInternal(const QString &name, const QByteArray &bytes,
+                              const QString &sourcePath, QString *error);
     QList<dsh::ImageAttachment> m_pendingImages;
+    QStringList m_pendingImagePaths;  ///< 与 m_pendingImages 平行：源文件规范路径（粘贴/拖入位图为空串）
     QStringList m_pendingTextFiles;
     QList<int> m_pendingTextSizes;
     int m_pendingTextChars = 0;
