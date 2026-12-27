@@ -270,6 +270,56 @@ QRect PetWindow::contentRect() const {
                  QSize(displayWidth(), displayHeight()));
 }
 
+QRect PetWindow::visibleContentRect() const {
+    const QRect content = contentRect();
+    if (m_frame.isNull() || m_probeWindowActive)
+        return content;
+    if (!m_visibleBoundsValid) {
+        m_visibleBoundsValid = true;
+        m_visibleBoundsSource = QRect();
+        QImage image = m_frame;
+        if (image.format() != QImage::Format_RGBA8888
+            && image.format() != QImage::Format_ARGB32
+            && image.format() != QImage::Format_ARGB32_Premultiplied) {
+            image = image.convertToFormat(QImage::Format_RGBA8888);
+        }
+        int minX = image.width();
+        int minY = image.height();
+        int maxX = -1;
+        int maxY = -1;
+        const bool rgba = image.format() == QImage::Format_RGBA8888;
+        for (int y = 0; y < image.height(); ++y) {
+            const uchar *line = image.constScanLine(y);
+            for (int x = 0; x < image.width(); ++x) {
+                const int alpha = rgba ? line[x * 4 + 3]
+                                       : qAlpha(reinterpret_cast<const QRgb *>(line)[x]);
+                if (alpha >= 16) {
+                    minX = std::min(minX, x);
+                    minY = std::min(minY, y);
+                    maxX = std::max(maxX, x);
+                    maxY = std::max(maxY, y);
+                }
+            }
+        }
+        if (maxX >= minX && maxY >= minY)
+            m_visibleBoundsSource = QRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+    if (m_visibleBoundsSource.isEmpty())
+        return content;
+    const int bw = displayWidth();
+    const int bh = displayHeight();
+    const double sx = static_cast<double>(bw) / m_frame.width();
+    const double sy = static_cast<double>(bh) / m_frame.height();
+    QRect local(qRound(m_visibleBoundsSource.x() * sx),
+                qRound(m_visibleBoundsSource.y() * sy),
+                qMax(1, qRound(m_visibleBoundsSource.width() * sx)),
+                qMax(1, qRound(m_visibleBoundsSource.height() * sy)));
+    if (frameMirrored())
+        local.moveLeft(bw - local.x() - local.width());
+    const QPointF origin = frameOriginOnScreen();
+    return local.translated(qRound(origin.x()), qRound(origin.y()));
+}
+
 QPoint PetWindow::virtualFramePos() const {
     const QPointF origin = frameOriginOnScreen();
     return QPoint(qRound(origin.x()), qRound(origin.y()));
@@ -849,6 +899,7 @@ void PetWindow::applyConfig(const Config &cfg) {
         if (!m_library.load(m_assetsDir, cfg.character, &error, m_userDataDir, m_legacyRoots))
             qWarning().noquote() << "切换角色素材失败：" << error;
         m_frame = QImage();
+        m_visibleBoundsValid = false;
         m_movePlan.active = false;
         m_started = false;
         if (isVisible()) {
@@ -1576,6 +1627,7 @@ void PetWindow::onClipFrame(const QImage &frame) {
             finishMove();
     }
     m_frame = frame;
+    m_visibleBoundsValid = false;
     // 闲置省电降帧（M4-T49）：隔帧呈现（24fps→12fps），但 Move 位置推进与帧计数
     // 照常每帧走，避免降帧改变走动距离/时长；任何交互立即恢复全帧率。
     if (m_lowFpsActive) {

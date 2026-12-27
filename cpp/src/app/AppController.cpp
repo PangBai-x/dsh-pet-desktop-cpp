@@ -320,9 +320,11 @@ bool AppController::start() {
         m_networkInfoDialog->raise();
         m_networkInfoDialog->activateWindow();
     });
-    connect(m_window, &PetWindow::moved, this, [this](const QPoint &pos) {
-        if (m_chat != nullptr)
-            m_chat->setPetGlobalPos(pos);
+    connect(m_window, &PetWindow::moved, this, [this]() {
+        // R56：跟随用可见角色轮廓 + 四向候选（旧版 _on_pet_moved → position_near_pet），
+        // 对话窗内部 40ms 去抖后再重摆。
+        if (m_chat != nullptr && m_window != nullptr)
+            m_chat->setPetVisibleRect(m_window->visibleContentRect());
     });
     // M4-T89：对话窗关闭即销毁、要用时按需重建（旧版 app.open_chat）。所有「窗 ↔ 控制器」
     // 的接线都集中到 wireChatWindow()，在建窗之后才做——此前有几条写在建窗之前，
@@ -2104,6 +2106,8 @@ void AppController::applyChatWindowState() {
     // D97：每条助手气泡的「朗读这条 / 再点停止」与一键复制原文。
     m_chat->setSpeakAvailable(true);
     applyChatAppearance();  // 主题 / 窗口风格 / 背景
+    if (m_window != nullptr)
+        m_chat->setPetVisibleRect(m_window->visibleContentRect());
     refreshChatConnection();
     applyPetSessions();  // 钉选 + 上次拉到的会话投影
 }
@@ -2156,8 +2160,12 @@ void AppController::wireChatWindow(ChatWindow *window) {
         m_config.config() = next;
         if (!m_config.save())
             qWarning().noquote() << "对话窗跟随配置落盘失败：" << m_config.lastError();
-        if (m_window != nullptr)
-            window->setPetGlobalPos(m_window->contentRect().topLeft());
+        if (m_window != nullptr) {
+            const QRect petRect = m_window->visibleContentRect();
+            window->setPetVisibleRect(petRect);
+            if (on)
+                window->positionNearPet(petRect);
+        }
     });
     connect(window, &ChatWindow::micToggleRequested, this, &AppController::onChatMicToggle);
     connect(window, &ChatWindow::recordingCancelRequested, this, &AppController::cancelRecording);
@@ -2389,6 +2397,10 @@ void AppController::showChatWindow(bool syncHistory) {
     if (window == nullptr)
         return;
     refreshChatConnection();
+    // R56：打开对话窗总是先靠宠摆放（旧版 open_*_chat 的 position_near_pet(host)，
+    // 与 chat_follow_pet 开关无关）；放在 show 之前，和旧版 _present_dialog 一致。
+    if (m_window != nullptr)
+        window->positionNearPet(m_window->visibleContentRect());
     if (!window->isVisible()) {
         window->show();
         window->raise();
@@ -3128,6 +3140,8 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
     if (m_chat != nullptr) {
         m_chat->setWindowPinned(next.chatAlwaysOnTop);
         m_chat->setFollowPet(next.chatFollowPet);
+        if (m_window != nullptr)
+            m_chat->setPetVisibleRect(m_window->visibleContentRect());
     }
     startSelfTalkPrecache(QStringLiteral("设置保存后"));
     if (m_window != nullptr)

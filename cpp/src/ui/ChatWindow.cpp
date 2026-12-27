@@ -44,6 +44,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "core/ChatPlacement.h"
 #include "core/FileInterpret.h"
 #include "core/MarkdownView.h"
 
@@ -331,6 +332,11 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     setAcceptDrops(true);
     setMouseTracking(true);
     setAttribute(Qt::WA_Hover, true);
+    // 跟随重摆去抖（R56，旧版 `_follow_reposition_timer` 40ms 单次）。
+    m_followTimer = new QTimer(this);
+    m_followTimer->setSingleShot(true);
+    m_followTimer->setInterval(40);
+    connect(m_followTimer, &QTimer::timeout, this, [this]() { updateFollowPosition(); });
 
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -1752,29 +1758,54 @@ void ChatWindow::setFollowPet(bool on) {
     m_followPet = on;
     if (m_followButton != nullptr)
         m_followButton->setChecked(on);
-    updateFollowPosition();
+    if (!on) {
+        if (m_followTimer != nullptr)
+            m_followTimer->stop();
+        return;
+    }
+    if (isVisible() && !m_petVisibleRect.isNull())
+        positionNearPet(m_petVisibleRect, m_petAvailable);
 }
 
-void ChatWindow::setPetGlobalPos(const QPoint &pos) {
-    m_petGlobalPos = pos;
-    m_hasPetPos = true;
-    updateFollowPosition();
+void ChatWindow::positionNearPet(const QRect &petVisibleRect, const QRect &available, int gap) {
+    if (petVisibleRect.isNull() || !petVisibleRect.isValid())
+        return;
+    m_petVisibleRect = petVisibleRect;
+    QRect work = available;
+    if (work.isNull() || !work.isValid()) {
+        const QScreen *screen = QGuiApplication::screenAt(petVisibleRect.center());
+        if (screen == nullptr)
+            screen = this->screen() != nullptr ? this->screen() : QGuiApplication::primaryScreen();
+        if (screen == nullptr)
+            return;
+        work = screen->availableGeometry();
+    }
+    m_petAvailable = work;
+    // 现代形态紧凑屏收窄（旧版 widgets.py：available < 1000 且过宽时预留靠宠空间）。
+    if (m_uiStyle != QLatin1String("classic")) {
+        const int targetWidth =
+            chatplace::compactChatWidth(width(), work.width(), minimumWidth());
+        if (targetWidth != width())
+            resize(targetWidth, height());
+    }
+    const QSize frameSize = frameGeometry().size();
+    move(chatplace::bestPositionNearPet(petVisibleRect, frameSize, work, gap));
+}
+
+void ChatWindow::setPetVisibleRect(const QRect &petVisibleRect, const QRect &available) {
+    m_petVisibleRect = petVisibleRect;
+    if (!available.isNull() && available.isValid())
+        m_petAvailable = available;
+    if (!m_followPet || !isVisible())
+        return;
+    if (m_followTimer != nullptr && !m_followTimer->isActive())
+        m_followTimer->start();
 }
 
 void ChatWindow::updateFollowPosition() {
-    if (!m_followPet || !m_hasPetPos)
+    if (!m_followPet || m_petVisibleRect.isNull())
         return;
-    QScreen *screen = this->screen() != nullptr ? this->screen()
-                                                : QGuiApplication::primaryScreen();
-    if (screen == nullptr)
-        return;
-    const QRect avail = screen->availableGeometry();
-    const int x = qBound(avail.left(), m_petGlobalPos.x() + 28,
-                         qMax(avail.left(), avail.right() + 1 - width()));
-    const int y = qBound(avail.top(), m_petGlobalPos.y() + 28,
-                         qMax(avail.top(), avail.bottom() + 1 - height()));
-    if (pos() != QPoint(x, y))
-        move(x, y);
+    positionNearPet(m_petVisibleRect, m_petAvailable);
 }
 
 void ChatWindow::setRecording(bool recording, bool transcribing) {

@@ -28,6 +28,7 @@ class QPushButton;
 class QScrollArea;
 class QSizeGrip;
 class QStackedWidget;
+class QTimer;
 class QVBoxLayout;
 
 namespace pet {
@@ -176,7 +177,13 @@ public:
     bool windowPinned() const { return m_pinned; }
     void setFollowPet(bool on);
     bool followPet() const { return m_followPet; }
-    void setPetGlobalPos(const QPoint &pos);
+    /// 打开对话窗时靠宠摆放（R56，旧版 `position_near_pet`）：按可见角色轮廓
+    /// 四向候选（右/左/下/上）与工作区夹取选最小遮挡位置；紧凑屏（<1000）现代形态收窄。
+    /// available 为空时按宠物中心所在屏解析。经典形态不缩宽。
+    void positionNearPet(const QRect &petVisibleRect, const QRect &available = QRect(),
+                         int gap = 14);
+    /// 桌宠移动时更新可见轮廓；开启跟随且可见时 40ms 去抖后重摆（旧版 `_on_pet_moved`）。
+    void setPetVisibleRect(const QRect &petVisibleRect, const QRect &available = QRect());
     /// 输入栏麦克风状态（录音中 / 识别中），按钮文案随之切换。
     void setRecording(bool recording, bool transcribing = false);
 
@@ -369,8 +376,9 @@ private:
     QPushButton *m_followButton = nullptr;
     bool m_pinned = false;
     bool m_followPet = false;
-    QPoint m_petGlobalPos;
-    bool m_hasPetPos = false;
+    QRect m_petVisibleRect;
+    QRect m_petAvailable;
+    QTimer *m_followTimer = nullptr;  ///< 跟随重摆 40ms 去抖（R56，旧版 _follow_reposition_timer）
     void updateFollowPosition();
 
     bool addImageDataInternal(const QString &name, const QByteArray &bytes,

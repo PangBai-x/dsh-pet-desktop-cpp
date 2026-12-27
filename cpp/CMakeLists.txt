@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 0.15.112
+    VERSION 0.15.113
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -144,6 +144,8 @@ add_library(pet_cpp_core STATIC
     src/core/Physics.h
     src/core/Squash.cpp
     src/core/Squash.h
+    src/core/ChatPlacement.cpp
+    src/core/ChatPlacement.h
     src/core/Movement.cpp
     src/core/Movement.h
     src/core/DshProtocol.cpp

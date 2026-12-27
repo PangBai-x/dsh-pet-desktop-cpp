@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 385 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 386 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -398,6 +398,7 @@
 | R53 / 12-27 · C++（Qt 6.12）重构 M4-T123——右键语音报时 / 节日提醒开关标签按状态翻转（4.4.210） | 2026-12-27 | R53 第十三轮旧版差距 P3 右键语音报时/节日提醒开关标签翻转（4.4.210） | v4.4.210 |
 | R54 / 12-27 · C++（Qt 6.12）重构 M4-T124——非 Windows 快捷键不支持提示与录入禁用（4.4.211） | 2026-12-27 | R54 第十三轮旧版差距 P3 非 Windows 快捷键不支持提示与禁用（4.4.211） | v4.4.211 |
 | R55 / 12-27 · C++（Qt 6.12）重构 M4-T125——点击 / 弹弓回弹 Q 弹挤压动画（4.4.212） | 2026-12-27 | R55 点击 / 弹弓回弹 Q 弹挤压动画（4.4.212） | v4.4.212 |
+| R56 / 12-27 · C++（Qt 6.12）重构 M4-T126——对话窗靠宠打开 / 跟随布局（4.4.213） | 2026-12-27 | R56 对话窗靠宠打开 / 跟随布局（4.4.213） | v4.4.213 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3172,6 +3173,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **PetWindow 接线**：`m_squashTimer`（16ms PreciseTimer）+ `m_squashClock`，时长 220ms，`startSquash()` / `startSlingshotRebound(progress)` / `onSquashTick()`；点击回应在切点击动画前启动 Q 弹；弹弓发射与取消（右键恢复拖拽 / Esc 回锚点 / 拉拽不足最小距离）按当前拉拽进度启动回弹；`shutdown()` 停表清态。
 - **绘制与命中**：`drawRectLocal()` 统一计算当前绘制矩形（回弹用 `reboundProgress*(1-progress)^2` 衰减），painting 用该矩形绘制（镜像/扔蛋旋转/瞄准分支保持原语义）；`alphaHit()` 同步按挤压矩形反算帧坐标。
 - **测试与验证**：`test_core` 新增 `legacyParityRound55P2A`（点击矩形 640×390/360 在 p=0.5 得 `(-32,84,704,306)` 与首尾回正；回弹 bounds 夹取与高度 1/1.3 压扁；PetWindow 点击触发 Q 弹并在 220ms 内收势；弹弓取消与发射均触发回弹且进度随拉拽）；全量构建通过；十二套 QtTest **324 passed / 0 failed / 4 skipped**（173/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.212、`cpp/CMakeLists.txt` 0.15.112 与 `test_core` 版本断言同步。
+
+### ▌R56 · 对话窗靠宠打开 / 跟随布局（4.4.213）
+
+**R56 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T126——对话窗靠宠打开 / 跟随布局（4.4.213）**。用户口径「按你的顺序逐个做吧」（承接 R55，第十一轮只读差集排查 P2 项「对话窗靠宠打开 / 跟随布局不完整」；对齐旧版 `pet/chat/geometry.py`、`pet/chat/widgets.py::position_near_pet` / `_on_pet_moved`、`pet/window_placement.py::visible_content_rect`、`pet/app.py` 打开即靠宠）：
+
+- **纯函数几何**：新增 `core/ChatPlacement.{h,cpp}`：`candidatePointsNearPet`（右/左/下/上四候选、gap 默认 14、`right+gap+1` 口径）、`clampPoint`、`bestPositionNearPet`（优先完整落入工作区；全放不下按重叠面积→位移→候选顺序兜底）、`compactChatWidth`（available<1000 且 width>available-140 时收窄到 max(minWidth, available-140)）。
+- **可见角色轮廓**：`PetWindow::visibleContentRect()` 按当前帧 alpha≥16 求源像素包围盒（缓存到下一帧），缩放到显示帧尺寸、按镜像翻转、按帧屏幕原点映射全局；无帧/探头态回退 `contentRect()`。
+- **ChatWindow 靠宠摆放与跟随**：新增 `positionNearPet(petVisibleRect, available, gap)`（available 空则按宠物中心所在屏解析工作区；现代形态紧凑屏自动收窄；`bestPositionNearPet` 落位）；`setPetVisibleRect` 在跟随且可见时启 40ms 单次去抖重摆；`setFollowPet` 开启且可见立即重摆、关闭停表；旧 `setPetGlobalPos` 的 28px 夹屏跟随移除。
+- **控制器接线**：`AppController` 桌宠 `moved` 改传 `visibleContentRect()` 到 `setPetVisibleRect`；`showChatWindow` 打开前无条件先 `positionNearPet`（不论是否跟随，对齐旧版 `_present_dialog` 的 `position_near_pet(host)`）；`applyChatWindowState` / 跟随开关 / 保存设置后补种可见框，跟随开启立即靠宠。
+- **测试与验证**：`test_core` 新增 `legacyParityRound56P2B`（四候选顺序与夹取、四向首选/边缘翻转/最小遮挡兜底与旧版数值一致、紧凑屏缩宽、ChatWindow 打开靠宠/跟随 40ms/关闭不跟随、经典/现代形态、PetWindow 可见轮廓合法且落内容框内）；既有 `chatWindowPinFollowMicAndRetry` 同步新 API；全量构建通过；十二套 QtTest **325 passed / 0 failed / 4 skipped**（174/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.213、`cpp/CMakeLists.txt` 0.15.113 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -154,6 +154,7 @@
 #include "core/MarkdownView.h"
 #include "core/Physics.h"
 #include "core/Squash.h"
+#include "core/ChatPlacement.h"
 #include "core/ProactiveScheduler.h"
 #include "core/ProactiveScreen.h"
 #include "core/QuietMode.h"
@@ -538,6 +539,8 @@ private slots:
     void legacyParityRound54P3F();
     // 4.4.212 点击/弹弓回弹 Q 弹挤压动画
     void legacyParityRound55P2A();
+    // 4.4.213 对话窗靠宠打开/跟随布局
+    void legacyParityRound56P2B();
 };
 
 void TestCore::initTestCase() {
@@ -2282,7 +2285,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.112"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.113"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -10936,23 +10939,19 @@ void TestCore::chatWindowPinFollowMicAndRetry() {
 
     chat.resize(320, 240);
     chat.show();
-    const QPoint petPos(120, 140);
+    const QRect avail = QGuiApplication::primaryScreen()->availableGeometry();
+    const QRect petRect(avail.left() + 100, avail.top() + 200, 120, 140);
     chat.setFollowPet(true);
-    chat.setPetGlobalPos(petPos);
+    chat.positionNearPet(petRect, avail);
     QVERIFY(chat.followPet());
     QVERIFY(follow->isChecked());
-    const QRect avail = QGuiApplication::primaryScreen()->availableGeometry();
-    const int x1 = qBound(avail.left(), petPos.x() + 28,
-                          qMax(avail.left(), avail.right() + 1 - chat.width()));
-    const int y1 = qBound(avail.top(), petPos.y() + 28,
-                          qMax(avail.top(), avail.bottom() + 1 - chat.height()));
-    QCOMPARE(chat.pos(), QPoint(x1, y1));
-    chat.setPetGlobalPos(QPoint(300, 320));
-    const int x2 = qBound(avail.left(), 328,
-                          qMax(avail.left(), avail.right() + 1 - chat.width()));
-    const int y2 = qBound(avail.top(), 348,
-                          qMax(avail.top(), avail.bottom() + 1 - chat.height()));
-    QCOMPARE(chat.pos(), QPoint(x2, y2));
+    QCOMPARE(chat.pos(),
+             pet::chatplace::bestPositionNearPet(petRect, chat.frameGeometry().size(), avail));
+    const QRect petRect2(avail.left() + 150, avail.top() + 240, 120, 140);
+    chat.setPetVisibleRect(petRect2, avail);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        chat.pos(),
+        pet::chatplace::bestPositionNearPet(petRect2, chat.frameGeometry().size(), avail), 1000);
     chat.setFollowPet(false);
     follow->click();   // 勾选 → true
     QVERIFY(chat.followPet());
@@ -15500,6 +15499,119 @@ void TestCore::legacyParityRound55P2A() {
     QTRY_VERIFY_WITH_TIMEOUT(!window.squashActive(), 2000);
     QCOMPARE(window.slingshotReboundProgress(), 0.0);
 
+    window.shutdown();
+    window.close();
+}
+
+void TestCore::legacyParityRound56P2B() {
+    using namespace pet;
+
+    // 1) 候选点顺序：右 / 左 / 下 / 上（与旧版 geometry.py 同式）。
+    const QRect pet(100, 100, 200, 100);
+    const QSize chatSize(300, 400);
+    const QList<QPoint> points = chatplace::candidatePointsNearPet(pet, chatSize, 10);
+    QCOMPARE(points.size(), 4);
+    QCOMPARE(points.at(0), QPoint(pet.right() + 11, pet.center().y() - 200));
+    QCOMPARE(points.at(1), QPoint(pet.left() - 300 - 10, pet.center().y() - 200));
+    QCOMPARE(points.at(2), QPoint(pet.center().x() - 150, pet.bottom() + 11));
+    QCOMPARE(points.at(3), QPoint(pet.center().x() - 150, pet.top() - 400 - 10));
+
+    // 2) clampPoint 夹进工作区。
+    const QRect work(100, 50, 800, 600);
+    QCOMPARE(chatplace::clampPoint(QPoint(50, 20), QSize(360, 520), work), QPoint(100, 50));
+    QCOMPARE(chatplace::clampPoint(QPoint(5000, 5000), QSize(360, 520), work),
+             QPoint(540, 130));
+    QCOMPARE(chatplace::clampPoint(QPoint(300, 200), QSize(360, 520), work),
+             QPoint(300, 130));
+
+    // 3) bestPositionNearPet：四向首选 + 边缘翻转 + 兜底最小遮挡。
+    const QRect available(0, 0, 1280, 800);
+    const QSize side(360, 520);
+    {
+        const QRect p(540, 320, 200, 160);
+        QCOMPARE(chatplace::bestPositionNearPet(p, side, available),
+                 QPoint(p.right() + 15, p.center().y() - 260));
+    }
+    {
+        const QRect p(1060, 300, 120, 140);
+        QCOMPARE(chatplace::bestPositionNearPet(p, side, available),
+                 QPoint(p.left() - 360 - 14, p.center().y() - 260));
+    }
+    {
+        const QRect p(0, 300, 120, 140);
+        QCOMPARE(chatplace::bestPositionNearPet(p, side, available),
+                 QPoint(p.right() + 15, p.center().y() - 260));
+    }
+    {
+        const QRect p(500, 640, 200, 160);
+        QCOMPARE(chatplace::bestPositionNearPet(p, side, available),
+                 QPoint(p.center().x() - 180, p.top() - 520 - 14));
+    }
+    {
+        const QRect p(500, 0, 200, 100);
+        QCOMPARE(chatplace::bestPositionNearPet(p, side, available),
+                 QPoint(p.center().x() - 180, p.bottom() + 15));
+    }
+    {
+        const QRect smallAvail(0, 0, 800, 600);
+        const QRect p(700, 240, 100, 120);
+        QCOMPARE(chatplace::bestPositionNearPet(p, QSize(500, 700), smallAvail),
+                 QPoint(186, 0));
+        QCOMPARE(chatplace::bestPositionNearPet(QRect(40, 20, 60, 40), QSize(400, 300),
+                                                QRect(0, 0, 200, 100)),
+                 QPoint(0, 0));
+    }
+
+    // 4) 紧凑屏收窄：<1000 且过宽时预留 140px，且不低于 minimumWidth。
+    QCOMPARE(chatplace::compactChatWidth(700, 800, 560), 660);
+    QCOMPARE(chatplace::compactChatWidth(700, 600, 560), 560);
+    QCOMPARE(chatplace::compactChatWidth(700, 1000, 560), 700);
+    QCOMPARE(chatplace::compactChatWidth(800, 900, 560), 760);
+
+    // 5) ChatWindow 靠宠摆放 + 紧凑屏缩宽 + 跟随 40ms 去抖 + 关闭后不跟随。
+    const uitheme::Theme theme = uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {});
+    ChatWindow chat(theme);
+    chat.show();
+    const QRect petRect1(100, 350, 120, 140);
+    chat.positionNearPet(petRect1, available);
+    QCOMPARE(chat.pos(),
+             chatplace::bestPositionNearPet(petRect1, chat.frameGeometry().size(), available));
+    QCOMPARE(chat.pos().x(), petRect1.right() + 15);  // 居中宠物优先右侧
+    chat.setFollowPet(true);
+    const QRect petRect2(150, 390, 120, 140);
+    chat.setPetVisibleRect(petRect2, available);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        chat.pos(),
+        chatplace::bestPositionNearPet(petRect2, chat.frameGeometry().size(), available), 1000);
+    chat.setFollowPet(false);
+    const QPoint fixed = chat.pos();
+    chat.setPetVisibleRect(QRect(200, 430, 120, 140), available);
+    QTest::qWait(80);
+    QCOMPARE(chat.pos(), fixed);
+    chat.close();
+
+    ChatWindow compact(theme);
+    compact.show();
+    const QRect narrow(0, 0, 800, 700);
+    compact.positionNearPet(QRect(50, 20, 80, 100), narrow);
+    QCOMPARE(compact.width(), 660);
+    QVERIFY(narrow.contains(compact.geometry()));
+    compact.close();
+
+    // 6) PetWindow 可见轮廓：alpha 包围盒映射后落在内容框内，供靠宠定位使用。
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+    const QRect visible = window.visibleContentRect();
+    QVERIFY(visible.isValid());
+    QVERIFY(!visible.isEmpty());
+    QVERIFY(window.contentRect().contains(visible));
     window.shutdown();
     window.close();
 }

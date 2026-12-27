@@ -79,6 +79,9 @@ public:
     int captureHeadroom() const { return m_captureHeadroom; }
     /// 帧内容（角色画布）的全局矩形，与头顶余量无关——气泡锚点 / 位置落盘都用它。
     QRect contentRect() const;
+    /// 当前帧可见角色轮廓的全局矩形（R56，旧版 `visible_content_rect`）：按 alpha≥16
+    /// 求包围盒并映射到屏幕；无帧/空轮廓时回退 contentRect()。对话窗靠宠定位用。
+    QRect visibleContentRect() const;
     QPoint framePos() const { return contentRect().topLeft(); }
     /// 锁屏/挂起降档（M4-T59）：停播放节拍与后台计时，解锁/恢复再唤醒。
     void setSuspended(bool suspended);
@@ -435,6 +438,8 @@ private:
     double m_slingshotReboundProgress = 0.0;
     QElapsedTimer m_clock;
     QImage m_frame;
+    mutable QRect m_visibleBoundsSource;   ///< 当前帧 alpha≥16 源像素包围盒缓存（R56）
+    mutable bool m_visibleBoundsValid = false;
     QPoint m_suggestedPos{-1, -1};
     bool m_dragging = false;
     /// 语音播放期间压低点击音效（duck）。
