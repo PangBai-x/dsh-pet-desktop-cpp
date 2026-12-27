@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 384 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 385 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -397,6 +397,7 @@
 | R52 / 12-27 · C++（Qt 6.12）重构 M4-T122——节日「自定义文案（折叠）」可折叠组与搜索自动展开（4.4.209） | 2026-12-27 | R52 第十三轮旧版差距 P3 节日自定义文案折叠组（4.4.209） | v4.4.209 |
 | R53 / 12-27 · C++（Qt 6.12）重构 M4-T123——右键语音报时 / 节日提醒开关标签按状态翻转（4.4.210） | 2026-12-27 | R53 第十三轮旧版差距 P3 右键语音报时/节日提醒开关标签翻转（4.4.210） | v4.4.210 |
 | R54 / 12-27 · C++（Qt 6.12）重构 M4-T124——非 Windows 快捷键不支持提示与录入禁用（4.4.211） | 2026-12-27 | R54 第十三轮旧版差距 P3 非 Windows 快捷键不支持提示与禁用（4.4.211） | v4.4.211 |
+| R55 / 12-27 · C++（Qt 6.12）重构 M4-T125——点击 / 弹弓回弹 Q 弹挤压动画（4.4.212） | 2026-12-27 | R55 点击 / 弹弓回弹 Q 弹挤压动画（4.4.212） | v4.4.212 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3162,6 +3163,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **不支持提示与禁用**：非支持平台在快捷键卡片顶部显示旧版原文「（当前系统不支持系统级快捷键：这里可以保存，但不会生效。）」（不再显示 Windows 专属 Raw Input 说明）；五个动作的录入框、录制按钮、清除按钮全部 `setEnabled(false)` 并带同一原因 tooltip；既有配置值仍正常显示、保存时照旧写回（可保存但不生效）。
 - **控件对象名**：热键控件补 `hotkeyEdit_<action>` / `hotkeyRecord_<action>` / `hotkeyClear_<action>`，便于定位与测试；另留 `PET_CPP_TEST_HOTKEYS_UNSUPPORTED` 环境测试接缝（仅 Windows 测试模拟非 Windows 分支，生产不设置）。
 - **测试与验证**：`test_core` 新增 `legacyParityRound54P3F`（支持平台控件可用且无提示；模拟非支持平台显示原文提示、五个编辑框/按钮全部禁用、既有 `Ctrl+Alt+P` / `F9` 保留并随保存写回）；全量构建通过；十二套 QtTest **323 passed / 0 failed / 4 skipped**（172/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.211、`cpp/CMakeLists.txt` 0.15.111 与 `test_core` 版本断言同步。
+
+### ▌R55 · 点击 / 弹弓回弹 Q 弹挤压动画（4.4.212）
+
+**R55 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T125——点击 / 弹弓回弹 Q 弹挤压动画（4.4.212）**。用户口径「按你的顺序逐个做吧」（承接 R44–R54，第十一轮只读差集排查 P2 项「点击 Q 弹 squash + 弹弓回弹 squash」；对齐旧版 `pet/window.py::_squash_geometry` / `_slingshot_geometry` / `_start_squash` / `_start_slingshot_rebound`）：
+
+- **纯函数几何**：新增 `core/Squash.{h,cpp}`（`clickSquashRect` 复刻旧版底中锚定 220ms 压扁：`pulse=sin(πp)`、`sx=1+0.10*pulse`、`sy=1-0.15*pulse`、`width/height` 四舍五入、`x` 居中、`y` 贴底；`slingshotReboundRect` 等价旧版 `_slingshot_geometry(base, (1,0), amount, bounds)`：中心锚定、各向异性形变、bounds 内夹取与整数中心 `width//2` 偏移）。
+- **PetWindow 接线**：`m_squashTimer`（16ms PreciseTimer）+ `m_squashClock`，时长 220ms，`startSquash()` / `startSlingshotRebound(progress)` / `onSquashTick()`；点击回应在切点击动画前启动 Q 弹；弹弓发射与取消（右键恢复拖拽 / Esc 回锚点 / 拉拽不足最小距离）按当前拉拽进度启动回弹；`shutdown()` 停表清态。
+- **绘制与命中**：`drawRectLocal()` 统一计算当前绘制矩形（回弹用 `reboundProgress*(1-progress)^2` 衰减），painting 用该矩形绘制（镜像/扔蛋旋转/瞄准分支保持原语义）；`alphaHit()` 同步按挤压矩形反算帧坐标。
+- **测试与验证**：`test_core` 新增 `legacyParityRound55P2A`（点击矩形 640×390/360 在 p=0.5 得 `(-32,84,704,306)` 与首尾回正；回弹 bounds 夹取与高度 1/1.3 压扁；PetWindow 点击触发 Q 弹并在 220ms 内收势；弹弓取消与发射均触发回弹且进度随拉拽）；全量构建通过；十二套 QtTest **324 passed / 0 failed / 4 skipped**（173/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.212、`cpp/CMakeLists.txt` 0.15.112 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

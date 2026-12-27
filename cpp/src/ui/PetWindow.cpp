@@ -54,6 +54,7 @@
 #include "core/Logging.h"
 #include "core/Movement.h"
 #include "core/Physics.h"
+#include "core/Squash.h"
 #include "core/MenuLayout.h"
 #include "core/QuietMode.h"
 #include "platform/AutoStart.h"
@@ -552,6 +553,7 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
       m_selfTalkTimer(new QTimer(this)),
       m_clickSpeechTimer(new QTimer(this)),
       m_physicsTimer(new QTimer(this)),
+      m_squashTimer(new QTimer(this)),
       m_probeTimer(new QTimer(this)) {
     // 无边框 + 置顶 + 工具窗（Windows 上是 WS_EX_TOOLWINDOW，不进任务栏/Alt-Tab）
     // + 不抢焦点（点击桌宠不应把用户正在用的窗口顶掉前台）。
@@ -584,6 +586,10 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     connect(m_idleTimer, &QTimer::timeout, this, &PetWindow::onIdleRollTimeout);
     connect(m_selfTalkTimer, &QTimer::timeout, this, &PetWindow::onSelfTalkTimeout);
     connect(m_physicsTimer, &QTimer::timeout, this, &PetWindow::onPhysicsTick);
+    // Q 弹挤压（R55，旧版 _squash_timer）：16ms 精确定时，时长 220ms。
+    m_squashTimer->setInterval(kPhysicsTickMs);
+    m_squashTimer->setTimerType(Qt::PreciseTimer);
+    connect(m_squashTimer, &QTimer::timeout, this, &PetWindow::onSquashTick);
     m_probeTimer->setInterval(33);  // 边缘探头 ~30Hz 驱动（M4-T28）
     connect(m_probeTimer, &QTimer::timeout, this, &PetWindow::onEdgeProbeTick);
 
@@ -617,6 +623,12 @@ void PetWindow::shutdown() {
     if (m_clickSpeechTimer != nullptr)
         m_clickSpeechTimer->stop();
     m_physicsTimer->stop();
+    if (m_squashTimer != nullptr) {
+        m_squashTimer->stop();
+        m_squashActive = false;
+        m_squashProgress = 1.0;
+        m_slingshotReboundProgress = 0.0;
+    }
     if (m_probeTimer != nullptr)
         m_probeTimer->stop();
     m_movePlan.active = false;
@@ -920,7 +932,10 @@ void PetWindow::paintEvent(QPaintEvent * /*event*/) {
             // 帧画在窗口里的原点处（头顶余量在位时贴窗口底部，M4-T85）；下面的镜像 /
             // 旋转 / 形变都以帧自己的中心和矩形为准，窗口尺寸变了也不走样。
             const QRectF frameRect(0, 0, displayWidth(), displayHeight());
-            const QPointF frameCenter = frameRect.center();
+            // Q 弹挤压（R55，旧版 squash / 弹弓回弹绘制分支）：绘制矩形与命中判定
+            // 共用 drawRectLocal()；瞄准中优先走瞄准形变，不再叠 Q 弹。
+            const QRectF drawRect = drawRectLocal();
+            const QPointF frameCenter = drawRect.center();
             painter.save();
             painter.translate(frameOriginLocal());
             if (frameMirrored()) {
@@ -942,11 +957,11 @@ void PetWindow::paintEvent(QPaintEvent * /*event*/) {
                     qBound(0.0, len / physics::kSlingshotMaxDistance, 1.0);
                 const physics::SlingshotDeformation def =
                     physics::slingshotDeformation(pull.x(), pull.y(), progress);
-                painter.translate(frameCenter);
+                painter.translate(frameRect.center());
                 painter.scale(def.sx, def.sy);
-                painter.translate(-frameCenter);
+                painter.translate(-frameRect.center());
             }
-            painter.drawImage(frameRect, m_frame);
+            painter.drawImage(drawRect, m_frame);
             painter.restore();
         }
     } else if (!m_icon.isNull()) {
@@ -1067,11 +1082,28 @@ bool PetWindow::alphaHit(const QPoint &widgetPos) const {
     const QPoint framePos = widgetPos - frameOriginLocal();
     const int bw = displayWidth();
     const int bh = displayHeight();
-    if (framePos.x() < 0 || framePos.y() < 0 || framePos.x() >= bw || framePos.y() >= bh)
-        return false;
-    const int hitX = frameMirrored() ? bw - 1 - framePos.x() : framePos.x();
+    // Q 弹挤压期间绘制矩形可能越出原帧框，命中也要按当前绘制矩形反算（R55）。
+    const QRectF drawRect = drawRectLocal();
+    double fxNorm = 0.0;
+    double fyNorm = 0.0;
+    if (drawRect != QRectF(0, 0, bw, bh)) {
+        if (!drawRect.contains(QPointF(framePos))) {
+            return false;
+        }
+        fxNorm = (framePos.x() - drawRect.x()) / drawRect.width();
+        fyNorm = (framePos.y() - drawRect.y()) / drawRect.height();
+    } else {
+        if (framePos.x() < 0 || framePos.y() < 0 || framePos.x() >= bw ||
+            framePos.y() >= bh)
+            return false;
+        fxNorm = framePos.x() / static_cast<double>(bw);
+        fyNorm = framePos.y() / static_cast<double>(bh);
+    }
+    const int hitX = frameMirrored() ? bw - 1 - static_cast<int>(fxNorm * bw)
+                                     : static_cast<int>(fxNorm * bw);
     const int fx = qBound(0, hitX * m_frame.width() / bw, m_frame.width() - 1);
-    const int fy = qBound(0, framePos.y() * m_frame.height() / bh, m_frame.height() - 1);
+    const int fy = qBound(0, static_cast<int>(fyNorm * bh) * m_frame.height() / bh,
+                          m_frame.height() - 1);
     return qAlpha(m_frame.pixel(fx, fy)) >= 16;
 }
 
@@ -1911,6 +1943,8 @@ bool PetWindow::triggerClickReaction() {
 
     m_clickReactionActive = true;
     m_clickBubbleActive = false;
+    // 点击 Q 弹（R55，旧版 `_start_squash`）：先起挤压再切点击动画。
+    startSquash();
     const bool clipStarted = playClip(clip.path, false, Mode::Click);
     if (clipStarted) {
         m_lastAnim = clip.name;
@@ -2102,6 +2136,7 @@ void PetWindow::updateSlingshotPull(const QPoint &globalCursor) {
 void PetWindow::cancelSlingshot(bool resumeDrag) {
     if (!m_slingAiming)
         return;
+    const double progress = slingshotProgress();
     m_slingAiming = false;
     releaseKeyboard();
     // 取消保护窗：就地恢复拖拽时按住的右键随后松开同样会走 WM_CONTEXTMENU。
@@ -2128,7 +2163,67 @@ void PetWindow::cancelSlingshot(bool resumeDrag) {
         emit positionCommitted(framePos());
         playIdle();
     }
+    startSlingshotRebound(progress);
     update();
+}
+
+double PetWindow::slingshotProgress() const {
+    if (!m_slingAiming)
+        return 0.0;
+    const double length =
+        std::hypot(static_cast<double>(m_slingAnchorCursor.x() - m_slingCursor.x()),
+                   static_cast<double>(m_slingAnchorCursor.y() - m_slingCursor.y()));
+    const double maximum = physics::kSlingshotMaxDistance;
+    return qBound(0.0, qMin(length, maximum) / qMax(1.0, maximum), 1.0);
+}
+
+void PetWindow::startSquash() {
+    m_squashActive = true;
+    m_slingshotReboundProgress = 0.0;
+    m_squashProgress = 0.0;
+    m_squashClock.start();
+    m_squashTimer->start();
+    update();
+}
+
+void PetWindow::startSlingshotRebound(double progress) {
+    progress = qBound(0.0, progress, 1.0);
+    if (progress <= 0.0)
+        return;
+    m_slingshotReboundProgress = progress;
+    m_squashActive = true;
+    m_squashProgress = 0.0;
+    m_squashClock.start();
+    m_squashTimer->start();
+    update();
+}
+
+void PetWindow::onSquashTick() {
+    const qint64 elapsedMs = m_squashClock.elapsed();
+    m_squashProgress = qBound(0.0, static_cast<double>(elapsedMs) / 220.0, 1.0);
+    if (m_squashProgress >= 1.0) {
+        m_squashActive = false;
+        m_slingshotReboundProgress = 0.0;
+        m_squashTimer->stop();
+    }
+    update();
+}
+
+QRectF PetWindow::drawRectLocal() const {
+    const int bw = displayWidth();
+    const int bh = displayHeight();
+    const QRectF frameRect(0, 0, bw, bh);
+    if (!m_squashActive || m_slingAiming)
+        return frameRect;
+    if (m_slingshotReboundProgress > 0.0) {
+        const double remaining = 1.0 - qBound(0.0, m_squashProgress, 1.0);
+        const double amount = m_slingshotReboundProgress * remaining * remaining;
+        const QPoint origin = frameOriginLocal();
+        const QRect r = squash::slingshotReboundRect(
+            0, 0, bw, bh, amount, -origin.x(), -origin.y(), width(), height());
+        return QRectF(r);
+    }
+    return QRectF(squash::clickSquashRect(bw, bh, bw, bh, m_squashProgress));
 }
 
 bool PetWindow::fireSlingshot() {
@@ -2136,6 +2231,7 @@ bool PetWindow::fireSlingshot() {
         return false;
     // 弹射方向 = 拉拽的反方向（旧 sprite_slingshot.update_pull:295
     // pull = anchor_cursor - cursor：往后拉、往前飞）。
+    const double progress = slingshotProgress();
     const QPointF pull(QPointF(m_slingAnchorCursor) - QPointF(m_slingCursor));
     const double length = std::hypot(pull.x(), pull.y());
     if (length < physics::kSlingshotMinDistance) {
@@ -2155,6 +2251,8 @@ bool PetWindow::fireSlingshot() {
     m_dragTrail.clear();
     applyVirtualFramePos(m_slingAnchor);  // 位置钉回锚点（旧 fire 口径）
     startThrow(pull.x() / length * speed, pull.y() / length * speed);
+    // 发射回弹 q 弹（R55，旧版 `_launch_slingshot` 末尾 `_start_slingshot_rebound`）。
+    startSlingshotRebound(progress);
     // 4.4.103 用户裁定：弹射保持桌宠站立，不再触发扔蛋旋转（旧 throw_egg 链路保留代码不触发）。
     // 发射保护窗：瞄准中按住的右键在发射后松开会走 Windows WM_CONTEXTMENU。
     m_contextMenuSuppressUntilNs = m_clock.nsecsElapsed() + 600000000LL;

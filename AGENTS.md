@@ -233,7 +233,7 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.4.211` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.4.212` (`pet/__init__.py` `__version__`);
   full pytest baseline **7495 passed / 0 failed / 15 skipped** (collected 7510,
   full parallel rerun on 4.4.96, 2026-12-23, 158.1 s; 4.4.97 only bumps
   version markers, cpp-only packaging additions rerun cpp suites + self-test);
@@ -243,7 +243,7 @@ permission rather than treating errno 1 as a product failure.
   name; M4-T9-1 builds a local C++ installer `whale-pet-cpp-0.12.0-setup.exe`
   78.5 MB via cpp/scripts/package_windows.py, not published);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T124; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T125; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   upstream MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset to a single AGPL
@@ -253,6 +253,7 @@ permission rather than treating errno 1 as a product failure.
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
   next = install the next packaged build and verify on real hardware:
+  (a000000000) 4.4.212: C++ M4-T125 - click/slingshot rebound Q-bounce squash animation (user: 按你的顺序逐个做吧): new core/Squash pure helpers matching legacy _squash_geometry (bottom-center 220ms) and _slingshot_geometry rebound (center-anchored, bounds clamped); PetWindow precise 16ms squash timer, click reaction starts squash, slingshot launch/cancel (resume drag or anchor) starts rebound scaled by pull progress, drawing and alpha hit share squash rect; test_core +1 test legacyParityRound55P2A; 12 QtTest 324 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R55 T125;
   (a000000000) 4.4.211: C++ M4-T124 - thirteenth-round legacy gap P3 non-Windows hotkey unsupported hint + disabled edits (user: 逐个开始做吧): hotkey::platformSupported (Windows-only), SettingsDialog shows legacy unsupported hint and disables five hotkey edit/record/clear controls off Windows while preserving saved values; hotkey edit/button object names added; test_core +1 test legacyParityRound54P3F; 12 QtTest 323 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R54 T124;
   (a000000000) 4.4.210: C++ M4-T123 - thirteenth-round legacy gap P3 right-click chime/festival toggle labels flip by state (user: 逐个开始做吧): PetWindow context menu voice_chime_toggle shows 关闭语音报时/启用语音报时, festival_toggle shows 关闭节日提醒/启用节日提醒 based on config while keeping checkable confirm state; test_core +1 test legacyParityRound53P3E + existing menu label assertions updated; 12 QtTest 322 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R53 T123;
   (a000000000) 4.4.209: C++ M4-T122 - thirteenth-round legacy gap P3 festival custom quotes collapsible group (user: 逐个开始做吧): SettingsDialog festival custom quotes + preview moved into default-collapsed group with header 「自定义文案（折叠）」 + 展开/收起 button; search hit inside group auto-expands; test_core +1 test legacyParityRound52P3D; 12 QtTest 321 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R52 T122;

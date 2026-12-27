@@ -153,6 +153,7 @@
 #include "core/MenuAppearance.h"
 #include "core/MarkdownView.h"
 #include "core/Physics.h"
+#include "core/Squash.h"
 #include "core/ProactiveScheduler.h"
 #include "core/ProactiveScreen.h"
 #include "core/QuietMode.h"
@@ -535,6 +536,8 @@ private slots:
     void legacyParityRound53P3E();
     // 4.4.211 第十三轮旧版差距收尾：非 Windows 快捷键不支持提示与录入禁用
     void legacyParityRound54P3F();
+    // 4.4.212 点击/弹弓回弹 Q 弹挤压动画
+    void legacyParityRound55P2A();
 };
 
 void TestCore::initTestCase() {
@@ -2279,7 +2282,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.111"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.112"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15421,6 +15424,84 @@ void TestCore::legacyParityRound54P3F() {
         QCOMPARE(captured.hotkeyVoiceRecord, QStringLiteral("F9"));
     }
     qunsetenv("PET_CPP_TEST_HOTKEYS_UNSUPPORTED");
+}
+
+void TestCore::legacyParityRound55P2A() {
+    using namespace pet;
+
+    // 1) 点击 Q 弹矩形与旧版 `_squash_geometry` 同式（底中锚定、DPR 无关）。
+    const QRect mid = squash::clickSquashRect(640, 390, 640, 360, 0.5);
+    QCOMPARE(mid, QRect(-32, 84, 704, 306));
+    QCOMPARE(mid.y() + mid.height(), 390);
+    QCOMPARE(squash::clickSquashRect(640, 390, 640, 360, 0.0), QRect(0, 30, 640, 360));
+    QCOMPARE(squash::clickSquashRect(640, 390, 640, 360, 1.0), QRect(0, 30, 640, 360));
+    // 回弹：固定水平 pull，宽被窗口 bounds 夹回原宽，高度按 1/1.3 压扁（中心锚定）。
+    const QRect rb = squash::slingshotReboundRect(0, 0, 100, 100, 1.0, 0, 0, 100, 100);
+    QCOMPARE(rb, QRect(0, 11, 100, 77));
+    const QRect rbInset =
+        squash::slingshotReboundRect(0, 8, 100, 100, 1.0, 0, 0, 100, 108);
+    QVERIFY(QRect(0, 0, 100, 108).contains(rbInset));
+    QCOMPARE(rbInset.width(), 100);
+
+    // 2) 点击触发 Q 弹：squashActive 立即起、220ms 内收势回正。
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+    QVERIFY(window.triggerClickReaction());
+    QVERIFY2(window.squashActive(), "点击回应应立刻启动 Q 弹挤压");
+    QVERIFY(window.squashProgress() < 1.0);
+    QCOMPARE(window.slingshotReboundProgress(), 0.0);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.squashActive(), 2000);
+    QCOMPARE(window.squashProgress(), 1.0);
+    QMetaObject::invokeMethod(&window, "onClipFinished", Qt::DirectConnection);
+    window.bubble()->dismiss();
+    QTest::qWait(30);
+    QVERIFY(!window.clickGateActive());
+
+    // 3) 弹弓取消/发射均触发回弹：拉拽进度成为回弹强度。
+    cfg.dragPhysics = true;
+    cfg.slingshotEnabled = true;
+    cfg.lockPosition = false;
+    cfg.shiftDrag = false;
+    window.applyConfig(cfg);
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen != nullptr);
+    const QRect avail = screen->availableGeometry();
+    window.move(avail.center() - QPoint(window.width() / 2, window.height() / 2));
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(230, 130));
+    QTest::mouseMove(&window, QPoint(280, 130));
+    QTest::qWait(30);
+    QTest::mousePress(&window, Qt::RightButton, Qt::NoModifier, QPoint(280, 130));
+    QVERIFY(window.slingshotAiming());
+    QTest::mouseMove(&window, QPoint(350, 130));
+    QTest::qWait(20);
+    // 再点右键=取消并就地恢复拖拽 → 回弹。
+    QTest::mousePress(&window, Qt::RightButton, Qt::NoModifier, QPoint(350, 130));
+    QVERIFY(!window.slingshotAiming());
+    QVERIFY2(window.squashActive(), "取消瞄准应启动回弹 Q 弹");
+    QVERIFY(window.slingshotReboundProgress() > 0.0);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.squashActive(), 2000);
+    QCOMPARE(window.slingshotReboundProgress(), 0.0);
+    // 重新瞄准并松左键发射 → 回弹。
+    QTest::mousePress(&window, Qt::RightButton, Qt::NoModifier, QPoint(350, 130));
+    QVERIFY(window.slingshotAiming());
+    QTest::mouseMove(&window, QPoint(420, 130));
+    QTest::qWait(20);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(420, 130));
+    QVERIFY2(window.squashActive(), "弹弓发射应启动回弹 Q 弹");
+    QVERIFY(window.slingshotReboundProgress() > 0.0);
+    QVERIFY(window.slingshotReboundProgress() <= 1.0);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.squashActive(), 2000);
+    QCOMPARE(window.slingshotReboundProgress(), 0.0);
+
+    window.shutdown();
+    window.close();
 }
 
 QTEST_MAIN(TestCore)

@@ -193,6 +193,12 @@ public:
     void setPetScale(double scale);
     /// 弹弓瞄准会话是否进行中（测试/菜单观察用）。
     bool slingshotAiming() const { return m_slingAiming; }
+    /// Q 弹挤压动画是否进行中（R55，旧版 `_squash_active`，测试观察用）。
+    bool squashActive() const { return m_squashActive; }
+    /// 当前 Q 弹进度 0..1（R55，测试观察用）。
+    double squashProgress() const { return m_squashProgress; }
+    /// 本次 Q 弹是否来自弹弓回弹（>0 表示走弹弓形变路径，测试观察用）。
+    double slingshotReboundProgress() const { return m_slingshotReboundProgress; }
     /// 自动自言自语是否已排程（定时器在跑）。
     bool selfTalkScheduled() const;
 
@@ -384,6 +390,15 @@ private:
     void updateSlingshotPull(const QPoint &globalCursor);
     void cancelSlingshot(bool resumeDrag);
     bool fireSlingshot();
+    /// 当前弹弓拉拽进度 0..1（旧版 `_slingshot_progress`，R55 回弹强度用）。
+    double slingshotProgress() const;
+    /// 启动点击 Q 弹挤压（旧版 `_start_squash`，220ms）。
+    void startSquash();
+    /// 启动弹弓回弹挤压（旧版 `_start_slingshot_rebound`）：力度=拉拽进度。
+    void startSlingshotRebound(double progress);
+    void onSquashTick();
+    /// 当前帧局部坐标的绘制矩形（含 Q 弹挤压；瞄准中为原帧矩形）。
+    QRectF drawRectLocal() const;
     // 扔蛋彩蛋（M4-T10-4，旧 `pet/throw_egg.py`）：弹弓发射后飞行中整帧旋转
     // 使头部跟随速度方向；低速触碰边界回正。普通手动甩出不触发（旧版口径：
     // 非击飞来源维持现状）。
@@ -413,6 +428,11 @@ private:
     QTimer *m_selfTalkTimer = nullptr;
     QTimer *m_clickSpeechTimer = nullptr;  ///< 点击语音门禁 600s 兜底（4.4.195）
     QTimer *m_physicsTimer = nullptr;
+    QTimer *m_squashTimer = nullptr;   ///< Q 弹挤压节拍（R55，旧版 _squash_timer）
+    QElapsedTimer m_squashClock;
+    bool m_squashActive = false;
+    double m_squashProgress = 1.0;
+    double m_slingshotReboundProgress = 0.0;
     QElapsedTimer m_clock;
     QImage m_frame;
     QPoint m_suggestedPos{-1, -1};
