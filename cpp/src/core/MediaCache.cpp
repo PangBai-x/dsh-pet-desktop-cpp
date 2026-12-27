@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QMutex>
 #include <QMutexLocker>
 
@@ -28,6 +29,7 @@ qint64 g_bytes = 0;
 int g_maxMb = 8;
 bool g_sharedDecode = true;
 int g_interactionHold = 0;
+QSet<QString> g_pinned;
 
 qint64 maxBytesLocked() {
     return static_cast<qint64>(g_maxMb) * 1024LL * 1024LL;
@@ -36,7 +38,12 @@ qint64 maxBytesLocked() {
 void evictLocked() {
     const qint64 budget = maxBytesLocked();
     while (g_bytes > budget && !g_lru.isEmpty()) {
-        const QString key = g_lru.takeLast();
+        int index = g_lru.size() - 1;
+        while (index >= 0 && g_pinned.contains(g_lru.at(index)))
+            --index;
+        if (index < 0)
+            break;  // 剩余条目全部常驻：宁可短暂超预算也不逐出交互核
+        const QString key = g_lru.takeAt(index);
         auto it = g_cache.find(key);
         if (it != g_cache.end()) {
             g_bytes -= it->bytes;
@@ -54,6 +61,7 @@ void configure(bool sharedDecode, int maxMb) {
     if (!g_sharedDecode) {
         g_cache.clear();
         g_lru.clear();
+        g_pinned.clear();
         g_bytes = 0;
     } else {
         evictLocked();
@@ -149,6 +157,21 @@ void prewarm(const QStringList &paths) {
 bool hasFirstFrame(const QString &path) {
     QMutexLocker locker(&g_mutex);
     return g_sharedDecode && g_cache.contains(path);
+}
+
+void setPinnedPaths(const QStringList &paths) {
+    QMutexLocker locker(&g_mutex);
+    g_pinned.clear();
+    for (const QString &path : paths) {
+        if (!path.isEmpty())
+            g_pinned.insert(path);
+    }
+    evictLocked();
+}
+
+bool isPinned(const QString &path) {
+    QMutexLocker locker(&g_mutex);
+    return g_pinned.contains(path);
 }
 
 }  // namespace pet::mediacache

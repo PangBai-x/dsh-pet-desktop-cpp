@@ -45,6 +45,9 @@ public:
     bool isLooping() const { return m_loop; }
     QString currentPath() const { return m_path; }
     media::ClipInfo clipInfo() const { return m_info; }
+    /// 当前片段源时间线帧数 / 最近发出帧的 0-based 源帧号（R60 预测预热用）。
+    int frameCount() const { return m_frameCount; }
+    int lastFrameIndex() const { return m_lastFrameIndex; }
     /// 最近发出的一帧的逐帧延迟（GIF 用；0 表示沿用素材固定 fps）。
     int currentFrameDelayMs() const { return m_lastFrameDelayMs; }
 
@@ -74,6 +77,9 @@ private:
     double m_fps = 24.0;
     double m_speed = 1.0;
     int m_lastFrameDelayMs = 0;
+    int m_frameCount = 0;
+    int m_frameIndex = 0;
+    int m_lastFrameIndex = -1;
     QString m_path;
     media::ClipInfo m_info;
 };

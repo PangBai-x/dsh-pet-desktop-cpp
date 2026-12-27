@@ -17,6 +17,7 @@ struct ClipInfo {
     int height = 0;
     double fps = 24.0;
     double durationSeconds = 0.0;
+    int frameCount = 0;          ///< 源时间线帧数（R60 预测预热帧驱动用；未知 0）
     bool hasAlpha = false;
     QString codec;
 };

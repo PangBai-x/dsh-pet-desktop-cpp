@@ -86,8 +86,9 @@ public:
         m_info.fps = 1000.0 / m_firstDelayMs;
         m_info.hasAlpha = m_first.hasAlphaChannel();
         m_info.codec = QStringLiteral("gif");
-        m_info.durationSeconds =
-            m_reader->imageCount() > 0 ? m_reader->imageCount() / m_info.fps : 0.0;
+        const int count = m_reader->imageCount();
+        m_info.frameCount = count > 0 ? count : 0;
+        m_info.durationSeconds = count > 0 ? count / m_info.fps : 0.0;
         return true;
     }
     void close() override {
@@ -195,6 +196,9 @@ void ClipPlayer::finishWorker() {
 void ClipPlayer::stop() {
     finishWorker();
     m_path.clear();
+    m_frameCount = 0;
+    m_frameIndex = 0;
+    m_lastFrameIndex = -1;
 }
 
 bool ClipPlayer::probe(const QString &path, media::ClipInfo *info, QImage *firstFrame,
@@ -251,6 +255,11 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
     m_loop = loop;
     m_fps = info.fps > 1.0 && info.fps < 240.0 ? info.fps : 24.0;
     m_lastFrameDelayMs = 0;
+    m_frameCount = info.frameCount;
+    if (m_frameCount <= 0 && info.durationSeconds > 0.0)
+        m_frameCount = qMax(1, qRound(info.durationSeconds * m_fps));
+    m_frameIndex = 0;
+    m_lastFrameIndex = -1;
 
     auto state = std::make_shared<Shared>();
     state->path = path;
@@ -407,6 +416,11 @@ void ClipPlayer::onTick() {
 
     if (hasFrame && !queued.image.isNull()) {
         m_lastFrameDelayMs = queued.delayMs;
+        m_lastFrameIndex = m_frameIndex;
+        if (m_frameCount > 0 && m_loop)
+            m_frameIndex = (m_frameIndex + 1) % m_frameCount;
+        else
+            ++m_frameIndex;
         emit frameReady(queued.image);
     }
     if (hasFailed) {

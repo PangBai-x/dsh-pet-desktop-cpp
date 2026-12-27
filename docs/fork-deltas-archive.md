@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 389 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 390 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -402,6 +402,7 @@
 | R57 / 12-27 · C++（Qt 6.12）重构 M4-T127——右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214） | 2026-12-27 | R57 右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214） | v4.4.214 |
 | R58 / 12-27 · C++（Qt 6.12）重构 M4-T128——气泡平滑移动 / 翻页淡入淡出 / 呼吸轮廓校正（4.4.215） | 2026-12-27 | R58 气泡平滑移动 / 翻页淡入淡出 / 呼吸轮廓校正（4.4.215） | v4.4.215 |
 | R59 / 12-27 · C++（Qt 6.12）重构 M4-T129——DSH 桥接增强 PATH 发现（4.4.216） | 2026-12-27 | R59 DSH 桥接增强 PATH 发现（4.4.216） | v4.4.216 |
+| R60 / 12-27 · C++（Qt 6.12）重构 M4-T130——预测预热 / 后台预热管线对齐（4.4.217） | 2026-12-27 | R60 预测预热 / 后台预热管线对齐（4.4.217） | v4.4.217 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3214,6 +3215,17 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **Windows 注册表**：`windowsRegistryEnv` 用 Win32 `RegEnumValueW` 读 HKCU/HKLM 环境键最新值（`KEY_READ`，只认字符串类型）并按「注册表值 + 进程环境（进程覆盖）」展开 `%VAR%`；`windowsRegistryPathEntries` 展开最新 Path；非 Windows 返回空。
 - **DshBridge 接线**：`pathEntries()` 改用 `NodeRuntime::augmentedPathEntries()`；`findExecutable` / `resolvePnpmCommand` / `extraRoots` 用增强 PATH 发现 node/pnpm 并纳入 `_package_roots` 口径（pnpm/npm/node 本体与父目录 + 规范路径、全局 node_modules 根、env 目录与 nvm 版本目录）；`cliCandidatesInRoot` 补齐 `node_modules/pnpm/{bin,dist}`、`lib/node_modules/pnpm/{bin,dist}`、`pnpm/{bin,dist}` 全局根布局；手动指定目录经 `cliCandidatesInRoot` + 根下 JS 入口解析；`runProcess` 子进程环境继承增强 PATH（GUI 进程旧环境块缺 nvm/pnpm 目录时 pnpm.cmd 内部仍能找到 node）。
 - **测试与验证**：`test_core` 新增 `legacyParityRound59P2E`（`%VAR%` 展开/切分/大小写去重、Windows 包管理器与版本管理器目录只收存在项、增强 PATH 进程→注册表→管理器顺序、POSIX 前置与失效 `NVM_DIR`/`FNM_DIR` 回落默认布局、Windows/POSIX 全局 node_modules 根、`DSH_PNPM_BIN` 根目录 `pnpm.cmd` 与 `pnpm/bin/pnpm.cjs` 布局解析）；全量构建通过；十二套 QtTest **328 passed / 0 failed / 4 skipped**（177/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.216、`cpp/CMakeLists.txt` 0.15.116 与 `test_core` 版本断言同步。
+
+### ▌R60 · 预测预热 / 后台预热管线对齐（4.4.217）
+
+**R60 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T130——预测预热 / 后台预热管线对齐（4.4.217）**。用户口径「按你的顺序逐个做吧」（承接 R55–R59，第十一轮只读差集排查 P2 项「预测预热 / 后台预热管线」；对齐旧版 `pet/predictive_prewarm.py` 与 `pet/library.py` 的高/低优先级预热队列、策略与暂停/让路门控）：
+
+- **预测控制器**：新增 `core/PredictivePrewarm.{h,cpp}`，移植旧版 `pick_from_pool` / `roll_next`（30% 待机 / 10% 转向 / 40% 动作 / 20% 移动；idle/turn 池空回退动作池；move 分支不排 exclude）与单槽 `PredictivePrewarm`：帧驱动 `on_frame` 按 `(frames - 1 - n) / (fps / divisor)` 计算墙钟剩余、≤ lead 时只掷一次骰；掷骰产物一律照存（含 idle/turn），`should_predict` 只闸预热不闸预测；`begin_anim` 换代不清记录、`clear` 仅生命周期用；`consume` 校验 context + 代次 + exclude（move 产物豁免撞名）并记 made/hit/miss_invalid。
+- **帧索引元数据**：`ClipInfo` 新增 `frameCount`（WebM 取 `nb_frames`，否则 `duration × fps` 估算；FrameSeq/GIF 用精确帧数）；`ClipPlayer` 新增 `frameCount()` 与 0-based `lastFrameIndex()`，每发出帧记录源时间线帧号（循环按帧数回绕）。
+- **MediaCache 常驻**：新增 `setPinnedPaths` / `isPinned`（高优交互核首帧常驻，LRU 淘汰跳过 pinned；关闭共享解码时清空）。
+- **PetWindow 预测接线**：`playClip` 换动画即 `beginAnim`；`onClipFrame` 帧驱动预测（gap / 隐藏 / 挂起 / 多圈移动非末圈守卫，divisor 随闲置降帧 2/1 修正）；`rollNextAction` 消费预测（命中走预测名，作废现场掷骰），`playRollCandidate` 执行移动/待机/转向/动作候选并保留朝向滞回与动作回退；新增预测观测口（`predictionPending` / `predictedAnimation` / made/hit/miss 计数）。
+- **后台预热管线**：`PetWindow` 用 3 worker `QThreadPool` + 代次/暂停/取消共享控制替换同步 `prewarmMedia`：高优先级 click → turn → drag 立即 0–50ms 随机错峰后台预热并 pinned（`minimal` 不预解码首帧）；低优先级 idle/move/random（去重排除高优）2s 延迟单 worker 串行批次（仅 `full` 预解码首帧，`balanced/minimal` 只保留元信息/预测按需预热）；批次每段前阻塞等待交互让路闸门（菜单/按住），2s 定时到点遇交互 50ms 短间隔重排期；隐藏/挂起 `pausePrewarm` 停定时器、换代并清预测，显示/恢复 `resumePrewarm` 补跑高优与未完成低优；`idle_low_fps_enabled` / 共享解码关闭时总闸禁用；`shutdown` 置取消、清 pinned、清排队并等待在途任务。
+- **测试与验证**：`test_core` 新增 `legacyParityRound60P2F`（`pickFromPool`/`rollNext` 分支与 move exclude、控制器 timing/divisor/单次掷骰/上下文作废/exclude 与 move 豁免/clear/pinned 不预热；迷你帧序列角色包验证 frameCount 探测、高优 click/turn/drag pinned 后台预热、full 档低优 2s 延迟 + 交互让路门控、真实窗口待机帧驱动预测、隐藏作废且不再新建、恢复后消费预测命中）；全量构建通过；十二套 QtTest **329 passed / 0 failed / 4 skipped**（178/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.217、`cpp/CMakeLists.txt` 0.15.117 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

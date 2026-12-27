@@ -81,6 +81,7 @@ bool FrameSeqClip::open(const QString &clipDir, QString *error) {
     m_info = ClipInfo();
     m_info.fps = fps;
     m_info.durationSeconds = declared / m_info.fps;
+    m_info.frameCount = declared;
     m_info.hasAlpha = true;
     m_info.codec = QStringLiteral("lossless-webp");
     // 画布优先取 meta.canvas；缺失时从首帧读。

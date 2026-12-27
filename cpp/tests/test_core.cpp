@@ -106,6 +106,7 @@
 #include "core/ClipPlayer.h"
 #include "core/WebmClip.h"
 #include "core/MediaCache.h"
+#include "core/PredictivePrewarm.h"
 #include "core/FrameSeqClip.h"
 #include "core/ClickSound.h"
 #include "core/ClickTalk.h"
@@ -551,6 +552,8 @@ private slots:
     void legacyParityRound58P2D();
     // 4.4.216 DSH 桥接增强 PATH 发现
     void legacyParityRound59P2E();
+    // 4.4.217 预测预热/后台预热管线对齐
+    void legacyParityRound60P2F();
 };
 
 void TestCore::initTestCase() {
@@ -2297,7 +2300,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.116"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.117"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -16039,6 +16042,293 @@ void TestCore::legacyParityRound59P2E() {
         qunsetenv("DSH_PNPM_BIN");
     else
         qputenv("DSH_PNPM_BIN", oldPnpmBin);
+}
+
+
+
+void TestCore::legacyParityRound60P2F() {
+    using namespace pet;
+
+    // ── 1) 预测控制器纯函数（旧版 pet/predictive_prewarm.py 口径）──
+    {
+        const predictive::Pools pools{
+            {QStringLiteral("i1"), QStringLiteral("i2")},
+            {QStringLiteral("t1")},
+            {QStringLiteral("a1"), QStringLiteral("a2")},
+            {QStringLiteral("m1")},
+        };
+        const auto zero = [](int) { return 0; };
+        QCOMPARE(predictive::pickFromPool(QStringList{QStringLiteral("i1"),
+                                                      QStringLiteral("i2")},
+                                          QStringLiteral("i1"), zero),
+                 QStringLiteral("i2"));
+        QCOMPARE(predictive::pickFromPool(QStringList{QStringLiteral("i1")},
+                                          QStringLiteral("i1"), zero),
+                 QStringLiteral("i1"));  // exclude 后池空回退原池
+        QVERIFY(predictive::pickFromPool({}, QString(), zero).isEmpty());
+
+        QCOMPARE(predictive::rollNext(pools, QString(), [] { return 0.10; }, zero),
+                 QStringLiteral("i1"));
+        QCOMPARE(predictive::rollNext(pools, QStringLiteral("i1"),
+                                      [] { return 0.10; }, zero),
+                 QStringLiteral("i2"));
+        QCOMPARE(predictive::rollNext(pools, QString(), [] { return 0.35; }, zero),
+                 QStringLiteral("t1"));
+        QCOMPARE(predictive::rollNext(pools, QString(), [] { return 0.50; }, zero),
+                 QStringLiteral("a1"));
+        // move 分支不排 exclude（与 _try_move 一致）。
+        QCOMPARE(predictive::rollNext(pools, QStringLiteral("m1"),
+                                      [] { return 0.90; }, zero),
+                 QStringLiteral("m1"));
+        const predictive::Pools empty;
+        QVERIFY(predictive::rollNext(empty).isEmpty());
+    }
+    {
+        QStringList warmed;
+        QString rollName = QStringLiteral("a1");
+        predictive::PredictivePrewarm pp(
+            [&rollName](const QString &) { return rollName; },
+            [&warmed](const QString &name) { warmed.append(name); },
+            [](const QString &) { return true; });
+        // frames=10, fps=10 → wall=(9-n)/10；n=5 → 0.4s > 0.35 不触发；
+        // n=8 → 0.1s ≤ 0.35 触发。
+        QVERIFY(!pp.onFrame(QStringLiteral("act"), 5, 10, 10.0, 1, 0.35,
+                            QStringLiteral("act")));
+        QVERIFY(pp.onFrame(QStringLiteral("act"), 8, 10, 10.0, 1, 0.35,
+                           QStringLiteral("act")));
+        QVERIFY(pp.hasPrediction());
+        QCOMPARE(pp.predictedName(), QStringLiteral("a1"));
+        QCOMPARE(pp.made(), 1);
+        QCOMPARE(warmed, QStringList{QStringLiteral("a1")});
+        // 同代次只掷一次。
+        QVERIFY(!pp.onFrame(QStringLiteral("act"), 9, 10, 10.0, 1, 0.35,
+                            QStringLiteral("act")));
+        QCOMPARE(pp.made(), 1);
+        // 上下文不符 → miss_invalid。
+        QVERIFY(pp.consume(QStringLiteral("other"), QStringLiteral("other"), false).isEmpty());
+        QCOMPARE(pp.missInvalid(), 1);
+        QCOMPARE(pp.hit(), 0);
+        QVERIFY(!pp.hasPrediction());
+
+        // beginAnim 换代后旧预测自然作废。
+        predictive::PredictivePrewarm stale(
+            [](const QString &) { return QStringLiteral("a1"); },
+            [](const QString &) {}, [](const QString &) { return false; });
+        stale.beginAnim(QStringLiteral("act"));
+        QVERIFY(stale.onFrame(QStringLiteral("act"), 8, 10, 10.0, 1, 0.35));
+        stale.beginAnim(QStringLiteral("idle"));
+        QVERIFY(stale.consume(QStringLiteral("idle"), QStringLiteral("idle"), false).isEmpty());
+        QCOMPARE(stale.missInvalid(), 1);
+
+        // exclude 撞名作废；move 产物豁免。
+        predictive::PredictivePrewarm collision(
+            [](const QString &) { return QStringLiteral("m1"); },
+            [](const QString &) {}, [](const QString &) { return true; });
+        QVERIFY(collision.onFrame(QStringLiteral("m1"), 8, 10, 10.0, 1, 0.35,
+                                  QStringLiteral("m1")));
+        QVERIFY(collision.consume(QStringLiteral("m1"), QStringLiteral("m1"), false).isEmpty());
+        QCOMPARE(collision.missInvalid(), 1);
+
+        predictive::PredictivePrewarm moveOk(
+            [](const QString &) { return QStringLiteral("m1"); },
+            [](const QString &) {}, [](const QString &) { return true; });
+        QVERIFY(moveOk.onFrame(QStringLiteral("m1"), 8, 10, 10.0, 1, 0.35,
+                               QStringLiteral("m1")));
+        QCOMPARE(moveOk.consume(QStringLiteral("m1"), QStringLiteral("m1"), false,
+                                QStringList{QStringLiteral("m1")}),
+                 QStringLiteral("m1"));
+        QCOMPARE(moveOk.hit(), 1);
+
+        // divisor>1 修正触发时机：fps=10,divisor=2 → wall=(9-n)/5。
+        predictive::PredictivePrewarm throttled(
+            [](const QString &) { return QStringLiteral("a1"); },
+            [](const QString &) {}, [](const QString &) { return true; });
+        QVERIFY(!throttled.onFrame(QStringLiteral("act"), 6, 10, 10.0, 2, 0.35));
+        QVERIFY(throttled.onFrame(QStringLiteral("act"), 8, 10, 10.0, 2, 0.35));
+        // idle/turn 产物照存但不预热（should_predict 只闸预热）。
+        QStringList pinnedWarmed;
+        predictive::PredictivePrewarm pinned(
+            [](const QString &) { return QStringLiteral("i1"); },
+            [&pinnedWarmed](const QString &name) { pinnedWarmed.append(name); },
+            [](const QString &) { return false; });
+        QVERIFY(pinned.onFrame(QStringLiteral("act"), 8, 10, 10.0, 1, 0.35));
+        QVERIFY(pinned.hasPrediction());
+        QVERIFY(pinnedWarmed.isEmpty());
+        // clear 只丢弃预测，不计 miss。
+        pinned.clear();
+        QVERIFY(!pinned.hasPrediction());
+        QVERIFY(pinned.consume(QStringLiteral("act"), QStringLiteral("act"), false).isEmpty());
+        QCOMPARE(pinned.missInvalid(), 0);
+    }
+
+    // ── 2) 迷你帧序列角色包：预测预热窗口集成 + 高/低优先级后台队列 ──
+    const QString sha = QString(64, QLatin1Char('a'));
+    auto writeFrame = [](const QString &path) {
+        QImage img(8, 8, QImage::Format_RGBA8888);
+        img.fill(Qt::transparent);
+        for (int y = 2; y < 6; ++y)
+            for (int x = 2; x < 6; ++x)
+                img.setPixelColor(x, y, QColor(255, 80, 120, 255));
+        return img.save(path, "WEBP");
+    };
+    QTemporaryDir userData;
+    QVERIFY(userData.isValid());
+    const QString baseDir = QDir(userData.path()).filePath(QStringLiteral("characters/dafeiyu"));
+    const QString packRoot = QDir(baseDir).filePath(QStringLiteral("2.0.0-r60"));
+    QVERIFY(QDir().mkpath(packRoot));
+    constexpr int kFrames = 16;
+    constexpr double kFps = 10.0;
+    struct ClipSpec {
+        QString category;
+        QString name;
+        QString part;
+    };
+    const QList<ClipSpec> spec = {
+        {QStringLiteral("idle"), QStringLiteral("待机甲"), QStringLiteral("core")},
+        {QStringLiteral("idle"), QStringLiteral("待机乙"), QStringLiteral("core")},
+        {QStringLiteral("move"), QStringLiteral("螃蟹走路"), QStringLiteral("core")},
+        {QStringLiteral("turn"), QStringLiteral("东张西望"), QStringLiteral("core")},
+        {QStringLiteral("click"), QStringLiteral("开心跃动"), QStringLiteral("core")},
+        {QStringLiteral("drag"), QStringLiteral("悬空反馈"), QStringLiteral("core")},
+        {QStringLiteral("random"), QStringLiteral("招手"), QStringLiteral("extra")},
+        {QStringLiteral("random"), QStringLiteral("吃饭"), QStringLiteral("extra")},
+    };
+    QJsonArray clips;
+    for (const ClipSpec &item : spec) {
+        const QString rel = QStringLiteral("anim/%1/%2").arg(item.category, item.name);
+        const QString dir = QDir(packRoot).filePath(rel);
+        QVERIFY(QDir().mkpath(dir));
+        for (int i = 1; i <= kFrames; ++i)
+            QVERIFY(writeFrame(QDir(dir).filePath(
+                QStringLiteral("f_%1.webp").arg(i, 4, 10, QLatin1Char('0')))));
+        const QJsonObject meta{
+            {QStringLiteral("fps"), kFps},
+            {QStringLiteral("frames"), kFrames},
+            {QStringLiteral("encoder"), charpack::kEncoderDesc},
+            {QStringLiteral("content_sha"), sha},
+            {QStringLiteral("canvas"), QJsonArray{640, 360}},
+        };
+        {
+            QFile f(QDir(dir).filePath(QStringLiteral("meta.json")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(meta).toJson());
+        }
+        clips.append(QJsonObject{
+            {QStringLiteral("name"), item.name},
+            {QStringLiteral("category"), item.category},
+            {QStringLiteral("dir"), rel},
+            {QStringLiteral("frames"), kFrames},
+            {QStringLiteral("key_every"), 4},
+            {QStringLiteral("part"), item.part},
+            {QStringLiteral("content_sha"), sha},
+            {QStringLiteral("bytes"), 100},
+        });
+    }
+    const QJsonObject indexObj{
+        {QStringLiteral("schema"), 1},
+        {QStringLiteral("id"), QStringLiteral("dafeiyu")},
+        {QStringLiteral("name"), QStringLiteral("R60测试角色")},
+        {QStringLiteral("canvas"), QJsonArray{640, 360}},
+        {QStringLiteral("fps"), kFps},
+        {QStringLiteral("pipeline"), QStringLiteral("unblend-white-v6")},
+        {QStringLiteral("format"), QStringLiteral("lossless-frame-v1")},
+        {QStringLiteral("parts"), QJsonArray{QStringLiteral("core"), QStringLiteral("extra")}},
+        {QStringLiteral("clips"), clips},
+    };
+    {
+        QFile f(QDir(packRoot).filePath(charpack::kIndexName));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(indexObj).toJson());
+    }
+    {
+        QFile f(QDir(baseDir).filePath(charpack::kActiveName));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("use"),
+                                           QStringLiteral("2.0.0-r60")}}).toJson());
+    }
+
+    mediacache::configure(true, 8);
+    mediacache::clear();
+    mediacache::setPinnedPaths({});
+
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets, nullptr, userData.path());
+    QVERIFY2(window.library().isValid(), qPrintable(window.library().characterId()));
+    QCOMPARE(window.library().idleClips().size(), 2);
+    QCOMPARE(window.library().randomClips().size(), 2);
+    const CharacterLibrary &lib = window.library();
+    const QString clickPath = lib.clickClips().first().playbackPath();
+    const QString turnPath = lib.turnClips().first().playbackPath();
+    const QString dragPath = lib.dragClip().playbackPath();
+    const QString idlePath = lib.idleClips().first().playbackPath();
+    const QString movePath = lib.moveClips().first().playbackPath();
+    const QString randomPath = lib.randomClips().first().playbackPath();
+
+    media::ClipInfo idleInfo;
+    QString err;
+    QVERIFY2(ClipPlayer::probe(idlePath, &idleInfo, nullptr, &err), qPrintable(err));
+    QCOMPARE(idleInfo.fps, kFps);
+    QCOMPARE(idleInfo.frameCount, kFrames);
+
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    cfg.clickShowSelfTalk = false;
+    cfg.edgeProbeEnabled = false;
+    cfg.animationGapSeconds = 0.0;
+    cfg.mediaPrewarm = QStringLiteral("balanced");
+    cfg.predictPrewarmLeadMs = 600;
+    cfg.experimentalSharedDecode = true;
+    cfg.idleLowFpsEnabled = false;
+    mediacache::configure(true, 8);
+    window.applyConfig(cfg);
+
+    // 3) 高优先级交互核：click → turn → drag 立刻后台预热并 pinned（idle 不在高优）。
+    QVERIFY(mediacache::isPinned(clickPath));
+    QVERIFY(mediacache::isPinned(turnPath));
+    QVERIFY(mediacache::isPinned(dragPath));
+    QVERIFY(!mediacache::isPinned(idlePath));
+    QTRY_VERIFY_WITH_TIMEOUT(mediacache::hasFirstFrame(clickPath), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(mediacache::hasFirstFrame(turnPath), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(mediacache::hasFirstFrame(dragPath), 5000);
+    QVERIFY(!mediacache::hasFirstFrame(idlePath));
+    QVERIFY(!mediacache::hasFirstFrame(movePath));
+
+    // 4) 低优先级批次（full 档）2s 延迟 + 交互让路门控：交互持有期间不启动，
+    //    释放后 50ms 重排期立刻补上。
+    cfg.mediaPrewarm = QStringLiteral("full");
+    mediacache::beginInteraction();
+    window.applyConfig(cfg);
+    QTest::qWait(2300);
+    const bool blockedDuringInteraction = !mediacache::hasFirstFrame(movePath);
+    mediacache::endInteraction();
+    QVERIFY2(blockedDuringInteraction, "交互让路期间不得启动低优先级预热批次");
+    QTRY_VERIFY_WITH_TIMEOUT(mediacache::hasFirstFrame(movePath), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(mediacache::hasFirstFrame(randomPath), 5000);
+
+    // 5) 窗口帧驱动预测预热：idle 临近结束提前掷骰预热；隐藏清预测且隐藏期间不再新建。
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.predictionMadeCount() >= 1, 5000);
+    QVERIFY2(window.predictionPending(), "临近末帧应已有待消费预测");
+    const int madeBeforeHide = window.predictionMadeCount();
+    window.hide();
+    QVERIFY2(!window.predictionPending(), "隐藏必须作废当前预测");
+    QTest::qWait(400);
+    QCOMPARE(window.predictionMadeCount(), madeBeforeHide);
+
+    // 6) 恢复显示后下一轮待机：消费同上下文预测命中（distinct 池名避免 exclude 撞名）。
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.predictionMadeCount() > madeBeforeHide, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.predictionHitCount() >= 1, 5000);
+    QCOMPARE(window.predictionMissInvalidCount(), 0);
+
+    window.shutdown();
+    window.close();
+    mediacache::setPinnedPaths({});
+    mediacache::clear();
+    mediacache::configure(true, 8);
 }
 
 QTEST_MAIN(TestCore)

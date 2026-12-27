@@ -18,6 +18,10 @@ QImage firstFrame(const QString &path, media::ClipInfo *info = nullptr,
                   QString *error = nullptr);
 void prewarm(const QStringList &paths);
 void clear();
+/// 高优先级交互核首帧常驻（R60，旧版 `pin_shared_first_frame`）：命中预算淘汰时
+/// 跳过这些路径；空列表取消常驻。
+void setPinnedPaths(const QStringList &paths);
+bool isPinned(const QString &path);
 /// 交互让路闸门（R57，旧版 MovieLibrary begin_interaction/end_interaction）：
 /// 左键按住 / 点击动画 / 右键菜单打开期间持有，低优先级预热应让路（R60 队列用）；
 /// 计数配对，重复 end 不会变负。

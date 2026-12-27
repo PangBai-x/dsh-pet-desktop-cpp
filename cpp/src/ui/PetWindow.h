@@ -10,17 +10,32 @@
 #include <QVector>
 #include <QWidget>
 
+#include <atomic>
+#include <memory>
+
 #include "core/CharacterLibrary.h"
 #include "core/Config.h"
 #include "core/EdgeProbe.h"
 #include "core/Physics.h"
+#include "core/PredictivePrewarm.h"
 #include "ui/UiTheme.h"
 
 class QMouseEvent;
 class QPaintEvent;
 class QTimer;
+class QThreadPool;
 
 namespace pet {
+
+/// 动画后台预热共享控制（R60，旧版 library 的代次/暂停/常驻口径）：
+/// GUI 线程改 generation/paused/cancelled，worker 线程只读并据此放弃旧批次。
+struct AnimationPrewarmControl {
+    std::atomic<qint64> generation{0};
+    std::atomic<bool> paused{false};
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> lowInFlight{false};
+    std::atomic<bool> lowDone{false};
+};
 
 class ClipPlayer;
 class QuietService;
@@ -190,6 +205,12 @@ public:
     bool lowFpsActive() const { return m_lowFpsActive; }
     /// 动画间隔氛围步是否进行中（M4-T49，测试观察用）。
     bool animationGapActive() const { return m_gapStartedAt >= 0.0; }
+    /// 预测式预热观测（R60，测试观察用）。
+    bool predictionPending() const;
+    QString predictedAnimation() const;
+    int predictionMadeCount() const;
+    int predictionHitCount() const;
+    int predictionMissInvalidCount() const;
     int displayWidth() const;
     int displayHeight() const;
     /// 应用显示大小（旧版 change_scale 口径：脚底不动=底边中心锚定）。
@@ -356,7 +377,25 @@ private:
     void scheduleIdleRoll(int durationMs);
     void rescheduleIdleRollFromCurrent();
     void prewarmMedia();
-    QString pickPrewarmCandidate() const;
+    bool prewarmEnabled() const;
+    bool prewarmPausedNow() const;
+    QStringList highPriorityPrewarmPaths() const;
+    QStringList lowPriorityPrewarmPaths() const;
+    QStringList prewarmMoveNames() const;
+    void startHighPriorityPrewarm();
+    void scheduleLowPriorityPrewarm();
+    void startLowPriorityPrewarm();
+    void pausePrewarm();
+    void resumePrewarm();
+    void warmPredicted(const QString &name);
+    bool shouldPredictPrewarm(const QString &name) const;
+    void predictPrewarmOnFrame();
+    QString rollNextCandidateName(const QString &exclude) const;
+    QString pickPoolName(const QList<CharacterClip> &clips, const QString &exclude) const;
+    void playRollCandidate(const QString &name);
+    bool playIdleByName(const QString &name);
+    bool playTurnByName(const QString &name);
+    bool playActionByName(const QString &name);
     void rollNextAction();
     QString pickLinkAnim();
     bool isOneShotLinkPlaying() const;
@@ -424,10 +463,13 @@ private:
     SpeechBubble *m_bubble = nullptr;
     QTimer *m_idleTimer = nullptr;
     QTimer *m_lowFpsTimer = nullptr;   ///< 闲置省电降帧周期判定（M4-T49）
-    QTimer *m_mediaPrewarmTimer = nullptr;  ///< 预测式接力预热（R37）
-    QString m_mediaPrewarmCandidate;
+    QTimer *m_mediaPrewarmTimer = nullptr;  ///< 低优先级预热延迟/交互重试（R60，旧版 _low_warm_timer）
     QString m_mediaPrewarm = QStringLiteral("balanced");
     int m_predictPrewarmLeadMs = 350;
+    QThreadPool *m_prewarmPool = nullptr;
+    std::shared_ptr<AnimationPrewarmControl> m_prewarmControl;
+    bool m_prewarmHidden = false;
+    std::unique_ptr<predictive::PredictivePrewarm> m_predictivePrewarm;
     int m_ffmpegRecycleMinutes = 10;
     double m_lastMediaRecycleSec = 0.0;
     QTimer *m_selfTalkTimer = nullptr;

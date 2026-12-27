@@ -3,6 +3,9 @@
 
 #include <QDebug>
 
+#include <climits>
+#include <cmath>
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -109,6 +112,14 @@ bool WebmClip::open(const QString &path, QString *error) {
         m_info.durationSeconds = stream->duration * av_q2d(stream->time_base);
     else if (m_fmt->duration != AV_NOPTS_VALUE && m_fmt->duration > 0)
         m_info.durationSeconds = static_cast<double>(m_fmt->duration) / AV_TIME_BASE;
+    if (stream->nb_frames > 0 && stream->nb_frames <= INT_MAX) {
+        m_info.frameCount = static_cast<int>(stream->nb_frames);
+    } else if (m_info.durationSeconds > 0.0 && m_info.fps > 0.0) {
+        const long long estimated =
+            static_cast<long long>(std::llround(m_info.durationSeconds * m_info.fps));
+        if (estimated >= 1)
+            m_info.frameCount = static_cast<int>(qMin<long long>(estimated, INT_MAX));
+    }
 
     m_frame = av_frame_alloc();
     m_packet = av_packet_alloc();

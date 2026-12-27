@@ -18,6 +18,7 @@
 #include <QHideEvent>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QThread>
 #include <QThreadPool>
 #include <QRunnable>
 #include <QPixmap>
@@ -214,6 +215,93 @@ QStringList clipNames(const QList<CharacterClip> &clips) {
         names.append(clip.name);
     return names;
 }
+
+bool prewarmAborted(const std::shared_ptr<AnimationPrewarmControl> &control, qint64 generation) {
+    return control->cancelled.load() || control->paused.load()
+           || control->generation.load() != generation;
+}
+
+bool waitInteractionClear(const std::shared_ptr<AnimationPrewarmControl> &control,
+                          qint64 generation) {
+    while (mediacache::interactionHeld()) {
+        if (prewarmAborted(control, generation))
+            return false;
+        QThread::msleep(50);
+    }
+    return !prewarmAborted(control, generation);
+}
+
+/// 单路径首帧预热任务（R60：高优先级交互核 / 预测预热共用）。
+class PrewarmPathTask : public QRunnable {
+public:
+    PrewarmPathTask(QString path, std::shared_ptr<AnimationPrewarmControl> control,
+                    qint64 generation, bool yieldToInteraction, bool stagger)
+        : m_path(std::move(path)),
+          m_control(std::move(control)),
+          m_generation(generation),
+          m_yieldToInteraction(yieldToInteraction),
+          m_stagger(stagger) {
+        setAutoDelete(true);
+    }
+    void run() override {
+        if (m_stagger)
+            QThread::msleep(QRandomGenerator::global()->bounded(51));
+        if (prewarmAborted(m_control, m_generation))
+            return;
+        if (m_yieldToInteraction && !waitInteractionClear(m_control, m_generation))
+            return;
+        if (prewarmAborted(m_control, m_generation))
+            return;
+        if (!mediacache::sharedDecodeEnabled())
+            return;
+        mediacache::firstFrame(m_path);
+    }
+
+private:
+    QString m_path;
+    std::shared_ptr<AnimationPrewarmControl> m_control;
+    qint64 m_generation = 0;
+    bool m_yieldToInteraction = false;
+    bool m_stagger = false;
+};
+
+/// 低优先级串行预热批次（1 worker；每段前阻塞让路交互；代次失配不写完成标志）。
+class PrewarmBatchTask : public QRunnable {
+public:
+    PrewarmBatchTask(QStringList paths, std::shared_ptr<AnimationPrewarmControl> control,
+                     qint64 generation)
+        : m_paths(std::move(paths)), m_control(std::move(control)), m_generation(generation) {
+        setAutoDelete(true);
+    }
+    void run() override {
+        bool completed = true;
+        for (const QString &path : m_paths) {
+            if (prewarmAborted(m_control, m_generation)) {
+                completed = false;
+                break;
+            }
+            if (!waitInteractionClear(m_control, m_generation)) {
+                completed = false;
+                break;
+            }
+            if (!mediacache::sharedDecodeEnabled()) {
+                completed = false;
+                break;
+            }
+            mediacache::firstFrame(path);
+        }
+        if (m_generation == m_control->generation.load()) {
+            m_control->lowInFlight.store(false);
+            if (completed && !m_control->paused.load() && !m_control->cancelled.load())
+                m_control->lowDone.store(true);
+        }
+    }
+
+private:
+    QStringList m_paths;
+    std::shared_ptr<AnimationPrewarmControl> m_control;
+    qint64 m_generation = 0;
+};
 
 }  // namespace
 
@@ -625,6 +713,10 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     m_clock.start();
     m_lastInteractionSec = nowSeconds();
 
+    m_prewarmPool = new QThreadPool(this);
+    m_prewarmPool->setMaxThreadCount(3);  // 旧版高优先级并发上限 3
+    m_prewarmControl = std::make_shared<AnimationPrewarmControl>();
+
     m_idleTimer->setSingleShot(true);
     m_lowFpsTimer->setInterval(1000);  // 每秒判定一次闲置降帧
     m_mediaPrewarmTimer->setSingleShot(true);
@@ -657,6 +749,13 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     QString error;
     if (!m_library.load(m_assetsDir, m_cfg.character, &error, m_userDataDir, m_legacyRoots))
         qWarning().noquote() << "角色动画素材加载失败：" << error;
+
+    // 预测式接力预热（R60，旧版 predictive_prewarm.PredictivePrewarm）：
+    // 掷骰与现场共用 rollNextCandidateName；预热经 warmPredicted 后台任务。
+    m_predictivePrewarm = std::make_unique<predictive::PredictivePrewarm>(
+        [this](const QString &exclude) { return rollNextCandidateName(exclude); },
+        [this](const QString &name) { warmPredicted(name); },
+        [this](const QString &name) { return shouldPredictPrewarm(name); });
 }
 
 PetWindow::~PetWindow() {
@@ -669,6 +768,14 @@ PetWindow::~PetWindow() {
 }
 
 void PetWindow::shutdown() {
+    if (m_prewarmControl) {
+        m_prewarmControl->cancelled.store(true);
+        m_prewarmControl->paused.store(true);
+        m_prewarmControl->generation.fetch_add(1);
+    }
+    if (m_predictivePrewarm)
+        m_predictivePrewarm->clear();
+    mediacache::setPinnedPaths({});
     m_idleTimer->stop();
     m_mediaPrewarmTimer->stop();
     m_lowFpsTimer->stop();
@@ -689,6 +796,10 @@ void PetWindow::shutdown() {
         m_bubble->dismiss();
     if (m_player != nullptr)
         m_player->stop();
+    if (m_prewarmPool != nullptr) {
+        m_prewarmPool->clear();
+        m_prewarmPool->waitForDone(5000);
+    }
 }
 
 void PetWindow::setAudioDuck(bool duck) {
@@ -807,7 +918,7 @@ void PetWindow::setSuspended(bool suspended) {
     if (suspended) {
         // 锁屏/挂起：窗口仍 isVisible()，主动压到 T3 档位并停播放节拍。
         m_idleTimer->stop();
-        m_mediaPrewarmTimer->stop();
+        pausePrewarm();
         m_lowFpsTimer->stop();
         m_selfTalkTimer->stop();
         m_physicsTimer->stop();
@@ -817,6 +928,8 @@ void PetWindow::setSuspended(bool suspended) {
             m_player->stop();
     } else {
         noteInteraction();
+        if (!m_prewarmHidden)
+            resumePrewarm();
     }
 }
 
@@ -854,7 +967,6 @@ void PetWindow::applyConfig(const Config &cfg) {
     m_predictPrewarmLeadMs = cfg.predictPrewarmLeadMs;
     m_ffmpegRecycleMinutes = cfg.ffmpegRecycleMinutes;
     m_lastMediaRecycleSec = nowSeconds();
-    prewarmMedia();
     noteInteraction();
     if (m_idleLowFpsEnabled && isVisible()) {
         if (!m_lowFpsTimer->isActive())
@@ -905,12 +1017,16 @@ void PetWindow::applyConfig(const Config &cfg) {
         m_visibleBoundsValid = false;
         m_movePlan.active = false;
         m_started = false;
+        if (m_predictivePrewarm)
+            m_predictivePrewarm->clear();
         if (isVisible()) {
             m_started = true;
             playIdle();
         }
         update();
     }
+    // R60：配置/角色落定后刷新后台预热管线与 pinned 交互核。
+    prewarmMedia();
     // 边缘探头（M4-T28，旧键 edge_probe_enabled）：开关即时生效/收起。
     m_edgeProbe.setEnabled(cfg.edgeProbeEnabled);
     if (m_probeTimer != nullptr) {
@@ -1165,7 +1281,6 @@ bool PetWindow::playClip(const QString &path, bool loop, Mode mode) {
     if (path.isEmpty())
         return false;
     m_idleTimer->stop();
-    m_mediaPrewarmTimer->stop();
     // 切换素材即复位播放速率到用户倍率（旧版 _switch 口径；飞行期另由物理 tick 叠加）。
     m_player->setSpeed(qBound(0.1, m_cfg.playbackSpeed, 8.0));
     QString error;
@@ -1178,6 +1293,9 @@ bool PetWindow::playClip(const QString &path, bool loop, Mode mode) {
     m_mode = mode;
     m_currentClipPath = path;  // 逻辑源路径：菜单/预热/测试按源素材认身份
     m_currentClipName = QFileInfo(path).completeBaseName();
+    // 旧版 _switch 换代：作废上一动画代次的预测（记录由 consume 校验自然失效）。
+    if (m_predictivePrewarm)
+        m_predictivePrewarm->beginAnim(m_currentClipName);
     return true;
 }
 
@@ -1187,70 +1305,266 @@ bool PetWindow::frameMirrored() const {
     return m_facing == QLatin1String("right") && !m_library.noMirror().contains(m_currentClipName);
 }
 
-void PetWindow::prewarmMedia() {
-    m_mediaPrewarmTimer->stop();
-    if (m_mediaPrewarm == QLatin1String("minimal") || !mediacache::sharedDecodeEnabled())
-        return;
-    // R57：菜单/交互打开期间低优先级预热让路（旧版 interaction hold 闸门）。
-    if (m_contextMenuOpen || mediacache::interactionHeld())
-        return;
-    QStringList paths;
-    for (const CharacterClip &clip : m_library.idleClips()) {
-        if (!clip.playbackPath().isEmpty())
-            paths << clip.playbackPath();
-    }
-    if (m_mediaPrewarm == QLatin1String("full")) {
-        for (const auto &clip : m_library.clickClips())
-            paths << clip.playbackPath();
-        if (!m_library.dragClip().playbackPath().isEmpty())
-            paths << m_library.dragClip().playbackPath();
-        for (const auto &clip : m_library.turnClips())
-            paths << clip.playbackPath();
-        for (const auto &clip : m_library.moveClips())
-            paths << clip.playbackPath();
-        for (const auto &clip : m_library.randomClips())
-            paths << clip.playbackPath();
-    } else {
-        // balanced：瞬时交互核（click/turn/drag）+ 待机首帧，其余交给预测预热与 LRU 热度。
-        if (!m_library.clickClips().isEmpty())
-            paths << m_library.clickClips().first().playbackPath();
-        if (!m_library.turnClips().isEmpty())
-            paths << m_library.turnClips().first().playbackPath();
-        if (!m_library.dragClip().playbackPath().isEmpty())
-            paths << m_library.dragClip().playbackPath();
-    }
-    mediacache::prewarm(paths);
+bool PetWindow::predictionPending() const {
+    return m_predictivePrewarm && m_predictivePrewarm->hasPrediction();
 }
 
-QString PetWindow::pickPrewarmCandidate() const {
-    if (!m_library.turnClips().isEmpty())
-        return m_library.turnClips().first().playbackPath();
-    if (!m_library.randomClips().isEmpty())
-        return m_library.randomClips().first().playbackPath();
-    if (!m_library.clickClips().isEmpty())
-        return m_library.clickClips().first().playbackPath();
-    return m_library.idleClip().playbackPath();
+QString PetWindow::predictedAnimation() const {
+    return m_predictivePrewarm ? m_predictivePrewarm->predictedName() : QString();
+}
+
+int PetWindow::predictionMadeCount() const {
+    return m_predictivePrewarm ? m_predictivePrewarm->made() : 0;
+}
+
+int PetWindow::predictionHitCount() const {
+    return m_predictivePrewarm ? m_predictivePrewarm->hit() : 0;
+}
+
+int PetWindow::predictionMissInvalidCount() const {
+    return m_predictivePrewarm ? m_predictivePrewarm->missInvalid() : 0;
+}
+
+bool PetWindow::prewarmEnabled() const {
+    return m_prewarmControl && !m_prewarmControl->cancelled.load() && !m_idleLowFpsEnabled
+           && !m_suspended && mediacache::sharedDecodeEnabled();
+}
+
+bool PetWindow::prewarmPausedNow() const {
+    return m_prewarmHidden || m_suspended || !prewarmEnabled()
+           || (m_prewarmControl && m_prewarmControl->paused.load());
+}
+
+QStringList PetWindow::highPriorityPrewarmPaths() const {
+    QStringList paths;
+    QSet<QString> seen;
+    const auto add = [&](const CharacterClip &clip) {
+        const QString path = clip.playbackPath();
+        if (path.isEmpty() || seen.contains(path))
+            return;
+        seen.insert(path);
+        paths.append(path);
+    };
+    // 旧版优先级：click（点击回应）→ turn（转向）→ drag（拖拽），首帧 pinned。
+    for (const CharacterClip &clip : m_library.clickClips())
+        add(clip);
+    for (const CharacterClip &clip : m_library.turnClips())
+        add(clip);
+    add(m_library.dragClip());
+    return paths;
+}
+
+QStringList PetWindow::lowPriorityPrewarmPaths() const {
+    if (m_mediaPrewarm != QLatin1String("full"))
+        return {};
+    const QStringList high = highPriorityPrewarmPaths();
+    QSet<QString> seen(high.begin(), high.end());
+    QStringList paths;
+    const auto add = [&](const CharacterClip &clip) {
+        const QString path = clip.playbackPath();
+        if (path.isEmpty() || seen.contains(path))
+            return;
+        seen.insert(path);
+        paths.append(path);
+    };
+    // 旧版低优池：idle + move + random（排除已在高优的素材，保序去重）。
+    for (const CharacterClip &clip : m_library.idleClips())
+        add(clip);
+    for (const CharacterClip &clip : m_library.moveClips())
+        add(clip);
+    for (const CharacterClip &clip : m_library.randomClips())
+        add(clip);
+    return paths;
+}
+
+QStringList PetWindow::prewarmMoveNames() const {
+    QStringList names;
+    for (const CharacterClip &clip : m_library.moveClips())
+        names.append(clip.name);
+    return names;
+}
+
+void PetWindow::prewarmMedia() {
+    m_mediaPrewarmTimer->stop();
+    if (m_prewarmControl) {
+        // 配置/角色重建：换代作废旧批次并允许重新排期。
+        m_prewarmControl->generation.fetch_add(1);
+        m_prewarmControl->lowInFlight.store(false);
+        m_prewarmControl->lowDone.store(false);
+    }
+    if (!prewarmEnabled()) {
+        if (m_prewarmControl)
+            m_prewarmControl->paused.store(true);
+        mediacache::setPinnedPaths({});
+        return;
+    }
+    const QStringList high = highPriorityPrewarmPaths();
+    mediacache::setPinnedPaths(high);
+    const bool lifecyclePaused = m_prewarmHidden || m_suspended;
+    m_prewarmControl->paused.store(lifecyclePaused);
+    if (lifecyclePaused)
+        return;
+    // 高优先级交互核立刻后台预热（minimal 只保元信息不预解码首帧）；
+    // 低优先级池由 2s 定时器补全（仅 full 档预解码首帧）。
+    if (m_mediaPrewarm != QLatin1String("minimal"))
+        startHighPriorityPrewarm();
+    scheduleLowPriorityPrewarm();
+}
+
+void PetWindow::startHighPriorityPrewarm() {
+    if (!prewarmEnabled() || !m_prewarmControl || m_prewarmControl->paused.load()
+        || m_prewarmControl->cancelled.load())
+        return;
+    if (m_mediaPrewarm == QLatin1String("minimal"))
+        return;
+    const QStringList paths = highPriorityPrewarmPaths();
+    if (paths.isEmpty())
+        return;
+    const qint64 generation = m_prewarmControl->generation.load();
+    for (const QString &path : paths) {
+        m_prewarmPool->start(
+            new PrewarmPathTask(path, m_prewarmControl, generation,
+                                /*yieldToInteraction=*/false, /*stagger=*/true));
+    }
+}
+
+void PetWindow::scheduleLowPriorityPrewarm() {
+    if (!prewarmEnabled() || !m_prewarmControl)
+        return;
+    if (m_mediaPrewarm != QLatin1String("full"))
+        return;  // balanced/minimal 低优只建元信息、不预解码首帧
+    if (m_prewarmControl->paused.load() || m_prewarmControl->cancelled.load()
+        || m_prewarmControl->lowDone.load())
+        return;
+    if (lowPriorityPrewarmPaths().isEmpty()) {
+        m_prewarmControl->lowDone.store(true);
+        return;
+    }
+    if (!m_mediaPrewarmTimer->isActive())
+        m_mediaPrewarmTimer->start(2000);
+}
+
+void PetWindow::startLowPriorityPrewarm() {
+    if (!prewarmEnabled() || !m_prewarmControl || m_prewarmControl->paused.load()
+        || m_prewarmControl->cancelled.load())
+        return;
+    if (m_mediaPrewarm != QLatin1String("full") || m_prewarmControl->lowDone.load())
+        return;
+    if (m_prewarmControl->lowInFlight.exchange(true))
+        return;  // 同一时间最多一个在飞批次
+    const QStringList paths = lowPriorityPrewarmPaths();
+    if (paths.isEmpty()) {
+        m_prewarmControl->lowInFlight.store(false);
+        m_prewarmControl->lowDone.store(true);
+        return;
+    }
+    const qint64 generation = m_prewarmControl->generation.load();
+    m_prewarmPool->start(new PrewarmBatchTask(paths, m_prewarmControl, generation));
+}
+
+void PetWindow::pausePrewarm() {
+    m_mediaPrewarmTimer->stop();
+    if (m_prewarmControl) {
+        m_prewarmControl->paused.store(true);
+        m_prewarmControl->generation.fetch_add(1);
+    }
+    if (m_predictivePrewarm)
+        m_predictivePrewarm->clear();
+}
+
+void PetWindow::resumePrewarm() {
+    if (!prewarmEnabled() || !m_prewarmControl || m_prewarmHidden || m_suspended)
+        return;
+    m_prewarmControl->paused.store(false);
+    m_prewarmControl->generation.fetch_add(1);
+    m_prewarmControl->lowInFlight.store(false);
+    mediacache::setPinnedPaths(highPriorityPrewarmPaths());
+    if (m_mediaPrewarm != QLatin1String("minimal"))
+        startHighPriorityPrewarm();
+    if (!m_prewarmControl->lowDone.load())
+        scheduleLowPriorityPrewarm();
 }
 
 void PetWindow::onMediaPrewarmTimeout() {
-    if (!m_mediaPrewarmCandidate.isEmpty() && !m_contextMenuOpen
-        && !mediacache::interactionHeld())
-        mediacache::prewarm({m_mediaPrewarmCandidate});
-    m_mediaPrewarmCandidate.clear();
+    if (!prewarmEnabled() || !m_prewarmControl)
+        return;
+    if (m_prewarmControl->paused.load() || m_prewarmControl->cancelled.load())
+        return;
+    // 交互让路：菜单/拖拽/点击动画期间不启动低优批次，50ms 短间隔重排期。
+    if (m_contextMenuOpen || mediacache::interactionHeld()) {
+        m_mediaPrewarmTimer->start(50);
+        return;
+    }
+    startLowPriorityPrewarm();
+}
+
+void PetWindow::warmPredicted(const QString &name) {
+    if (name.isEmpty() || !prewarmEnabled() || !m_prewarmControl)
+        return;
+    if (m_prewarmControl->paused.load() || m_prewarmControl->cancelled.load())
+        return;
+    const auto findPath = [&](const QList<CharacterClip> &clips) -> QString {
+        for (const CharacterClip &clip : clips) {
+            if (clip.name == name)
+                return clip.playbackPath();
+        }
+        return QString();
+    };
+    QString path = findPath(m_library.randomClips());
+    if (path.isEmpty())
+        path = findPath(m_library.idleClips());
+    if (path.isEmpty())
+        path = findPath(m_library.moveClips());
+    if (path.isEmpty())
+        path = findPath(m_library.turnClips());
+    if (path.isEmpty())
+        path = findPath(m_library.clickClips());
+    if (path.isEmpty() && m_library.dragClip().name == name)
+        path = m_library.dragClip().playbackPath();
+    if (path.isEmpty())
+        return;
+    const qint64 generation = m_prewarmControl->generation.load();
+    m_prewarmPool->start(
+        new PrewarmPathTask(path, m_prewarmControl, generation,
+                            /*yieldToInteraction=*/true, /*stagger=*/false));
+}
+
+bool PetWindow::shouldPredictPrewarm(const QString &name) const {
+    const auto contains = [&name](const QList<CharacterClip> &clips) {
+        for (const CharacterClip &clip : clips) {
+            if (clip.name == name)
+                return true;
+        }
+        return false;
+    };
+    return contains(m_library.randomClips()) || contains(m_library.idleClips())
+           || (!m_cfg.noMove && contains(m_library.moveClips()));
+}
+
+void PetWindow::predictPrewarmOnFrame() {
+    if (!m_predictivePrewarm || m_library.randomClips().isEmpty() || m_gapStartedAt >= 0.0)
+        return;  // gap 期间不预测（旧版 _predict_prewarm 守卫）
+    if (m_prewarmHidden || m_suspended)
+        return;  // 隐藏/挂起后迟到的帧不重建预测（旧版 _hidden_paused 生命周期守卫）
+    if (m_mode == Mode::Move && m_movePlan.active && m_movePlan.framesPerLoop > 0) {
+        const int loopsDone =
+            qMax(0, (m_movePlan.framesPlayed - 1) / m_movePlan.framesPerLoop);
+        if (m_movePlan.loops - loopsDone > 1)
+            return;  // 多圈移动非末圈不预测：避免逐圈重掷
+    }
+    const media::ClipInfo info = m_player->clipInfo();
+    const int frames = m_player->frameCount() > 0 ? m_player->frameCount() : info.frameCount;
+    const int n = m_player->lastFrameIndex();
+    const int divisor = m_lowFpsActive ? 2 : 1;  // 闲置降帧拉长墙钟（旧版 decode_throttle）
+    m_predictivePrewarm->onFrame(m_lastAnim, n, frames, info.fps, divisor,
+                                 m_predictPrewarmLeadMs / 1000.0, m_lastAnim);
 }
 
 void PetWindow::scheduleIdleRoll(int durationMs) {
     m_idleTimer->stop();
-    m_mediaPrewarmTimer->stop();
     if (durationMs <= 0 || !isVisible() || m_dragging || m_mode != Mode::Idle)
         return;
     m_idleTimer->start(qMax(200, durationMs));
-    // R37：当前动作剩余 ≤ 提前量时预解下一动作首帧（minimal 或 lead=0 关闭）。
-    if (m_predictPrewarmLeadMs > 0 && m_mediaPrewarm != QLatin1String("minimal")
-        && mediacache::sharedDecodeEnabled() && durationMs > m_predictPrewarmLeadMs + 100) {
-        m_mediaPrewarmCandidate = pickPrewarmCandidate();
-        m_mediaPrewarmTimer->start(qMax(50, durationMs - m_predictPrewarmLeadMs));
-    }
 }
 
 void PetWindow::rescheduleIdleRollFromCurrent() {
@@ -1329,45 +1643,155 @@ CharacterClip PetWindow::pickClip(const QList<CharacterClip> &clips,
     return clips.at(index);
 }
 
+QString PetWindow::pickPoolName(const QList<CharacterClip> &clips,
+                                     const QString &exclude) const {
+    QStringList names;
+    names.reserve(clips.size());
+    for (const CharacterClip &clip : clips)
+        names.append(clip.name);
+    return predictive::pickFromPool(names, exclude);
+}
+
+QString PetWindow::rollNextCandidateName(const QString &exclude) const {
+    predictive::Pools pools;
+    for (const CharacterClip &clip : m_library.idleClips())
+        pools.idles.append(clip.name);
+    for (const CharacterClip &clip : m_library.turnClips())
+        pools.turns.append(clip.name);
+    for (const CharacterClip &clip : m_library.randomClips())
+        pools.acts.append(clip.name);
+    for (const CharacterClip &clip : m_library.moveClips())
+        pools.moves.append(clip.name);
+    return predictive::rollNext(pools, exclude);
+}
+
+bool PetWindow::playIdleByName(const QString &name) {
+    for (const CharacterClip &clip : m_library.idleClips()) {
+        if (clip.name != name)
+            continue;
+        if (m_mode == Mode::Idle && m_currentClipPath == clip.path && m_player->isPlaying()) {
+            rescheduleIdleRollFromCurrent();
+            return true;
+        }
+        if (!playClip(clip.path, /*loop=*/true, Mode::Idle))
+            return false;
+        m_lastAnim = clip.name;
+        rescheduleIdleRollFromCurrent();
+        return true;
+    }
+    return false;
+}
+
+bool PetWindow::playTurnByName(const QString &name) {
+    for (const CharacterClip &clip : m_library.turnClips()) {
+        if (clip.name != name)
+            continue;
+        if (!playClip(clip.path, /*loop=*/false, Mode::Turn))
+            return false;
+        m_lastAnim = clip.name;
+        return true;
+    }
+    return false;
+}
+
+bool PetWindow::playActionByName(const QString &name) {
+    for (const CharacterClip &clip : m_library.randomClips()) {
+        if (clip.name != name)
+            continue;
+        if (!playClip(clip.path, /*loop=*/false, Mode::Action))
+            return false;
+        m_lastAnim = clip.name;
+        return true;
+    }
+    return false;
+}
+
+void PetWindow::playRollCandidate(const QString &name) {
+    if (name.isEmpty()) {
+        playIdle();
+        return;
+    }
+    const auto inPool = [&name](const QList<CharacterClip> &clips) {
+        for (const CharacterClip &clip : clips) {
+            if (clip.name == name)
+                return true;
+        }
+        return false;
+    };
+    const QList<CharacterClip> &idles = m_library.idleClips();
+    const QList<CharacterClip> &turns = m_library.turnClips();
+    const QList<CharacterClip> &moves = m_library.moveClips();
+    const QList<CharacterClip> &acts = m_library.randomClips();
+
+    // 移动：no_move 或建立位移失败（空间不足/物理中/探头）回退动作池（旧版 _play_roll）。
+    if (inPool(moves)) {
+        if (!m_cfg.noMove && beginMove(name))
+            return;
+        const QString fallback = pickPoolName(acts, m_lastAnim);
+        if (!fallback.isEmpty() && playActionByName(fallback))
+            return;
+        playIdle();
+        return;
+    }
+
+    QString want;
+    if (inPool(idles) || inPool(turns)) {
+        double cx = 0.0;
+        double left = 0.0;
+        double right = 0.0;
+        if (moveSpace(&cx, &left, &right, nullptr, nullptr))
+            want = movement::inwardFacing(cx, left, right);
+    }
+    if (inPool(idles)) {
+        // 朝外掷中待机 → 换成一次转向（边缘探头冻结朝向时不换）。
+        if (!m_edgeProbe.active() && !m_probeWindowActive && !want.isEmpty()
+            && want != m_facing && !turns.isEmpty() && beginTurn())
+            return;
+        if (playIdleByName(name))
+            return;
+        playIdle();
+        return;
+    }
+    if (inPool(turns)) {
+        // 无需纠正朝向（中线滞回带内或已朝内）掷中转向 → 降级为待机。
+        if (!idles.isEmpty() && (want.isEmpty() || want == m_facing)) {
+            const QString idleName = pickPoolName(idles, m_lastAnim);
+            if (!idleName.isEmpty() && playIdleByName(idleName))
+                return;
+            playIdle();
+            return;
+        }
+        if (playTurnByName(name))
+            return;
+        playIdle();
+        return;
+    }
+    if (playActionByName(name))
+        return;
+    playIdle();
+}
+
 void PetWindow::rollNextAction() {
-    const bool hasTurns = !m_library.turnClips().isEmpty();
-    const bool hasActs = !m_library.randomClips().isEmpty();
-    const bool hasMoves = !m_library.moveClips().isEmpty();
-    if (!hasActs) {
+    if (m_library.randomClips().isEmpty()) {
         // 没有随机动作素材：待机链退化（只继续待机）。
         playIdle();
         return;
     }
-
-    double cx = 0.0;
-    double left = 0.0;
-    double right = 0.0;
-    QString want;
-    if (moveSpace(&cx, &left, &right, nullptr, nullptr))
-        want = movement::inwardFacing(cx, left, right);
-
-    const double roll = QRandomGenerator::global()->generateDouble();
-    if (roll < movement::kProbIdle) {
-        if (!want.isEmpty() && want != m_facing && hasTurns && beginTurn())
-            return;
-        playIdle();
+    // 旧版 _pick_next：先尝试消费同代次同上下文的预测，不符即弃、现场掷骰。
+    QString predicted;
+    if (m_predictivePrewarm) {
+        predicted = m_predictivePrewarm->consume(m_lastAnim, m_lastAnim,
+                                                  m_gapStartedAt >= 0.0,
+                                                  prewarmMoveNames());
+    }
+    if (!predicted.isEmpty()) {
+        playRollCandidate(predicted);
         return;
     }
-    if (roll < movement::kProbTurn) {
-        if (hasTurns && (want.isEmpty() || want != m_facing) && beginTurn())
-            return;
-        playIdle();
-        return;
-    }
-    if (roll < movement::kProbAction) {
-        if (beginRandomAction())
-            return;
-        playIdle();
-        return;
-    }
-    if (!m_cfg.noMove && hasMoves && beginMove())
-        return;
-    if (!beginRandomAction())
+    const QString name = rollNextCandidateName(m_lastAnim);
+    if (!name.isEmpty())
+        playRollCandidate(name);
+    else
         playIdle();
 }
 
@@ -1633,6 +2057,8 @@ void PetWindow::onClipFrame(const QImage &frame) {
         if (m_movePlan.framesPlayed >= m_movePlan.totalFrames)
             finishMove();
     }
+    // 帧驱动预测预热（R60，旧版 _predict_prewarm）：剩余墙钟 ≤ lead 时提前掷骰。
+    predictPrewarmOnFrame();
     m_frame = frame;
     m_visibleBoundsValid = false;
     // 闲置省电降帧（M4-T49）：隔帧呈现（24fps→12fps），但 Move 位置推进与帧计数
@@ -2053,7 +2479,6 @@ bool PetWindow::triggerClickReaction() {
 void PetWindow::interruptAutoBehavior() {
     m_movePlan.active = false;
     m_idleTimer->stop();
-    m_mediaPrewarmTimer->stop();
     if (m_mode == Mode::Thrown) {
         m_physicsTimer->stop();
         m_mode = Mode::Idle;
@@ -3318,6 +3743,8 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
 
 void PetWindow::showEvent(QShowEvent *event) {
     QWidget::showEvent(event);
+    m_prewarmHidden = false;
+    const bool wasPaused = m_prewarmControl && m_prewarmControl->paused.load();
         if (!m_started) {
             m_started = true;
             if (!m_library.isValid()) {
@@ -3346,10 +3773,14 @@ void PetWindow::showEvent(QShowEvent *event) {
         m_probeTimer->start();  // 边缘探头（M4-T28）
     if (m_idleLowFpsEnabled && !m_lowFpsTimer->isActive())
         m_lowFpsTimer->start();  // 闲置省电降帧（M4-T49）
+    if (wasPaused)
+        resumePrewarm();  // 隐藏/挂起恢复：补跑后台预热（旧版 resume_warm）
     scheduleSelfTalk(false);
 }
 
 void PetWindow::hideEvent(QHideEvent *event) {
+    m_prewarmHidden = true;
+    pausePrewarm();
     m_idleTimer->stop();
     m_lowFpsTimer->stop();
     m_selfTalkTimer->stop();
