@@ -383,6 +383,8 @@ private:
     QLineEdit *m_festivalBirthday = nullptr;
     QPlainTextEdit *m_festivalCustomCn = nullptr;
     QPlainTextEdit *m_festivalCustomWest = nullptr;
+    QWidget *m_festivalFoldBody = nullptr;
+    QPushButton *m_festivalFoldToggle = nullptr;
     QPushButton *m_festivalPreviewBtn = nullptr;
     QCheckBox *m_weatherEnabled = nullptr;
     QLineEdit *m_weatherCity = nullptr;

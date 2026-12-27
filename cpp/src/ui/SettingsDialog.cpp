@@ -1895,8 +1895,31 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_festivalBirthday->setText(current.festivalBirthday);
         festivalForm->addRow(QStringLiteral("你的生日"), m_festivalBirthday);
 
-        // 自定义文案（旧版键 festival_custom_quotes_cn / _west：每行一条追加内置库）。
-        m_festivalCustomCn = new QPlainTextEdit(festivalHost);
+        // 自定义文案（旧版键 festival_custom_quotes_cn / _west：每行一条追加内置库）+
+        // 立即试听：少用项收进默认折叠组（旧版 festival/settings_panel.py 口径：
+        // 折叠头「自定义文案（折叠）」+ 展开/收起按钮；搜索命中自动展开）。
+        QWidget *festivalFoldHeader = new QWidget(festivalHost);
+        festivalFoldHeader->setObjectName(QStringLiteral("festivalFoldHeader"));
+        auto *foldHeaderLayout = new QHBoxLayout(festivalFoldHeader);
+        foldHeaderLayout->setContentsMargins(0, 0, 0, 0);
+        auto *foldTitle = new QLabel(QStringLiteral("自定义文案（折叠）"), festivalFoldHeader);
+        foldTitle->setObjectName(QStringLiteral("festivalFoldTitle"));
+        foldHeaderLayout->addWidget(foldTitle);
+        foldHeaderLayout->addWidget(makeHint(QStringLiteral(
+            "点「展开」自定义祝福语；默认用内置库。")));
+        foldHeaderLayout->addStretch(1);
+        m_festivalFoldToggle = new QPushButton(QStringLiteral("展开"), festivalFoldHeader);
+        m_festivalFoldToggle->setObjectName(QStringLiteral("festivalFoldToggle"));
+        m_festivalFoldToggle->setCheckable(true);
+        m_festivalFoldToggle->setToolTip(QStringLiteral("点「展开」自定义祝福语；默认用内置库。"));
+        foldHeaderLayout->addWidget(m_festivalFoldToggle);
+        festivalForm->addRow(festivalFoldHeader);
+
+        m_festivalFoldBody = new QWidget(festivalHost);
+        m_festivalFoldBody->setObjectName(QStringLiteral("festivalFoldBody"));
+        auto *festivalFoldForm = new QFormLayout(m_festivalFoldBody);
+        festivalFoldForm->setContentsMargins(12, 0, 0, 0);
+        m_festivalCustomCn = new QPlainTextEdit(m_festivalFoldBody);
         m_festivalCustomCn->setObjectName(QStringLiteral("festivalCustomCnEdit"));
         m_festivalCustomCn->setMinimumHeight(84);
         m_festivalCustomCn->setMaximumHeight(180);
@@ -1904,9 +1927,9 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "每行一条，追加到内置中文文案库（古诗词/名言），例如：\n"
             "今夜月明人尽望，不知秋思落谁家。"));
         m_festivalCustomCn->setPlainText(current.festivalCustomQuotesCn);
-        festivalForm->addRow(QStringLiteral("自定义中文文案"), m_festivalCustomCn);
+        festivalFoldForm->addRow(QStringLiteral("自定义中文文案"), m_festivalCustomCn);
 
-        m_festivalCustomWest = new QPlainTextEdit(festivalHost);
+        m_festivalCustomWest = new QPlainTextEdit(m_festivalFoldBody);
         m_festivalCustomWest->setObjectName(QStringLiteral("festivalCustomWestEdit"));
         m_festivalCustomWest->setMinimumHeight(84);
         m_festivalCustomWest->setMaximumHeight(180);
@@ -1914,16 +1937,23 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "One quote per line, appended to the built-in Western library.\n"
             "内置库只收录公有领域作品；其余（如影视/游戏台词）请自行在此添加。"));
         m_festivalCustomWest->setPlainText(current.festivalCustomQuotesWest);
-        festivalForm->addRow(QStringLiteral("自定义西文文案"), m_festivalCustomWest);
+        festivalFoldForm->addRow(QStringLiteral("自定义西文文案"), m_festivalCustomWest);
 
         // 立即试听（M4-T30，旧版「立即试听」行）：按界面当前配置演示一次，不保存。
-        m_festivalPreviewBtn = new QPushButton(QStringLiteral("立即试听"), festivalHost);
+        m_festivalPreviewBtn = new QPushButton(QStringLiteral("立即试听"), m_festivalFoldBody);
         m_festivalPreviewBtn->setObjectName(QStringLiteral("festivalPreviewButton"));
         m_festivalPreviewBtn->setToolTip(
             QStringLiteral("按当前配置立即演示一次节日提醒（无需等到节日当天）"));
         connect(m_festivalPreviewBtn, &QPushButton::clicked, this,
                 [this]() { emit festivalPreviewRequested(festivalPreviewConfig()); });
-        festivalForm->addRow(QStringLiteral("立即试听"), m_festivalPreviewBtn);
+        festivalFoldForm->addRow(QStringLiteral("立即试听"), m_festivalPreviewBtn);
+        festivalForm->addRow(m_festivalFoldBody);
+        m_festivalFoldBody->setVisible(false);
+        connect(m_festivalFoldToggle, &QPushButton::toggled, this, [this](bool open) {
+            m_festivalFoldBody->setVisible(open);
+            m_festivalFoldToggle->setText(open ? QStringLiteral("收起")
+                                               : QStringLiteral("展开"));
+        });
 
         auto syncFestivalEnabled = [this](bool enabled) {
             const bool timesMode = m_festivalMode->currentData().toString() == QLatin1String("times");
@@ -4349,6 +4379,18 @@ void SettingsDialog::onSearchChanged(const QString &query) {
             }
         }
     }
+    // 节日自定义文案折叠组同样在搜索命中组内控件时自动展开。
+    if (m_festivalFoldToggle != nullptr && !m_festivalFoldToggle->isChecked()
+        && m_festivalFoldBody != nullptr) {
+        for (const QString &key : keys) {
+            QWidget *candidate = m_searchWidgets.value(key).data();
+            if (candidate == m_festivalFoldToggle
+                || m_festivalFoldBody->isAncestorOf(candidate)) {
+                m_festivalFoldToggle->setChecked(true);
+                break;
+            }
+        }
+    }
     if (query.trimmed().isEmpty()) {
         m_searchStatus->clear();
         m_searchStatus->hide();
@@ -4385,6 +4427,11 @@ void SettingsDialog::jumpToSearchMatch(int delta) {
     if (m_phrasesBody != nullptr && (widget == m_phrasesToggle || m_phrasesBody->isAncestorOf(widget))
         && m_phrasesToggle != nullptr && !m_phrasesToggle->isChecked())
         m_phrasesToggle->setChecked(true);
+    // 节日自定义文案折叠组：搜索命中组内控件时自动展开。
+    if (m_festivalFoldBody != nullptr
+        && (widget == m_festivalFoldToggle || m_festivalFoldBody->isAncestorOf(widget))
+        && m_festivalFoldToggle != nullptr && !m_festivalFoldToggle->isChecked())
+        m_festivalFoldToggle->setChecked(true);
     for (QPointer<QWidget> item : m_searchWidgets.values()) {
         if (item)
             item->setProperty("searchMatch", false);

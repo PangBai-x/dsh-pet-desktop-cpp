@@ -529,6 +529,8 @@ private slots:
     void legacyParityRound50P3B();
     // 4.4.208 第十三轮旧版差距收尾：聊天图片/文本附件按规范路径去重
     void legacyParityRound51P3C();
+    // 4.4.209 第十三轮旧版差距收尾：节日自定义文案（折叠）可折叠组与搜索自动展开
+    void legacyParityRound52P3D();
 };
 
 void TestCore::initTestCase() {
@@ -2273,7 +2275,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.108"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.109"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15214,6 +15216,60 @@ void TestCore::legacyParityRound51P3C() {
     QCOMPARE(window.pendingImages().size(), 1);
     QCOMPARE(window.pendingTextFiles().size(), 1);
     window.close();
+}
+
+
+void TestCore::legacyParityRound52P3D() {
+    using namespace pet;
+    const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT))
+                               .filePath(QStringLiteral("assets"));
+    Config cfg = Config::defaults();
+    cfg.festivalReminderEnabled = true;
+    SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                          assets, cfg);
+    auto *toggle = dialog.findChild<QPushButton *>(QStringLiteral("festivalFoldToggle"));
+    auto *body = dialog.findChild<QWidget *>(QStringLiteral("festivalFoldBody"));
+    auto *title = dialog.findChild<QLabel *>(QStringLiteral("festivalFoldTitle"));
+    auto *cn = dialog.findChild<QPlainTextEdit *>(QStringLiteral("festivalCustomCnEdit"));
+    auto *west = dialog.findChild<QPlainTextEdit *>(QStringLiteral("festivalCustomWestEdit"));
+    auto *preview = dialog.findChild<QPushButton *>(QStringLiteral("festivalPreviewButton"));
+    QVERIFY(toggle != nullptr && body != nullptr && title != nullptr && cn != nullptr
+            && west != nullptr && preview != nullptr);
+    QCOMPARE(title->text(), QStringLiteral("自定义文案（折叠）"));
+    QCOMPARE(toggle->text(), QStringLiteral("展开"));
+    QVERIFY(!toggle->isChecked());
+    QVERIFY(body->isHidden());  // 默认折叠
+    QVERIFY(body->isAncestorOf(cn) && body->isAncestorOf(west) && body->isAncestorOf(preview));
+
+    toggle->click();
+    QVERIFY(toggle->isChecked());
+    QCOMPARE(toggle->text(), QStringLiteral("收起"));
+    QVERIFY(!body->isHidden());
+    toggle->click();
+    QCOMPARE(toggle->text(), QStringLiteral("展开"));
+    QVERIFY(body->isHidden());
+
+    // 搜索命中折叠组内控件（文案键）→ 自动展开。
+    auto *searchBox = dialog.findChild<QLineEdit *>(QStringLiteral("settingsSearch"));
+    QVERIFY(searchBox != nullptr);
+    searchBox->setText(QStringLiteral("自定义中文文案"));
+    QVERIFY(toggle->isChecked());
+    QVERIFY(!body->isHidden());
+    QCOMPARE(toggle->text(), QStringLiteral("收起"));
+    // 折叠组内控件仍可正常保存与试听。
+    cn->setPlainText(QStringLiteral("新月"));
+    west->setPlainText(QStringLiteral("Moon"));
+    Config previewCfg;
+    bool previewed = false;
+    QObject::connect(&dialog, &SettingsDialog::festivalPreviewRequested,
+                     [&](const Config &c) {
+                         previewCfg = c;
+                         previewed = true;
+                     });
+    preview->click();
+    QVERIFY(previewed);
+    QCOMPARE(previewCfg.festivalCustomQuotesCn, QStringLiteral("新月"));
+    QCOMPARE(previewCfg.festivalCustomQuotesWest, QStringLiteral("Moon"));
 }
 
 QTEST_MAIN(TestCore)

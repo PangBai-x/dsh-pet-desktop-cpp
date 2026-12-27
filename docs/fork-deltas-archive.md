@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 381 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 382 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -394,6 +394,7 @@
 | R49 / 12-27 · C++（Qt 6.12）重构 M4-T119——传统角色 frameseq 世代采纳 / FrameSeqClip meta 24fps + glob 兜底（4.4.206） | 2026-12-27 | R49 第十三轮旧版差距 P3 传统角色帧序列世代采纳与 FrameSeqClip 元数据兜底（4.4.206） | v4.4.206 |
 | R50 / 12-27 · C++（Qt 6.12）重构 M4-T120——`move_strides.json` 数值项支持与曲线校验（4.4.207） | 2026-12-27 | R50 第十三轮旧版差距 P3 move_strides 数值项与曲线校验（4.4.207） | v4.4.207 |
 | R51 / 12-27 · C++（Qt 6.12）重构 M4-T121——聊天图片/文本附件按规范路径去重（4.4.208） | 2026-12-27 | R51 第十三轮旧版差距 P3 聊天附件按路径去重（4.4.208） | v4.4.208 |
+| R52 / 12-27 · C++（Qt 6.12）重构 M4-T122——节日「自定义文案（折叠）」可折叠组与搜索自动展开（4.4.209） | 2026-12-27 | R52 第十三轮旧版差距 P3 节日自定义文案折叠组（4.4.209） | v4.4.209 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3133,6 +3134,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **图片源路径表**：`ChatWindow` 新增与 `m_pendingImages` 平行的 `m_pendingImagePaths`；`addImageData`（粘贴 / 拖入位图，无路径）走内部实现 `addImageDataInternal(..., sourcePath="")`，`addImageFile` 传入源文件规范路径。移除图片 / 清空附件同步移除对应路径项，移除后可重新添加同一文件。
 - **规范路径去重**：新增 `attachmentDedupKey(path)`（优先 `QFileInfo::canonicalFilePath()`，不存在时退回 `cleanPath(absoluteFilePath)`）。`addImageFile` 若命中已挂图片源路径则直接返回成功、不读文件、不占 10 个附件额度（对齐旧版重复路径忽略、不视为超限）；`addTextFile` 改用同一规范键遍历已有文本路径去重（替换原来仅字符串精确比较，兼容 `./` / 相对别名）。拖放/选择文件共用此链路，重复项不再产生额外附件。
 - **测试与验证**：`test_core` 新增 `legacyParityRound51P3C`（同一图片重复与 `./` 别名忽略、不同图片可加、移除后同路径可重新加入、文本附件别名去重、`handlePaths` 混合重复只留一份图片/文本）；全量构建通过；十二套 QtTest **320 passed / 0 failed / 4 skipped**（169/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.208、`cpp/CMakeLists.txt` 0.15.108 与 `test_core` 版本断言同步。
+
+### ▌R52 · 第十三轮旧版差距 P3 节日自定义文案折叠组（4.4.209）
+
+**R52 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T122——节日「自定义文案（折叠）」可折叠组与搜索自动展开（4.4.209）**。用户口径「逐个开始做吧」（承接 R44–R51，第十一轮只读差集排查 P3 项「Festival custom quotes collapsible group」；对齐旧版 `pet/festival/settings_panel.py` / `settings.py`）：
+
+- **折叠编排**：节日提醒页原平铺的「自定义中文文案」「自定义西文文案」「立即试听」三行收进 `m_festivalFoldBody`，前置折叠头 `festivalFoldHeader`（标题 `自定义文案（折叠）` `festivalFoldTitle` + 说明「点『展开』自定义祝福语；默认用内置库。」+ 可勾选按钮 `festivalFoldToggle`，文案在「展开」/「收起」间切换）；默认未勾选 / 折叠体隐藏（对齐旧版 `FOLD_TITLE` / `FOLD_HINT` / `EXPAND_TEXT` / `COLLAPSE_TEXT`）。
+- **搜索自动展开**：`rebuildSearchIndex` 继续把折叠体内控件纳入索引；`refreshSearchMatches` 与 `jumpToSearchMatch` 补节日折叠组分支——只要命中组内任一控件，自动把 `festivalFoldToggle` 勾上并展开（与逐事件文案组同一口径）。
+- **链路不变**：控件对象名保留（`festivalCustomCnEdit` / `festivalCustomWestEdit` / `festivalPreviewButton`），`festivalPreviewConfig` / 保存写回配置 / 启用态联动均照旧；折叠只影响显隐。
+- **测试与验证**：`test_core` 新增 `legacyParityRound52P3D`（默认折叠与标题/按钮文案、点击展开/收起切换、搜索命中自动展开、折叠体内文案与立即试听仍可保存/预览）；全量构建通过；十二套 QtTest **321 passed / 0 failed / 4 skipped**（170/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.209、`cpp/CMakeLists.txt` 0.15.109 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
