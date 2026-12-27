@@ -119,6 +119,7 @@
 #include "core/ScreenAskSession.h"
 #include "core/BubbleStyle.h"
 #include "core/DshBridge.h"
+#include "core/NodeRuntime.h"
 #include "core/SessionGuard.h"
 #include "core/NetworkInfo.h"
 #include "core/Config.h"
@@ -548,6 +549,8 @@ private slots:
     void legacyParityRound57P2C();
     // 4.4.215 气泡平滑移动/翻页淡入淡出/呼吸轮廓校正
     void legacyParityRound58P2D();
+    // 4.4.216 DSH 桥接增强 PATH 发现
+    void legacyParityRound59P2E();
 };
 
 void TestCore::initTestCase() {
@@ -2294,7 +2297,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.115"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.116"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15869,6 +15872,173 @@ void TestCore::legacyParityRound58P2D() {
         QCOMPARE(bubble.pageIndex(), 0);
         bubble.dismiss();
     }
+}
+
+void TestCore::legacyParityRound59P2E() {
+    using namespace pet;
+    using namespace pet::noderuntime;
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto mkdir = [&](const QString &rel) {
+        const QString path = QDir(tmp.path()).filePath(rel);
+        QDir().mkpath(path);
+        return path;
+    };
+    const auto mkfile = [&](const QString &rel, const QByteArray &data = "x") {
+        const QString path = QDir(tmp.path()).filePath(rel);
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly))
+            file.write(data);
+        file.close();
+        return path;
+    };
+
+    // 1) 环境变量展开 / PATH 切分 / 去重（Windows 大小写不敏感）。
+    const QHash<QString, QString> env{{QStringLiteral("NVM_SYMLINK"),
+                                       QStringLiteral("C:/nodejs")},
+                                      {QStringLiteral("A"),
+                                       QStringLiteral("%nvm_symlink%/bin")}};
+    QCOMPARE(envGet(env, QStringLiteral("nvm_symlink")), QStringLiteral("C:/nodejs"));
+    QCOMPARE(expandWindowsVars(QStringLiteral("%a%/%NVM_SYMLINK%"), env),
+             QStringLiteral("C:/nodejs/bin/C:/nodejs"));
+    QCOMPARE(splitPathEntries(QStringLiteral("C:/Windows;%nvm_symlink%; ;C:/pf/nodejs"), env,
+                              QLatin1Char(';')),
+             (QStringList{QStringLiteral("C:/Windows"), QStringLiteral("C:/nodejs"),
+                          QStringLiteral("C:/pf/nodejs")}));
+    QCOMPARE(dedupePathEntries(QStringList{QStringLiteral("C:/Windows"),
+                                           QStringLiteral("c:/windows"),
+                                           QStringLiteral("C:/NVM"), QString()},
+                               true),
+             (QStringList{QStringLiteral("C:/Windows"), QStringLiteral("C:/NVM")}));
+
+    // 2) Windows 包管理器 / 版本管理器目录：存在的才补，缺失的不塞。
+    const QString nvmHome = mkdir(QStringLiteral("nvm"));
+    const QString nvmV18 = mkdir(QStringLiteral("nvm/v18.20.5"));
+    const QString nvmSymlink = mkdir(QStringLiteral("nodejs"));
+    const QString pnpmHome = mkdir(QStringLiteral("pnpm-home"));
+    const QString appData = mkdir(QStringLiteral("roaming"));
+    const QString npmGlobal = mkdir(QStringLiteral("roaming/npm"));
+    const QString local = mkdir(QStringLiteral("local"));
+    mkdir(QStringLiteral("local/pnpm"));
+    const QString voltaBin = mkdir(QStringLiteral("local/Volta/bin"));
+    const QString programFiles = mkdir(QStringLiteral("pf"));
+    const QString nodejsDir = mkdir(QStringLiteral("pf/nodejs"));
+    const QHash<QString, QString> winEnv{
+        {QStringLiteral("NVM_HOME"), nvmHome},
+        {QStringLiteral("NVM_SYMLINK"), nvmSymlink},
+        {QStringLiteral("PNPM_HOME"), pnpmHome},
+        {QStringLiteral("APPDATA"), appData},
+        {QStringLiteral("LOCALAPPDATA"), local},
+        {QStringLiteral("ProgramFiles"), programFiles},
+        {QStringLiteral("ProgramFiles(x86)"), QDir(tmp.path()).filePath(QStringLiteral("missing/pf86"))},
+        {QStringLiteral("USERPROFILE"), mkdir(QStringLiteral("user"))},
+        {QStringLiteral("VOLTA_HOME"), QDir(local).filePath(QStringLiteral("Volta"))},
+    };
+    const QStringList winExtras = windowsExtraBinDirs(winEnv, QDir(tmp.path()).filePath(QStringLiteral("user")));
+    QVERIFY(winExtras.contains(nvmV18));
+    QVERIFY(winExtras.contains(nvmSymlink));
+    QVERIFY(winExtras.contains(pnpmHome));
+    QVERIFY(winExtras.contains(npmGlobal));
+    QVERIFY(winExtras.contains(QDir(local).filePath(QStringLiteral("pnpm"))));
+    QVERIFY(winExtras.contains(voltaBin));
+    QVERIFY(winExtras.contains(nodejsDir));
+    QVERIFY(!winExtras.contains(QDir(tmp.path()).filePath(QStringLiteral("missing/pf86/nodejs"))));
+
+    // 3) Windows 增强 PATH 顺序：进程 PATH 优先 → 注册表 PATH → 包管理器目录，去重。
+    const QString stale = mkdir(QStringLiteral("windows/system32"));
+    const QString registryOnly = mkdir(QStringLiteral("registry-only"));
+    const QHash<QString, QString> winProcess{{QStringLiteral("PATH"), stale}};
+    const QHash<QString, QString> winReg{{QStringLiteral("APPDATA"), appData},
+                                         {QStringLiteral("NVM_HOME"), nvmHome}};
+    const QStringList joined = augmentedPathEntries(winProcess,
+                                                    QDir(tmp.path()).filePath(QStringLiteral("user")),
+                                                    true, winReg,
+                                                    {registryOnly, stale});
+    QCOMPARE(joined.first(), stale);
+    QCOMPARE(joined.at(1), registryOnly);
+    QVERIFY(joined.contains(nvmV18));
+    QVERIFY(joined.contains(npmGlobal));
+    QCOMPARE(joined.size(), QSet<QString>(joined.begin(), joined.end()).size());
+    // 未展开的 %VAR% 注册表项按合并环境展开
+    const QHash<QString, QString> winRegRaw{{QStringLiteral("NVM_HOME"), nvmHome}};
+    QCOMPARE(expandWindowsVars(QStringLiteral("%NVM_HOME%/v18.20.5"), winRegRaw), nvmV18);
+
+    // 4) POSIX 增强 PATH：额外目录前置；NVM_DIR/FNM_DIR 失效时回落默认家目录布局。
+    const QString posixHome = mkdir(QStringLiteral("posix-home"));
+    const QString localBin = mkdir(QStringLiteral("posix-home/.local/bin"));
+    const QString nvmBin =
+        mkdir(QStringLiteral("posix-home/.nvm/versions/node/v18.20.5/bin"));
+    const QString nvmLib = mkdir(
+        QStringLiteral("posix-home/.nvm/versions/node/v18.20.5/lib/node_modules"));
+    const QString fnmBin = mkdir(
+        QStringLiteral("posix-home/.local/share/fnm/node-versions/v20.11.1/installation/bin"));
+    const QString fnmLib = mkdir(
+        QStringLiteral("posix-home/.local/share/fnm/node-versions/v20.11.1/installation/lib/node_modules"));
+    const QString usrBin = mkdir(QStringLiteral("usr-bin"));
+    const QHash<QString, QString> posixEnv{
+        {QStringLiteral("PATH"), usrBin},
+        {QStringLiteral("NVM_DIR"), QDir(tmp.path()).filePath(QStringLiteral("stale-nvm"))},
+        {QStringLiteral("FNM_DIR"), QDir(tmp.path()).filePath(QStringLiteral("stale-fnm"))},
+    };
+    const QStringList posixExtras = posixExtraBinDirs(posixEnv, posixHome);
+    QVERIFY(posixExtras.contains(localBin));
+    QVERIFY(posixExtras.contains(nvmBin));
+    QVERIFY(posixExtras.contains(fnmBin));
+    // 用不含盘符冒号的占位进程 PATH 验证前置语义（Windows 宿主上临时目录带 C:，
+    // 按 POSIX ':' 切分会把盘符切开；真实 POSIX 路径不含冒号）。
+    const QHash<QString, QString> posixOrderEnv{
+        {QStringLiteral("PATH"), QStringLiteral("/posix-process-bin")},
+        {QStringLiteral("NVM_DIR"), QDir(tmp.path()).filePath(QStringLiteral("stale-nvm"))},
+        {QStringLiteral("FNM_DIR"), QDir(tmp.path()).filePath(QStringLiteral("stale-fnm"))},
+    };
+    const QStringList posixPath = augmentedPathEntries(posixOrderEnv, posixHome, false);
+    QVERIFY(posixPath.contains(nvmBin));
+    QVERIFY(posixPath.indexOf(nvmBin) < posixPath.indexOf(QStringLiteral("/posix-process-bin")));
+    QVERIFY(posixPath.contains(localBin));
+    const QStringList posixRoots = globalNodeModulesRoots(posixEnv, posixHome, false);
+    QVERIFY(posixRoots.contains(nvmLib));
+    QVERIFY(posixRoots.contains(fnmLib));
+    QVERIFY(!posixRoots.contains(QDir(tmp.path()).filePath(QStringLiteral("stale-nvm"))));
+
+    // 5) 全局 node_modules 根目录（Windows）：nvm 版本目录 / pnpm global / npm 全局。
+    const QString nvmModules = mkdir(QStringLiteral("nvm/v18.20.5/node_modules"));
+    const QString pnpmGlobal = mkdir(QStringLiteral("local/pnpm/global/5/node_modules"));
+    const QString npmModules = mkdir(QStringLiteral("roaming/npm/node_modules"));
+    const QStringList winRoots = globalNodeModulesRoots(winEnv,
+                                                        QDir(tmp.path()).filePath(QStringLiteral("user")),
+                                                        true);
+    QVERIFY(winRoots.contains(nvmModules));
+    QVERIFY(winRoots.contains(pnpmGlobal));
+    QVERIFY(winRoots.contains(npmModules));
+    for (const QString &root : winRoots)
+        QVERIFY(QFileInfo(root).isDir());
+
+    // 6) DshBridge 接线：手动指定目录（DSH_PNPM_BIN）支持根目录 pnpm.cmd 与
+    //    「root/pnpm/bin/pnpm.cjs」全局根布局（旧版全局 node_modules 根识别口径）。
+    const QByteArray oldPnpmBin = qgetenv("DSH_PNPM_BIN");
+    QString err;
+    const QString hintDir = mkdir(QStringLiteral("hint"));
+    const QString hintCmd = mkfile(QStringLiteral("hint/pnpm.cmd"), "@echo off\r\n");
+    qputenv("DSH_PNPM_BIN", hintDir.toLocal8Bit());
+    const QStringList hintResolved = dshbridge::resolvePnpmCommand(QString(), &err);
+    QVERIFY(!hintResolved.isEmpty());
+    QCOMPARE(QFileInfo(hintResolved.last()).canonicalFilePath(),
+             QFileInfo(hintCmd).canonicalFilePath());
+
+    const QString modulesRoot = mkdir(QStringLiteral("global/node_modules"));
+    const QString rootCli = mkfile(QStringLiteral("global/node_modules/pnpm/bin/pnpm.cjs"),
+                                   "// pnpm");
+    qputenv("DSH_PNPM_BIN", modulesRoot.toLocal8Bit());
+    const QStringList rootResolved = dshbridge::resolvePnpmCommand(QString(), &err);
+    QVERIFY(!rootResolved.isEmpty());
+    QCOMPARE(QFileInfo(rootResolved.last()).canonicalFilePath(),
+             QFileInfo(rootCli).canonicalFilePath());
+    if (oldPnpmBin.isNull())
+        qunsetenv("DSH_PNPM_BIN");
+    else
+        qputenv("DSH_PNPM_BIN", oldPnpmBin);
 }
 
 QTEST_MAIN(TestCore)

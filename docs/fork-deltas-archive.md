@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 388 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 389 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -401,6 +401,7 @@
 | R56 / 12-27 · C++（Qt 6.12）重构 M4-T126——对话窗靠宠打开 / 跟随布局（4.4.213） | 2026-12-27 | R56 对话窗靠宠打开 / 跟随布局（4.4.213） | v4.4.213 |
 | R57 / 12-27 · C++（Qt 6.12）重构 M4-T127——右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214） | 2026-12-27 | R57 右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214） | v4.4.214 |
 | R58 / 12-27 · C++（Qt 6.12）重构 M4-T128——气泡平滑移动 / 翻页淡入淡出 / 呼吸轮廓校正（4.4.215） | 2026-12-27 | R58 气泡平滑移动 / 翻页淡入淡出 / 呼吸轮廓校正（4.4.215） | v4.4.215 |
+| R59 / 12-27 · C++（Qt 6.12）重构 M4-T129——DSH 桥接增强 PATH 发现（4.4.216） | 2026-12-27 | R59 DSH 桥接增强 PATH 发现（4.4.216） | v4.4.216 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3204,6 +3205,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **呼吸轮廓校正**：`core/BubbleStyle` 新增 `breathMainPath/breathSurfacePath` 与 `SpeechBubble::paintEvent` 共用同一呼吸轮廓几何；`SpeechBubble::moveAnchor` 在 `bubbleRectForAnchor` 后补旧版 `_place` 两条修正：气泡高过整块可用区时顶边贴 `avail.top()`；呼吸样式 `rect.bottom() < anchor.top()` 时按绘制轮廓包围盒底边算 `visual_gap=7` 重定顶边并夹进可用区，不再把底部透明留白算进间距。
 - **既有测试同步**：`speechBubblePaginatesLongText` 固定停留改 300ms（>淡入淡出 260ms）并轮询圆点切换与动画收尾；`proactiveAgentMenusAndDisplayTweaks` 缩放锚点断言改为轮询等待 260ms 滑动；`legacyParityRound57P2C` 在 `sendEvent` 前取角色可见轮廓，避免播放中的待机帧在回调时漂移 1px。
 - **测试与验证**：`test_core` 新增 `legacyParityRound58P2D`（呼吸轮廓包围盒底边、真实气泡 `visual_gap=7` 落位、平滑滑动/直移、真实长文翻页淡出→换字圆点→淡入与中途换内容打断复位）；全量构建通过；十二套 QtTest **327 passed / 0 failed / 4 skipped**（176/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.215、`cpp/CMakeLists.txt` 0.15.115 与 `test_core` 版本断言同步。
+
+### ▌R59 · DSH 桥接增强 PATH 发现（4.4.216）
+
+**R59 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T129——DSH 桥接增强 PATH 发现（4.4.216）**。用户口径「按你的顺序逐个做吧」（承接 R55–R58，第十一轮只读差集排查 P2 项「DSH 桥接增强 PATH 发现」；对齐旧版 `pet/node_runtime.py::augmented_path` / `global_node_modules_roots` 与 `pet/agent_link/__init__.py::_package_roots` / `_find_pnpm_cli`）：
+
+- **纯函数发现层**：新增 `core/NodeRuntime.{h,cpp}`，移植旧版 `node_runtime.py`：`envGet` 大小写不敏感回退、`expandWindowsVars` 有界多轮 `%VAR%` 展开、`splitPathEntries` / `dedupePathEntries`、`windowsExtraBinDirs`（nvm-windows `NVM_HOME/NVM_DIR/NVM_SYMLINK` + `%APPDATA%\nvm` 版本目录、fnm、volta、bun、pnpm、`ProgramFiles/nodejs`、`%APPDATA%\npm`、`LOCALAPPDATA/pnpm|Volta/bin|Yarn/bin`、`.bun/bin`、scoop/choco）、`posixExtraBinDirs`（Homebrew/usr/local/linuxbrew + home bin + nvm/fnm/volta/bun/pnpm/asdf）、`staticNodeModulesRoots` / `globalNodeModulesRoots`（全局 node_modules：nvm/volta/fnm/pnpm global/Yarn/bun 等，存在才返回）、`augmentedPathEntries`（POSIX 额外目录前置；Windows 进程 PATH 优先 → 注册表 PATH → 包管理器目录，大小写不敏感去重且只收存在目录）。
+- **Windows 注册表**：`windowsRegistryEnv` 用 Win32 `RegEnumValueW` 读 HKCU/HKLM 环境键最新值（`KEY_READ`，只认字符串类型）并按「注册表值 + 进程环境（进程覆盖）」展开 `%VAR%`；`windowsRegistryPathEntries` 展开最新 Path；非 Windows 返回空。
+- **DshBridge 接线**：`pathEntries()` 改用 `NodeRuntime::augmentedPathEntries()`；`findExecutable` / `resolvePnpmCommand` / `extraRoots` 用增强 PATH 发现 node/pnpm 并纳入 `_package_roots` 口径（pnpm/npm/node 本体与父目录 + 规范路径、全局 node_modules 根、env 目录与 nvm 版本目录）；`cliCandidatesInRoot` 补齐 `node_modules/pnpm/{bin,dist}`、`lib/node_modules/pnpm/{bin,dist}`、`pnpm/{bin,dist}` 全局根布局；手动指定目录经 `cliCandidatesInRoot` + 根下 JS 入口解析；`runProcess` 子进程环境继承增强 PATH（GUI 进程旧环境块缺 nvm/pnpm 目录时 pnpm.cmd 内部仍能找到 node）。
+- **测试与验证**：`test_core` 新增 `legacyParityRound59P2E`（`%VAR%` 展开/切分/大小写去重、Windows 包管理器与版本管理器目录只收存在项、增强 PATH 进程→注册表→管理器顺序、POSIX 前置与失效 `NVM_DIR`/`FNM_DIR` 回落默认布局、Windows/POSIX 全局 node_modules 根、`DSH_PNPM_BIN` 根目录 `pnpm.cmd` 与 `pnpm/bin/pnpm.cjs` 布局解析）；全量构建通过；十二套 QtTest **328 passed / 0 failed / 4 skipped**（177/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.216、`cpp/CMakeLists.txt` 0.15.116 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

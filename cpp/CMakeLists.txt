@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 0.15.115
+    VERSION 0.15.116
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -231,6 +231,8 @@ add_library(pet_cpp_core STATIC
     src/core/ClientVersion.h.in
     src/core/DshBridge.cpp
     src/core/DshBridge.h
+    src/core/NodeRuntime.cpp
+    src/core/NodeRuntime.h
     src/core/SessionGuard.cpp
     src/core/SessionGuard.h
     src/core/ModelAccessTracker.cpp

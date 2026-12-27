@@ -1,4 +1,5 @@
 #include "core/DshBridge.h"
+#include "core/NodeRuntime.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -9,9 +10,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QStandardPaths>
 
 namespace pet::dshbridge {
 
@@ -55,7 +56,10 @@ QString packageVersion(const QString &dir) {
 }
 
 QStringList pathEntries() {
-    return qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    // 旧版 node_runtime.augmented_path 口径：GUI 桌宠继承的 PATH 常缺
+    // nvm / nvm-windows / fnm / volta / bun / scoop / choco 等目录；Windows
+    // 还会补注册表最新 PATH（进程环境块是登录时缓存）。
+    return noderuntime::augmentedPathEntries();
 }
 
 QString findExecutable(const QStringList &names) {
@@ -100,7 +104,10 @@ QStringList cliCandidatesInRoot(const QString &root) {
             out.append(bin.absoluteFilePath());
     }
     for (const QString &sub : {QStringLiteral("node_modules/pnpm/bin"),
-                               QStringLiteral("lib/node_modules/pnpm/bin")}) {
+                               QStringLiteral("lib/node_modules/pnpm/bin"),
+                               QStringLiteral("node_modules/pnpm/dist"),
+                               QStringLiteral("lib/node_modules/pnpm/dist"),
+                               QStringLiteral("pnpm/bin"), QStringLiteral("pnpm/dist")}) {
         for (const QString &name : {QStringLiteral("pnpm.mjs"), QStringLiteral("pnpm.cjs"),
                                     QStringLiteral("pnpm.js")}) {
             const QFileInfo cli(QDir(root).filePath(sub + QLatin1Char('/') + name));
@@ -112,9 +119,40 @@ QStringList cliCandidatesInRoot(const QString &root) {
 }
 
 QStringList extraRoots() {
+    const QHash<QString, QString> env = noderuntime::processEnv();
+    const QString home = QDir::homePath();
+    const bool windows = noderuntime::isWindows();
     QStringList roots;
-    for (const char *var : {"PNPM_HOME", "NVM_SYMLINK", "NVM_HOME", "NVM_DIR", "VOLTA_HOME"}) {
-        const QString value = qEnvironmentVariable(var).trimmed();
+    // 旧版 _package_roots：已找到的 pnpm/npm/node 本身及其父目录 + 全局 node_modules 根。
+    const QStringList toolNames{QStringLiteral("pnpm"), QStringLiteral("npm"),
+                                QStringLiteral("node")};
+    for (const QString &name : toolNames) {
+        QStringList lookup{name};
+        if (windows) {
+            lookup.prepend(name + QStringLiteral(".ps1"));
+            lookup.prepend(name + QStringLiteral(".bat"));
+            lookup.prepend(name + QStringLiteral(".cmd"));
+            lookup.prepend(name + QStringLiteral(".exe"));
+        }
+        const QString found = findExecutable(lookup);
+        if (found.isEmpty())
+            continue;
+        const QFileInfo info(found);
+        roots.append(info.absoluteFilePath());
+        roots.append(info.absolutePath());
+        roots.append(QFileInfo(info.absolutePath()).absolutePath());
+        const QString resolved = info.canonicalFilePath();
+        if (!resolved.isEmpty()) {
+            const QFileInfo canon(resolved);
+            roots.append(canon.absoluteFilePath());
+            roots.append(canon.absolutePath());
+            roots.append(QFileInfo(canon.absolutePath()).absolutePath());
+        }
+    }
+    roots.append(noderuntime::globalNodeModulesRoots(env, home, windows));
+    for (const char *var : {"PNPM_HOME", "NVM_SYMLINK", "NVM_HOME", "NVM_DIR",
+                            "VOLTA_HOME"}) {
+        const QString value = noderuntime::envGet(env, QString::fromLatin1(var)).trimmed();
         if (value.isEmpty())
             continue;
         roots.append(value);
@@ -126,14 +164,7 @@ QStringList extraRoots() {
                     roots.append(nvm.filePath(sub));
         }
     }
-    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    const QDir home = QDir::home();
-    roots.append(home.filePath(QStringLiteral("AppData/Roaming/npm")));
-    roots.append(home.filePath(QStringLiteral("AppData/Local/pnpm")));
-    roots.append(home.filePath(QStringLiteral(".local/share/pnpm")));
-    if (!appData.isEmpty())
-        roots.append(QDir(appData).filePath(QStringLiteral("npm")));
-    return roots;
+    return noderuntime::dedupePathEntries(roots, false);
 }
 
 QString tailOf(const QString &text, int maxChars = 150) {
@@ -427,11 +458,20 @@ QStringList resolvePnpmCommand(const QString &configuredBin, QString *error) {
             return {};
         QFileInfo info(hint.trimmed());
         if (info.isDir()) {
+            const QString dir = info.absoluteFilePath();
+            for (const QString &candidate : cliCandidatesInRoot(dir)) {
+                const QStringList cmd = commandForCli(candidate);
+                if (!cmd.isEmpty())
+                    return cmd;
+            }
             for (const QString &name : {QStringLiteral("pnpm.mjs"), QStringLiteral("pnpm.cjs"),
                                         QStringLiteral("pnpm.js")}) {
-                const QFileInfo cli(QDir(info.absoluteFilePath()).filePath(QStringLiteral("bin/") + name));
-                if (cli.isFile())
-                    return commandForCli(cli.absoluteFilePath());
+                const QFileInfo cli(QDir(dir).filePath(name));
+                if (cli.isFile()) {
+                    const QStringList cmd = commandForCli(cli.absoluteFilePath());
+                    if (!cmd.isEmpty())
+                        return cmd;
+                }
             }
             return {};
         }
@@ -442,14 +482,9 @@ QStringList resolvePnpmCommand(const QString &configuredBin, QString *error) {
         if (!cmd.isEmpty())
             return cmd;
     }
-    QStringList roots;
-    for (const QString &dir : pathEntries()) {
-        const QStringList found = cliCandidatesInRoot(dir);
-        if (!found.isEmpty())
-            return commandForCli(found.first());
-        roots.append(dir);
-    }
+    QStringList roots = pathEntries();
     roots.append(extraRoots());
+    roots = noderuntime::dedupePathEntries(roots, noderuntime::isWindows());
     for (const QString &root : roots) {
         const QStringList found = cliCandidatesInRoot(root);
         if (!found.isEmpty())
@@ -465,6 +500,15 @@ int runProcess(const QString &program, const QStringList &args,
     QProcess proc;
     proc.setWorkingDirectory(workDir);
     proc.setProcessChannelMode(QProcess::MergedChannels);
+    // 子进程（cmd.exe / node）也拿到增强 PATH：GUI 进程继承的旧环境块里
+    // 可能缺 nvm / pnpm 目录，pnpm.cmd 内部再找 node 才不会断。
+    QProcessEnvironment childEnv = QProcessEnvironment::systemEnvironment();
+    for (const QString &key : childEnv.keys()) {
+        if (key.compare(QStringLiteral("PATH"), Qt::CaseInsensitive) == 0)
+            childEnv.remove(key);
+    }
+    childEnv.insert(QStringLiteral("PATH"), noderuntime::augmentedPath());
+    proc.setProcessEnvironment(childEnv);
     proc.start(program, args, QIODevice::ReadOnly);
     if (!proc.waitForStarted(15000)) {
         if (output != nullptr)
