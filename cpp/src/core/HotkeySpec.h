@@ -40,6 +40,10 @@ QString display(const QString &text);
 /// 从 Qt 按键事件转换（设置页录制用）；不是合法组合返回空串。
 QString fromKeyEvent(int qtKey, Qt::KeyboardModifiers modifiers);
 
+/// 当前系统是否支持系统级全局快捷键（旧版 `hotkeys.is_supported`：仅 Windows）。
+/// 设置页非支持平台显示「不支持」说明并禁用录入，但已配置值仍可保存。
+bool platformSupported();
+
 /// 五个热键动作的固定标识与中文名（与旧 Python `pet/hotkeys.py` 同口径）。
 QStringList actions();
 QString actionLabel(const QString &action);

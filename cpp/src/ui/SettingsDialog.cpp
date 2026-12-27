@@ -1035,17 +1035,41 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
 
         QWidget *hotkeyHost = formHost(this);
         auto *hotkeyForm = new QFormLayout(hotkeyHost);
-        hotkeyForm->addRow(makeHint(
-            QStringLiteral("留空 = 不绑定；需至少一个修饰键（Ctrl/Alt/Shift/Win），F1–F24 可单键。"
-                           "Raw Input 主通道（管理员权限全屏游戏也生效），不可用时自动回退旧通道。")));
+        // 测试接缝：在 Windows 测试里模拟非 Windows 平台（与旧版 is_supported 同口径）。
+        const bool hotkeySupported =
+            hotkey::platformSupported()
+            && !qEnvironmentVariableIsSet("PET_CPP_TEST_HOTKEYS_UNSUPPORTED");
+        if (hotkeySupported) {
+            hotkeyForm->addRow(makeHint(
+                QStringLiteral("留空 = 不绑定；需至少一个修饰键（Ctrl/Alt/Shift/Win），F1–F24 可单键。"
+                               "Raw Input 主通道（管理员权限全屏游戏也生效），不可用时自动回退旧通道。")));
+        } else {
+            hotkeyForm->addRow(makeHint(
+                QStringLiteral("留空 = 不绑定；需至少一个修饰键（Ctrl/Alt/Shift/Win），F1–F24 可单键。")));
+            hotkeyForm->addRow(makeHint(
+                QStringLiteral("（当前系统不支持系统级快捷键：这里可以保存，但不会生效。）")));
+        }
         auto addHotkeyRow = [&](const QString &action, const QString &initial) -> QLineEdit * {
             auto *row = new QWidget(hotkeyHost);
             auto *lay = new QHBoxLayout(row);
             lay->setContentsMargins(0, 0, 0, 0);
             auto *edit = new HotkeyEdit(row);
+            edit->setObjectName(QStringLiteral("hotkeyEdit_") + action);
             edit->setText(hotkey::normalize(initial));
             auto *record = new QPushButton(QStringLiteral("录制"), row);
+            record->setObjectName(QStringLiteral("hotkeyRecord_") + action);
             auto *clear = new QPushButton(QStringLiteral("清除"), row);
+            clear->setObjectName(QStringLiteral("hotkeyClear_") + action);
+            if (!hotkeySupported) {
+                // 非支持平台：保留显示/保存既有值，但禁止录入与清除（旧版 setEnabled(False)）。
+                edit->setEnabled(false);
+                record->setEnabled(false);
+                clear->setEnabled(false);
+                edit->setToolTip(QStringLiteral(
+                    "当前系统不支持系统级快捷键：这里可以保存，但不会生效。"));
+                record->setToolTip(edit->toolTip());
+                clear->setToolTip(edit->toolTip());
+            }
             lay->addWidget(edit, 1);
             lay->addWidget(record);
             lay->addWidget(clear);

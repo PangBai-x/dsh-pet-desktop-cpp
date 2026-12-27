@@ -285,6 +285,14 @@ QString fromKeyEvent(int qtKey, Qt::KeyboardModifiers modifiers) {
     return canonical(mods, vk);
 }
 
+bool platformSupported() {
+#ifdef Q_OS_WIN
+    return true;
+#else
+    return false;
+#endif
+}
+
 QStringList actions() {
     return {QStringLiteral("look_screen"), QStringLiteral("screen_capture"),
             QStringLiteral("voice_record"), QStringLiteral("voice_send"),

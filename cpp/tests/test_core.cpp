@@ -533,6 +533,8 @@ private slots:
     void legacyParityRound52P3D();
     // 4.4.210 第十三轮旧版差距收尾：右键语音报时/节日提醒开关标签按状态翻转
     void legacyParityRound53P3E();
+    // 4.4.211 第十三轮旧版差距收尾：非 Windows 快捷键不支持提示与录入禁用
+    void legacyParityRound54P3F();
 };
 
 void TestCore::initTestCase() {
@@ -2277,7 +2279,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.110"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.111"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15334,6 +15336,91 @@ void TestCore::legacyParityRound53P3E() {
     QVERIFY2(f1.isEmpty(), qPrintable(f1));
     const QString f2 = openAndCheck(false, true);
     QVERIFY2(f2.isEmpty(), qPrintable(f2));
+}
+
+
+void TestCore::legacyParityRound54P3F() {
+    using namespace pet;
+    const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT))
+                               .filePath(QStringLiteral("assets"));
+    const QStringList actions = hotkey::actions();
+    QCOMPARE(actions.size(), 5);
+#ifdef Q_OS_WIN
+    QVERIFY(hotkey::platformSupported());
+#else
+    QVERIFY(!hotkey::platformSupported());
+#endif
+    qunsetenv("PET_CPP_TEST_HOTKEYS_UNSUPPORTED");
+
+    // 支持平台：控件可编辑，没有「不支持」提示。
+    {
+        Config cfg = Config::defaults();
+        SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                              assets, cfg);
+        for (const QString &action : actions) {
+            auto *edit = dialog.findChild<QLineEdit *>(QStringLiteral("hotkeyEdit_") + action);
+            auto *record = dialog.findChild<QPushButton *>(
+                QStringLiteral("hotkeyRecord_") + action);
+            auto *clear = dialog.findChild<QPushButton *>(
+                QStringLiteral("hotkeyClear_") + action);
+            QVERIFY(edit != nullptr && record != nullptr && clear != nullptr);
+            QVERIFY(edit->isEnabled());
+            QVERIFY(record->isEnabled());
+            QVERIFY(clear->isEnabled());
+        }
+        bool hasUnsupportedHint = false;
+        for (QLabel *label : dialog.findChildren<QLabel *>()) {
+            if (label->text().contains(QStringLiteral("当前系统不支持系统级快捷键")))
+                hasUnsupportedHint = true;
+        }
+        QVERIFY(!hasUnsupportedHint);
+    }
+
+    // 模拟非 Windows 平台：显示不支持提示、五个录入框与按钮全部禁用，既有值仍保存。
+    {
+        qputenv("PET_CPP_TEST_HOTKEYS_UNSUPPORTED", "1");
+        Config cfg = Config::defaults();
+        cfg.hotkeyLookScreen = QStringLiteral("Ctrl+Alt+P");
+        cfg.hotkeyVoiceRecord = QStringLiteral("F9");
+        SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                              assets, cfg);
+        for (const QString &action : actions) {
+            auto *edit = dialog.findChild<QLineEdit *>(QStringLiteral("hotkeyEdit_") + action);
+            auto *record = dialog.findChild<QPushButton *>(
+                QStringLiteral("hotkeyRecord_") + action);
+            auto *clear = dialog.findChild<QPushButton *>(
+                QStringLiteral("hotkeyClear_") + action);
+            QVERIFY(edit != nullptr && record != nullptr && clear != nullptr);
+            QVERIFY(!edit->isEnabled());
+            QVERIFY(!record->isEnabled());
+            QVERIFY(!clear->isEnabled());
+            QVERIFY(edit->toolTip().contains(QStringLiteral("当前系统不支持")));
+        }
+        auto *lookEdit = dialog.findChild<QLineEdit *>(QStringLiteral("hotkeyEdit_look_screen"));
+        auto *recEdit = dialog.findChild<QLineEdit *>(QStringLiteral("hotkeyEdit_voice_record"));
+        QVERIFY(lookEdit != nullptr && recEdit != nullptr);
+        QCOMPARE(lookEdit->text(), QStringLiteral("Ctrl+Alt+P"));
+        QCOMPARE(recEdit->text(), QStringLiteral("F9"));
+        bool hasUnsupportedHint = false;
+        for (QLabel *label : dialog.findChildren<QLabel *>()) {
+            if (label->text()
+                == QStringLiteral("（当前系统不支持系统级快捷键：这里可以保存，但不会生效。）"))
+                hasUnsupportedHint = true;
+        }
+        QVERIFY(hasUnsupportedHint);
+        Config captured;
+        bool applied = false;
+        QObject::connect(&dialog, &SettingsDialog::settingsApplied,
+                         [&](const Config &c) {
+                             captured = c;
+                             applied = true;
+                         });
+        dialog.accept();
+        QVERIFY(applied);
+        QCOMPARE(captured.hotkeyLookScreen, QStringLiteral("Ctrl+Alt+P"));
+        QCOMPARE(captured.hotkeyVoiceRecord, QStringLiteral("F9"));
+    }
+    qunsetenv("PET_CPP_TEST_HOTKEYS_UNSUPPORTED");
 }
 
 QTEST_MAIN(TestCore)
