@@ -516,8 +516,11 @@ private slots:
     void legacyParityRound44P1();
     // 4.4.202 第十三轮旧版差距收尾：多待机动画池 / 抛掷飞行加速 / GIF 逐帧延时 / manifest 分类与扁平目录
     void legacyParityRound45P2A();
-    // 4.4.203 第十三轮旧版差距收尾：功能激活设置进程冻结/待生效预览/设置页投影与写回
+    // 4.4.204 第十三轮旧版差距收尾：聊天窗经典模式/会话管理/批量删除/无边框自绘标题栏与缩放
+// 4.4.203 第十三轮旧版差距收尾：功能激活设置进程冻结/待生效预览/设置页投影与写回
     void legacyParityRound46P2B();
+    // 4.4.204 第十三轮旧版差距收尾：聊天窗无边框标题栏/边缘缩放/最小化/会话管理与批量删除
+    void legacyParityRound47P2C();
 };
 
 void TestCore::initTestCase() {
@@ -2262,7 +2265,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.103"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.104"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -14640,6 +14643,143 @@ void TestCore::legacyParityRound46P2B() {
                         QStringList{QStringLiteral("file_interpret"), QStringLiteral("vision"),
                                     QStringLiteral("proactive"), QStringLiteral("agent_link"),
                                     QStringLiteral("live")}));
+}
+
+void TestCore::legacyParityRound47P2C() {
+    using namespace pet;
+    const uitheme::Theme theme = uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {});
+    ChatWindow chat(theme);
+
+    // ── 1) 无边框窗口 + 自绘标题栏（最小化/关闭/拖动/双击最大化）──
+    QVERIFY(chat.windowFlags().testFlag(Qt::FramelessWindowHint));
+    auto *header = chat.findChild<QFrame *>(QStringLiteral("chatHeader"));
+    auto *minimize = chat.findChild<QPushButton *>(QStringLiteral("window-minimize-button"));
+    auto *close = chat.findChild<QPushButton *>(QStringLiteral("window-close-button"));
+    QVERIFY(header != nullptr && minimize != nullptr && close != nullptr);
+    QCOMPARE(minimize->toolTip(), QStringLiteral("最小化"));
+    QCOMPARE(close->toolTip(), QStringLiteral("关闭"));
+    QVERIFY(chat.sizeGrip());
+
+    chat.move(120, 120);
+    chat.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&chat));
+    minimize->click();
+    QTRY_VERIFY_WITH_TIMEOUT(chat.isMinimized(), 1000);
+    chat.showNormal();
+    QTest::qWait(40);
+
+    // 标题栏拖动窗口；双击切换最大化/还原。
+    chat.move(120, 120);
+    QTest::qWait(20);
+    const QPoint beforeDrag = chat.pos();
+    const QPoint grab(60, header->height() / 2);
+    QTest::mousePress(header, Qt::LeftButton, Qt::NoModifier, grab);
+    QTest::mouseMove(header, grab + QPoint(45, 25));
+    QTest::mouseRelease(header, Qt::LeftButton, Qt::NoModifier, grab + QPoint(45, 25));
+    QVERIFY2(chat.pos().x() >= beforeDrag.x() + 35 && chat.pos().y() >= beforeDrag.y() + 15,
+             qPrintable(QStringLiteral("%1,%2 -> %3,%4")
+                            .arg(beforeDrag.x()).arg(beforeDrag.y())
+                            .arg(chat.pos().x()).arg(chat.pos().y())));
+    const QPoint normalPos = chat.pos();
+    const QSize normalSize = chat.size();
+    QTest::mouseDClick(header, Qt::LeftButton, Qt::NoModifier, grab);
+    QTRY_VERIFY_WITH_TIMEOUT(chat.isMaximized(), 1000);
+    QTest::mouseDClick(header, Qt::LeftButton, Qt::NoModifier, grab);
+    QTRY_VERIFY_WITH_TIMEOUT(!chat.isMaximized(), 1000);
+    chat.showNormal();
+    chat.setGeometry(QRect(normalPos, normalSize));
+    QTest::qWait(20);
+
+    // ── 2) 无边框边缘缩放（右缘拖宽 / 左缘拖宽保右边界）──
+    chat.setGeometry(QRect(QPoint(120, 120), QSize(700, 700)));
+    QTest::qWait(20);
+    const int widthBefore = chat.width();
+    QTest::mousePress(&chat, Qt::LeftButton, Qt::NoModifier, QPoint(chat.width() - 4, 350));
+    QTest::mouseMove(&chat, QPoint(chat.width() + 36, 350));
+    QTest::mouseRelease(&chat, Qt::LeftButton, Qt::NoModifier, QPoint(chat.width() + 36, 350));
+    QVERIFY2(chat.width() >= widthBefore + 28,
+             qPrintable(QStringLiteral("%1 -> %2").arg(widthBefore).arg(chat.width())));
+    chat.setGeometry(QRect(QPoint(120, 120), QSize(700, 700)));
+    QTest::qWait(20);
+    const int rightBefore = chat.geometry().right();
+    const int leftWidthBefore = chat.width();
+    QTest::mousePress(&chat, Qt::LeftButton, Qt::NoModifier, QPoint(4, 350));
+    QTest::mouseMove(&chat, QPoint(-36, 350));
+    QTest::mouseRelease(&chat, Qt::LeftButton, Qt::NoModifier, QPoint(-36, 350));
+    QVERIFY(chat.width() >= leftWidthBefore + 28);
+    QCOMPARE(chat.geometry().right(), rightBefore);
+
+    // ── 3) 会话管理控件（modern 侧栏 / classic 顶栏）与 DSH 投影提示 ──
+    chat.setProjectedSessions(
+        {ProjectedSession{QStringLiteral("pet-ai"), QStringLiteral("s1"),
+                          QStringLiteral("AI 会话 1"), QStringLiteral("我的档")},
+         ProjectedSession{QStringLiteral("pet-files"), QStringLiteral("s2"),
+                          QStringLiteral("文件会话"), QStringLiteral("我的档")}});
+    chat.switchToSession(QStringLiteral("pet-ai"), QStringLiteral("s1"));
+    QCOMPARE(chat.activeSessionId(), QStringLiteral("s1"));
+    auto *status = chat.findChild<QLabel *>(QStringLiteral("chatNotice"));
+    auto *sidebarRename = chat.findChild<QPushButton *>(QStringLiteral("chatRenameSessionButton"));
+    auto *sidebarDelete = chat.findChild<QPushButton *>(QStringLiteral("chatDeleteSessionButton"));
+    auto *sidebarClear = chat.findChild<QPushButton *>(QStringLiteral("chatClearSessionButton"));
+    QVERIFY(status != nullptr);
+    QVERIFY(sidebarRename != nullptr && sidebarDelete != nullptr && sidebarClear != nullptr);
+    QCOMPARE(sidebarDelete->toolTip(), QStringLiteral("删除当前会话"));
+    QCOMPARE(sidebarClear->toolTip(), QStringLiteral("清空当前会话"));
+    sidebarRename->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
+    sidebarDelete->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
+    sidebarClear->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：清空请在 DSH 里做"));
+
+    // classic：顶栏四个会话管理按钮 + 右下角 QSizeGrip。
+    chat.setUiStyle(QStringLiteral("classic"));
+    auto *classicNew = chat.findChild<QPushButton *>(QStringLiteral("chatNewSessionButton"));
+    auto *classicRename = chat.findChild<QPushButton *>(QStringLiteral("chatRenameSessionButtonClassic"));
+    auto *classicDelete = chat.findChild<QPushButton *>(QStringLiteral("chatDeleteSessionButtonClassic"));
+    auto *classicClear = chat.findChild<QPushButton *>(QStringLiteral("chatClearSessionButtonClassic"));
+    QVERIFY(classicNew != nullptr && classicRename != nullptr && classicDelete != nullptr
+            && classicClear != nullptr);
+    QVERIFY(classicNew->isVisibleTo(&chat));
+    QVERIFY(classicDelete->isVisibleTo(&chat));
+    QVERIFY(chat.sizeGrip()->isVisibleTo(&chat));
+    classicNew->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档创建：在 DSH 里新建档即可开新对话"));
+    classicRename->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
+    classicDelete->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
+    classicClear->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：清空请在 DSH 里做"));
+    chat.setUiStyle(QStringLiteral("modern"));
+    QVERIFY(!chat.sizeGrip()->isVisibleTo(&chat));
+
+    // 批量管理新增「删除」按钮：随选择启用，点击给出 DSH 管理提示且保留批量状态。
+    auto *list = chat.findChild<QListWidget *>(QStringLiteral("chatSessionList"));
+    auto *manage = chat.findChild<QPushButton *>(QStringLiteral("chatBatchManageButton"));
+    auto *batchPin = chat.findChild<QPushButton *>(QStringLiteral("chatBatchPinButton"));
+    auto *batchDelete = chat.findChild<QPushButton *>(QStringLiteral("chatBatchDeleteButton"));
+    QVERIFY(list != nullptr && manage != nullptr && batchPin != nullptr && batchDelete != nullptr);
+    manage->click();
+    QVERIFY(!batchDelete->isEnabled());
+    int selected = 0;
+    for (int row = 0; row < list->count() && selected < 2; ++row) {
+        QListWidgetItem *item = list->item(row);
+        if (item != nullptr && !item->data(Qt::UserRole + 1).toString().isEmpty()) {
+            item->setSelected(true);
+            ++selected;
+        }
+    }
+    QCOMPARE(selected, 2);
+    QVERIFY(batchDelete->isEnabled());
+    status->clear();
+    batchDelete->click();
+    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
+    QVERIFY(manage->isChecked());
+
+    // 关闭按钮收窗。
+    close->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!chat.isVisible(), 1000);
 }
 
 QTEST_MAIN(TestCore)

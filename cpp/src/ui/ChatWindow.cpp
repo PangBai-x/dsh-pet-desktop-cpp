@@ -35,6 +35,8 @@
 #include <QStringDecoder>
 #include <QSet>
 #include <QShowEvent>
+#include <QSizeGrip>
+#include <QHoverEvent>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTextCursor>
@@ -268,16 +270,67 @@ private:
     QPushButton *m_remove = nullptr;
 };
 
+/// 独立聊天窗自绘标题栏（旧版 widgets.py::ChatTitleBar）：无边框窗口拖动 +
+/// 双击最大化/还原；标题栏内的按钮（最小化/关闭）自行接收事件不冒泡到拖动。
+class ChatTitleBar : public QFrame {
+public:
+    explicit ChatTitleBar(QWidget *parent = nullptr) : QFrame(parent) {}
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton) {
+            m_dragOffset = event->globalPosition().toPoint()
+                           - window()->frameGeometry().topLeft();
+            m_dragging = true;
+            event->accept();
+            return;
+        }
+        QFrame::mousePressEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if (m_dragging) {
+            window()->move(event->globalPosition().toPoint() - m_dragOffset);
+            event->accept();
+            return;
+        }
+        QFrame::mouseMoveEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        m_dragging = false;
+        m_dragOffset = QPoint();
+        QFrame::mouseReleaseEvent(event);
+    }
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton) {
+            QWidget *w = window();
+            if (w->isMaximized())
+                w->showNormal();
+            else
+                w->showMaximized();
+            event->accept();
+            return;
+        }
+        QFrame::mouseDoubleClickEvent(event);
+    }
+
+private:
+    QPoint m_dragOffset;
+    bool m_dragging = false;
+};
+
 }  // namespace
 
 ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     : QDialog(parent), m_theme(theme) {
     applyTheme(m_theme);
     setWindowTitle(QStringLiteral("鲸鱼娘 · 对话"));
-    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    // 无边框自绘标题栏（旧版 widgets.py / legacy_widgets.py：两形态都 FramelessWindowHint）。
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     resize(700, 700);
     setMinimumSize(560, 440);
     setAcceptDrops(true);
+    setMouseTracking(true);
+    setAttribute(Qt::WA_Hover, true);
 
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -298,7 +351,7 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     sessionHeader->addWidget(sessionTitle, 1);
     m_batchManageButton = new QPushButton(QStringLiteral("批量管理"), sidebar);
     m_batchManageButton->setObjectName(QStringLiteral("chatBatchManageButton"));
-    m_batchManageButton->setToolTip(QStringLiteral("多选会话并批量置顶"));
+    m_batchManageButton->setToolTip(QStringLiteral("多选会话并批量置顶 / 删除"));
     m_batchManageButton->setCheckable(true);
     sessionHeader->addWidget(m_batchManageButton);
     sidebarLayout->addLayout(sessionHeader);
@@ -326,12 +379,50 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     batchLayout->setSpacing(6);
     m_batchPinButton = new QPushButton(QStringLiteral("置顶"), m_batchBar);
     m_batchPinButton->setObjectName(QStringLiteral("chatBatchPinButton"));
+    m_batchDeleteButton = new QPushButton(QStringLiteral("删除"), m_batchBar);
+    m_batchDeleteButton->setObjectName(QStringLiteral("chatBatchDeleteButton"));
+    m_batchDeleteButton->setToolTip(QStringLiteral("批量删除所选会话"));
+    m_batchDeleteButton->setEnabled(false);
     m_batchExitButton = new QPushButton(QStringLiteral("退出"), m_batchBar);
     m_batchExitButton->setObjectName(QStringLiteral("chatBatchExitButton"));
     batchLayout->addWidget(m_batchPinButton, 1);
+    batchLayout->addWidget(m_batchDeleteButton, 1);
     batchLayout->addWidget(m_batchExitButton);
     m_batchBar->setVisible(false);
     sidebarLayout->addWidget(m_batchBar);
+    // 会话管理面（旧版 widgets.py sidebar_footer：改名/删除/清空当前会话；DSH 投影下
+    // 点击给可见提示，不在本地删除 DSH 会话）。
+    auto *sidebarFooter = new QFrame(sidebar);
+    sidebarFooter->setObjectName(QStringLiteral("chatSidebarFooter"));
+    auto *footerLayout = new QHBoxLayout(sidebarFooter);
+    footerLayout->setContentsMargins(0, 4, 0, 0);
+    footerLayout->setSpacing(6);
+    auto makeSessionButton = [](const QString &text, const QString &tip,
+                                const QString &accessible, const QString &objectName,
+                                QWidget *parent) {
+        auto *button = new QPushButton(text, parent);
+        button->setObjectName(objectName);
+        button->setToolTip(tip);
+        button->setAccessibleName(accessible);
+        button->setCursor(Qt::PointingHandCursor);
+        return button;
+    };
+    auto *sidebarRename = makeSessionButton(
+        QStringLiteral("改名"), QStringLiteral("重命名当前会话"),
+        QStringLiteral("重命名当前会话"), QStringLiteral("chatRenameSessionButton"), sidebarFooter);
+    auto *sidebarDelete = makeSessionButton(
+        QStringLiteral("删除"), QStringLiteral("删除当前会话"),
+        QStringLiteral("删除当前会话"), QStringLiteral("chatDeleteSessionButton"), sidebarFooter);
+    auto *sidebarClear = makeSessionButton(
+        QStringLiteral("清空"), QStringLiteral("清空当前会话"),
+        QStringLiteral("清空当前会话"), QStringLiteral("chatClearSessionButton"), sidebarFooter);
+    footerLayout->addWidget(sidebarRename, 1);
+    footerLayout->addWidget(sidebarDelete, 1);
+    footerLayout->addWidget(sidebarClear, 1);
+    sidebarLayout->addWidget(sidebarFooter);
+    connect(sidebarRename, &QPushButton::clicked, this, &ChatWindow::renameCurrentSession);
+    connect(sidebarDelete, &QPushButton::clicked, this, &ChatWindow::deleteCurrentSession);
+    connect(sidebarClear, &QPushButton::clicked, this, &ChatWindow::clearCurrentSession);
     root->addWidget(sidebar);
 
     auto *mainArea = new QWidget(this);
@@ -340,8 +431,8 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     mainLayout->setSpacing(0);
     root->addWidget(mainArea, 1);
 
-    // ---- 头部：状态点 + 角色徽标 + 连接信息 ----
-    auto *header = new QFrame(mainArea);
+    // ---- 头部：状态点 + 角色徽标 + 连接信息（自绘标题栏兼拖动句柄）----
+    auto *header = new ChatTitleBar(mainArea);
     header->setObjectName(QStringLiteral("chatHeader"));
     auto *headerLayout = new QVBoxLayout(header);
     headerLayout->setContentsMargins(16, 12, 16, 10);
@@ -370,6 +461,21 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     headerRow->addWidget(m_titleLabel);
     headerRow->addStretch(1);
     headerRow->addWidget(m_connLabel);
+    // 最小化 / 关闭（旧版 modern 标题栏 window-minimize-button / window-close-button）。
+    auto *minimizeButton = new QPushButton(QStringLiteral("–"), header);
+    minimizeButton->setObjectName(QStringLiteral("window-minimize-button"));
+    minimizeButton->setToolTip(QStringLiteral("最小化"));
+    minimizeButton->setAccessibleName(QStringLiteral("最小化聊天窗口"));
+    minimizeButton->setFixedSize(26, 24);
+    auto *closeButton = new QPushButton(QStringLiteral("×"), header);
+    closeButton->setObjectName(QStringLiteral("window-close-button"));
+    closeButton->setToolTip(QStringLiteral("关闭"));
+    closeButton->setAccessibleName(QStringLiteral("关闭聊天窗口"));
+    closeButton->setFixedSize(26, 24);
+    headerRow->addWidget(minimizeButton);
+    headerRow->addWidget(closeButton);
+    connect(minimizeButton, &QPushButton::clicked, this, &QWidget::showMinimized);
+    connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
     headerLayout->addLayout(headerRow);
     m_sessionLabel = new QLabel(header);
     m_sessionLabel->setObjectName(QStringLiteral("chatSessionLabel"));
@@ -386,6 +492,31 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     m_sessionCombo = new QComboBox(classicSessionRow);
     m_sessionCombo->setObjectName(QStringLiteral("chatSessionCombo"));
     classicSessionLayout->addWidget(m_sessionCombo, 1);
+    auto *classicNew = new QPushButton(QStringLiteral("＋"), classicSessionRow);
+    classicNew->setObjectName(QStringLiteral("chatNewSessionButton"));
+    classicNew->setToolTip(QStringLiteral("新建会话"));
+    classicNew->setAccessibleName(QStringLiteral("新建会话"));
+    classicNew->setFixedWidth(26);
+    auto *classicRename = new QPushButton(QStringLiteral("改名"), classicSessionRow);
+    classicRename->setObjectName(QStringLiteral("chatRenameSessionButtonClassic"));
+    classicRename->setToolTip(QStringLiteral("重命名当前会话"));
+    classicRename->setAccessibleName(QStringLiteral("重命名当前会话"));
+    auto *classicDelete = new QPushButton(QStringLiteral("删除"), classicSessionRow);
+    classicDelete->setObjectName(QStringLiteral("chatDeleteSessionButtonClassic"));
+    classicDelete->setToolTip(QStringLiteral("删除当前会话"));
+    classicDelete->setAccessibleName(QStringLiteral("删除当前会话"));
+    auto *classicClear = new QPushButton(QStringLiteral("清空"), classicSessionRow);
+    classicClear->setObjectName(QStringLiteral("chatClearSessionButtonClassic"));
+    classicClear->setToolTip(QStringLiteral("清空当前会话"));
+    classicClear->setAccessibleName(QStringLiteral("清空当前会话"));
+    classicSessionLayout->addWidget(classicNew);
+    classicSessionLayout->addWidget(classicRename);
+    classicSessionLayout->addWidget(classicDelete);
+    classicSessionLayout->addWidget(classicClear);
+    connect(classicNew, &QPushButton::clicked, this, &ChatWindow::newSession);
+    connect(classicRename, &QPushButton::clicked, this, &ChatWindow::renameCurrentSession);
+    connect(classicDelete, &QPushButton::clicked, this, &ChatWindow::deleteCurrentSession);
+    connect(classicClear, &QPushButton::clicked, this, &ChatWindow::clearCurrentSession);
     classicSessionRow->setVisible(false);
     headerLayout->addWidget(classicSessionRow);
     mainLayout->addWidget(header);
@@ -495,6 +626,12 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     toolRow->addWidget(m_stopRead);
     toolRow->addWidget(m_pinButton);
     toolRow->addWidget(m_followButton);
+    // classic 右下角缩放手柄（旧版 legacy_widgets ChatComposer.grip）。
+    m_sizeGrip = new QSizeGrip(composerArea);
+    m_sizeGrip->setObjectName(QStringLiteral("chatSizeGrip"));
+    m_sizeGrip->setFixedSize(16, 16);
+    m_sizeGrip->setVisible(false);
+    toolRow->addWidget(m_sizeGrip, 0, Qt::AlignBottom);
     composerAreaLayout->addLayout(toolRow);
     mainLayout->addWidget(composerArea);
 
@@ -509,12 +646,15 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
             this, &ChatWindow::setMultiSelectMode);
     connect(m_batchPinButton, &QPushButton::clicked,
             this, &ChatWindow::pinSelectedSessions);
+    connect(m_batchDeleteButton, &QPushButton::clicked,
+            this, &ChatWindow::deleteSelectedSessions);
     connect(m_batchExitButton, &QPushButton::clicked, this, [this]() {
         m_batchManageButton->setChecked(false);
     });
     connect(m_sessionList, &QListWidget::itemSelectionChanged, this, [this]() {
-        m_batchPinButton->setEnabled(m_multiSelectMode &&
-                                     !m_sessionList->selectedItems().isEmpty());
+        const bool enabled = m_multiSelectMode && !m_sessionList->selectedItems().isEmpty();
+        m_batchPinButton->setEnabled(enabled);
+        m_batchDeleteButton->setEnabled(enabled);
     });
     // M4-T44：classic 顶部会话下拉选中 → 映射到 m_sessionList 对应行（下拉 UserRole
     // 存的是列表行号；档名分组头不可选，已排除）。
@@ -1135,6 +1275,8 @@ void ChatWindow::setUiStyle(const QString &style) {
                               && (m_sidebarToggle == nullptr || m_sidebarToggle->isChecked()));
     if (m_classicSessionRow != nullptr)
         m_classicSessionRow->setVisible(classic);
+    if (m_sizeGrip != nullptr)
+        m_sizeGrip->setVisible(classic);
     if (classic) {
         setMinimumSize(380, 620);
         setMaximumSize(560, 980);
@@ -2135,6 +2277,138 @@ void ChatWindow::setMultiSelectMode(bool on) {
                                        : QAbstractItemView::SingleSelection);
     m_batchBar->setVisible(on);
     m_batchPinButton->setEnabled(false);
+    if (m_batchDeleteButton != nullptr)
+        m_batchDeleteButton->setEnabled(false);
+}
+
+void ChatWindow::newSession() {
+    // DSH 投影下会话归 DSH 按档创建（旧版 modern widgets.py::new_session）。
+    showStatus(QStringLiteral("会话由 DSH 按档创建：在 DSH 里新建档即可开新对话"));
+}
+
+void ChatWindow::renameCurrentSession() {
+    if (m_activeSessionId.isEmpty()) {
+        showStatus(QStringLiteral("DSH 会话加载后才能操作"));
+        return;
+    }
+    showStatus(QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
+}
+
+void ChatWindow::deleteCurrentSession() {
+    if (m_activeSessionId.isEmpty()) {
+        showStatus(QStringLiteral("DSH 会话加载后才能操作"));
+        return;
+    }
+    showStatus(QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
+}
+
+void ChatWindow::clearCurrentSession() {
+    if (m_activeSessionId.isEmpty()) {
+        showStatus(QStringLiteral("DSH 会话加载后才能操作"));
+        return;
+    }
+    showStatus(QStringLiteral("会话由 DSH 按档管理：清空请在 DSH 里做"));
+}
+
+void ChatWindow::deleteSelectedSessions() {
+    // 旧版 _delete_sessions：投影模式下不删本地缓存，直接给可见提示并保留批量状态。
+    showStatus(QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
+}
+
+int ChatWindow::resizeEdgeAt(const QPoint &pos) const {
+    constexpr int kEdgeGrip = 8;
+    int edges = 0;
+    if (pos.x() < kEdgeGrip)
+        edges |= 1;
+    else if (pos.x() > width() - kEdgeGrip)
+        edges |= 2;
+    if (pos.y() < kEdgeGrip)
+        edges |= 4;
+    else if (pos.y() > height() - kEdgeGrip)
+        edges |= 8;
+    return edges;
+}
+
+Qt::CursorShape ChatWindow::edgeCursor(int edges) {
+    const bool left = edges & 1;
+    const bool right = edges & 2;
+    const bool top = edges & 4;
+    const bool bottom = edges & 8;
+    if ((left && top) || (right && bottom))
+        return Qt::SizeFDiagCursor;
+    if ((right && top) || (left && bottom))
+        return Qt::SizeBDiagCursor;
+    if (left || right)
+        return Qt::SizeHorCursor;
+    if (top || bottom)
+        return Qt::SizeVerCursor;
+    return Qt::ArrowCursor;
+}
+
+bool ChatWindow::event(QEvent *event) {
+    if (event->type() == QEvent::HoverMove) {
+        const auto *hover = static_cast<QHoverEvent *>(event);
+        setCursor(edgeCursor(resizeEdgeAt(hover->position().toPoint())));
+    } else if (event->type() == QEvent::HoverLeave) {
+        setCursor(Qt::ArrowCursor);
+    }
+    return QDialog::event(event);
+}
+
+void ChatWindow::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) {
+        const int edges = resizeEdgeAt(event->position().toPoint());
+        if (edges != 0) {
+            m_resizeEdges = edges;
+            m_resizeGlobalStart = event->globalPosition().toPoint();
+            m_resizeStartGeometry = geometry();
+            setCursor(edgeCursor(m_resizeEdges));
+            event->accept();
+            return;
+        }
+    }
+    QDialog::mousePressEvent(event);
+}
+
+void ChatWindow::mouseMoveEvent(QMouseEvent *event) {
+    if (m_resizeEdges != 0) {
+        const QRect start = m_resizeStartGeometry;
+        const QPoint delta = event->globalPosition().toPoint() - m_resizeGlobalStart;
+        int x = start.x(), y = start.y(), w = start.width(), h = start.height();
+        if (m_resizeEdges & 1) {
+            x = start.x() + delta.x();
+            w = start.width() - delta.x();
+        }
+        if (m_resizeEdges & 2)
+            w = start.width() + delta.x();
+        if (m_resizeEdges & 4) {
+            y = start.y() + delta.y();
+            h = start.height() - delta.y();
+        }
+        if (m_resizeEdges & 8)
+            h = start.height() + delta.y();
+        w = qMin(qMax(w, minimumWidth()), maximumWidth());
+        h = qMin(qMax(h, minimumHeight()), maximumHeight());
+        if (m_resizeEdges & 1)
+            x = start.right() + 1 - w;
+        if (m_resizeEdges & 4)
+            y = start.bottom() + 1 - h;
+        setGeometry(QRect(x, y, w, h));
+        event->accept();
+        return;
+    }
+    QDialog::mouseMoveEvent(event);
+}
+
+void ChatWindow::mouseReleaseEvent(QMouseEvent *event) {
+    m_resizeEdges = 0;
+    m_resizeStartGeometry = QRect();
+    QDialog::mouseReleaseEvent(event);
+}
+
+void ChatWindow::leaveEvent(QEvent *event) {
+    setCursor(Qt::ArrowCursor);
+    QDialog::leaveEvent(event);
 }
 
 void ChatWindow::pinSelectedSessions() {

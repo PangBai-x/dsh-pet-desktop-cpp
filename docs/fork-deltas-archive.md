@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 376 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 377 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -389,6 +389,7 @@
 | R44 / 12-27 · C++（Qt 6.12）重构 M4-T114——身体框贴边落位 / 菜单编排删除子菜单保留子项 / 并发交互提醒按身份精确收尾（4.4.201） | 2026-12-27 | R44 第十二轮旧版差距 3 项收尾（4.4.201） | v4.4.201 |
 | R45 / 12-27 · C++（Qt 6.12）重构 M4-T115——多待机动画池 / 抛掷飞行动画加速 / GIF 逐帧延时 / manifest 分类与扁平目录兜底（4.4.202） | 2026-12-27 | R45 第十三轮旧版差距 P2 4 项收尾（4.4.202） | v4.4.202 |
 | R46 / 12-27 · C++（Qt 6.12）重构 M4-T116——功能激活层设置进程冻结 / 待生效预览 / 设置页投影与 staged 写回（4.4.203） | 2026-12-27 | R46 第十三轮旧版差距 P2 功能激活设置投影与设置进程冻结（4.4.203） | v4.4.203 |
+| R47 / 12-27 · C++（Qt 6.12）重构 M4-T117——聊天窗经典模式 / 会话管理 / 批量删除 / 无边框自绘标题栏与缩放（4.4.204） | 2026-12-27 | R47 第十三轮旧版差距 P2 聊天窗会话管理 / 经典模式 / 无边框标题栏与缩放（4.4.204） | v4.4.204 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3084,6 +3085,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **主进程启动与独立设置进程接线**：`AppController` 启动判定后只把初始启用集写进内存配置（旧版 `decide_and_freeze` 口径：草稿随下一次自然配置保存落盘，不在启动链主动 `save`）；拉起独立设置进程时把本次冻结快照经 `DSH_PET_FEATURE_SNAPSHOT` 透传（`SettingsProcess::launchDetached` 新增 `extraEnv` 重载，用 `QProcessEnvironment` 注入）；`main.cpp` 的 `--settings` 分支在构造 `SettingsDialog` 前调用 `freezeForSettingsProcess(paths.dataDir)`。
 - **设置页投影与写回（旧版 `settings_features.py` / `modern_settings_dialog.py` / `settings_file_interpret.py`）**：`SettingsDialog` 功能卡片初始勾选改用 `pendingEnabled`（待生效预览与 `isActive` 同源）；功能页 staged 写回按盘上待生效可停用集合比较，仅变化时整值提交并保留盘上未知模块 ID（`makeActivationBlockWithUnknown`），形状损坏且未改动时一字不动；`file_interpret` 未激活时不构造文件解读设置卡片/控件（搜索里自然消失），保存跳过 `fileInterpretEnabled` / `fileInterpretProgressInterval` 两个键（原配置保持）；`agent_link` 未激活时保存跳过整块 `agentLink`（不写 `agent_link`、不触发 `dshBridgeToggleRequested`/hooks）；`live` 功能卡移入「DSH 连接 → 直播弹幕」卡片、`agent_link` 功能卡移入「Agent 联动 → 模块开关」卡片（对齐 D91 业务域归属），`SettingsSectionGuide` 与 `settingsSectionGuide` 计数同步（34 张卡片 + 2 包卡）。
 - **测试与验证**：`test_core` 新增 `legacyParityRound46P2B`（快照/环境变量/待生效预览、主配置待生效集/损坏/未判定/环境变量纯核心与快照冻结且不改盘、设置页文件解读不构造、live/agent 卡片归属页、未知 ID 保留、未激活 agent_link 不写且不改桥接、激活时正常写回）；`settingsSectionGuide` 章节标题与卡片数同步；全量构建通过；`test_core` **164 passed / 0 failed / 1 skipped**（其余十一套沿用同日基线 151 passed / 0 failed / 3 skipped）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.203、`cpp/CMakeLists.txt` 0.15.103 与 `test_core` 版本断言同步。
+
+### ▌R47 · 第十三轮旧版差距 P2 聊天窗会话管理 / 经典模式 / 无边框标题栏与缩放（4.4.204）
+
+**R47 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T117——聊天窗经典模式 / 会话管理 / 批量删除 / 无边框自绘标题栏与缩放（4.4.204）**。用户口径「逐个开始做吧」（承接 R44–R46，第十一轮只读差集排查 P2 项「Chat window classic mode / session management controls / batch delete / frameless chrome」）：
+
+- **无边框自绘标题栏与窗口控制**：`ChatWindow` 改为 `Qt::Window | Qt::FramelessWindowHint`；标题栏换成内部 `ChatTitleBar : QFrame`，左键拖动按 `window()->frameGeometry().topLeft()` 移动窗口，双击左键切换最大化/还原；标题栏右侧新增最小化（`window-minimize-button`，tooltip 最小化，accessible 最小化聊天窗口）与关闭按钮（`window-close-button`，tooltip 关闭，accessible 关闭聊天窗口）。
+- **四边四角缩放与尺寸手柄**：`ChatWindow` 开启鼠标跟踪与 `WA_Hover`，`event()` 的 `HoverMove`/`HoverLeave` 按边缘命中区（8px，左/右/上/下位掩码）切换对应缩放光标；`mousePressEvent`/`mouseMoveEvent`/`mouseReleaseEvent` 计算并限制几何，右/下边锚定用 `start.right() + 1 - w`、`start.bottom() + 1 - h`；输入区右下加 `QSizeGrip`（`chatSizeGrip`），现代模式隐藏、经典模式显示（`setUiStyle`）。
+- **会话管理按钮与批量删除**：新增 slots `newSession` / `renameCurrentSession` / `deleteCurrentSession` / `clearCurrentSession` / `deleteSelectedSessions`；现代侧栏底部 `chatSidebarFooter` 放改名/删除/清空三键，经典模式顶部会话下拉旁放「＋」新建 + 改名/删除/清空四键；未加载会话时状态提示「DSH 会话加载后才能操作」，否则统一提示「会话由 DSH 按档管理：改名/删除/清空请在 DSH 里做」（与 R44 会话右键菜单的 DSH 投影口径一致）；多选工具栏在置顶旁新增删除按钮（`chatBatchDeleteButton`），随选中项启用、退出多选时复位、点击后保留多选并给出 DSH 托管提示，tooltip 更新为「多选会话并批量置顶 / 删除」。
+- **测试与验证**：`test_core` 新增 `legacyParityRound47P2C`（无边框标志、标题栏拖拽移动 / 双击最大化还原、最小化按钮、左右边缘缩放、现代侧栏与经典行会话按钮的 DSH 提示、`QSizeGrip` 现代隐藏/经典显示、批量删除启用与提示/保留多选、关闭按钮隐藏窗口）；全量构建通过；十二套 QtTest **316 passed / 0 failed / 4 skipped**（165/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.204、`cpp/CMakeLists.txt` 0.15.104 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

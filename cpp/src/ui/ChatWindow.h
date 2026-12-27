@@ -26,6 +26,7 @@ class QMimeData;
 class QMouseEvent;
 class QPushButton;
 class QScrollArea;
+class QSizeGrip;
 class QStackedWidget;
 class QVBoxLayout;
 
@@ -217,11 +218,20 @@ public:
     void setSpeakingBubbleText(const QString &text);
     bool readAloudEnabled() const;
     bool stopReadEnabled() const;
+    /// classic 风格右下角缩放手柄（测试/样式对齐用）。
+    QSizeGrip *sizeGrip() const { return m_sizeGrip; }
 
 public slots:
     void submitInput();
     /// M4-T67：批量置顶当前多选的会话并退出批量模式。
     void pinSelectedSessions();
+    /// 会话管理面（旧版 widgets.py / legacy_widgets.py）：DSH 投影下给可见提示，
+    /// 不在本地伪造新建/删除/改名/清空（会话归 DSH 按档管理）。
+    void newSession();
+    void renameCurrentSession();
+    void deleteCurrentSession();
+    void clearCurrentSession();
+    void deleteSelectedSessions();
 
 private slots:
     void onSessionContextMenu(const QPoint &pos);
@@ -261,6 +271,12 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
+    // 无边框窗口边缘缩放（旧版 widgets.py _edge_at / mousePress/Move/Release）。
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    bool event(QEvent *event) override;
 
 private:
     /// 会话视图：气泡宿主 + 行布局 + 空态标签。
@@ -323,6 +339,7 @@ private:
     QLabel *m_sessionEmpty = nullptr;
     QPushButton *m_batchManageButton = nullptr;
     QPushButton *m_batchPinButton = nullptr;
+    QPushButton *m_batchDeleteButton = nullptr;
     QPushButton *m_batchExitButton = nullptr;
     QFrame *m_batchBar = nullptr;
     bool m_multiSelectMode = false;
@@ -376,7 +393,13 @@ private:
     QFrame *m_sidebar = nullptr;          ///< 左侧会话列表容器（classic 隐藏）
     QWidget *m_classicSessionRow = nullptr;  ///< classic 顶部会话选择行（含标签）
     QComboBox *m_sessionCombo = nullptr;  ///< classic 顶部会话下拉（与侧栏同源）
+    QSizeGrip *m_sizeGrip = nullptr;  ///< classic 右下角缩放手柄（旧版 ChatComposer.grip）
     void syncSessionCombo();
+    int m_resizeEdges = 0;
+    QPoint m_resizeGlobalStart;
+    QRect m_resizeStartGeometry;
+    int resizeEdgeAt(const QPoint &pos) const;
+    static Qt::CursorShape edgeCursor(int edges);
 };
 
 }  // namespace pet
