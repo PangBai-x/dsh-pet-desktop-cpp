@@ -3,12 +3,16 @@
 #include "core/CharacterPack.h"
 #include "core/CharacterRoots.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+
+#include <cmath>
+#include <limits>
 
 namespace pet {
 
@@ -72,6 +76,77 @@ void loadNoMirror(const QString &dir, QSet<QString> *out) {
         if (value.isString())
             out->insert(value.toString());
     }
+}
+
+/// 世代目录戳：`<stem>.g<12 hex>`（旧版 `stamp_from_name`；`.tmp` 等后缀拒收）。
+QString genStampFromName(const QString &name) {
+    const int infix = name.lastIndexOf(QStringLiteral(".g"));
+    if (infix <= 0)
+        return QString();
+    const QString tail = name.mid(infix + 2);
+    if (tail.size() != 12)
+        return QString();
+    for (const QChar ch : tail) {
+        if (!ch.isDigit() && !(ch.toLower() >= QLatin1Char('a')
+                               && ch.toLower() <= QLatin1Char('f')))
+            return QString();
+    }
+    return tail.toLower();
+}
+
+/// 递归扫 frameseq 根：`{基础目录(不含源扩展名): [世代目录]}`；世代目录内部不再下钻。
+void scanGenerationDirs(const QString &dirPath, QHash<QString, QStringList> *out) {
+    const QDir dir(dirPath);
+    const QFileInfoList subdirs =
+        dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &sub : subdirs) {
+        const QString name = sub.fileName();
+        const QString stamp = genStampFromName(name);
+        if (!stamp.isEmpty()) {
+            const QString baseName = name.left(name.size() - 2 - 12);
+            const QString baseKey = QDir::cleanPath(
+                QDir(sub.absolutePath()).filePath(baseName));
+            (*out)[baseKey].append(QDir::cleanPath(sub.absoluteFilePath()));
+            continue;
+        }
+        scanGenerationDirs(sub.absoluteFilePath(), out);
+    }
+}
+
+bool isSha256Hex(const QString &text) {
+    if (text.size() != 64)
+        return false;
+    for (const QChar ch : text) {
+        const QChar lower = ch.toLower();
+        if (!lower.isDigit() && !(lower >= QLatin1Char('a') && lower <= QLatin1Char('f')))
+            return false;
+    }
+    return true;
+}
+
+QString sha256File(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return QString();
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    while (!file.atEnd()) {
+        const QByteArray chunk = file.read(1 << 20);
+        if (chunk.isEmpty() && file.error() != QFileDevice::NoError)
+            return QString();
+        hash.addData(chunk);
+    }
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+QString readShaField(const QJsonObject &meta) {
+    const QJsonValue value = meta.value(QStringLiteral("source_sha256"));
+    return value.isString() ? value.toString().toLower() : QString();
+}
+
+int framesOnDisk(const QString &dir) {
+    const QFileInfoList infos =
+        QDir(dir).entryInfoList(QStringList{QStringLiteral("f_*.webp")}, QDir::Files, QDir::Name);
+    return infos.size();
 }
 
 QRect boxFromJson(const QJsonObject &obj, const QString &key) {
@@ -464,6 +539,7 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
     }
     // 文件名含「原地」的移动素材只播姿态、不位移（用户反馈：原地动画带着窗口跑是 bug 观感）。
     demoteInPlaceMoves();
+    adoptFrameseqGenerations();
     loadNoMirror(m_videosDir, &m_noMirror);
 
     // move_strides.json（可选）：每移动动画的步幅与圈内逐帧位移曲线。
@@ -503,6 +579,151 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
         }
     }
     return true;
+}
+
+void CharacterLibrary::adoptFrameseqGenerations() {
+    // 传统 webm 树的内置/导入角色也能吃帧序列世代：目录约定与旧版
+    // `frameseq_provision` / `library.rescan_frameseq` 完全一致：
+    //   <videos 的父目录>/frameseq/<相对目录>/<stem>.g<源 sha256 前 12 位>/
+    // 采纳闸门五项同时成立（缺一不可）：目录名带 12 位戳、meta.source_sha256 是
+    // 当前源 webm 的完整 sha256、meta 戳与目录名前缀一致、meta.frames 正整数且
+    // 等于磁盘 f_*.webp 数、meta.encoder == 当前档位串。任何一项不成立 = 回退
+    // WebM 播放（绝不拿旧档/旧源缓存顶替）。先按目录名筛掉无世代的 clip，避免
+    // 给没有缓存的素材白算源哈希。
+    if (m_videosDir.isEmpty())
+        return;
+    const QDir videos(m_videosDir);
+    const QString frameseqRoot =
+        QDir::cleanPath(QDir(videos.absolutePath()).filePath(QStringLiteral("../frameseq")));
+    if (!QDir(frameseqRoot).exists())
+        return;
+    QHash<QString, QStringList> generations;
+    scanGenerationDirs(frameseqRoot, &generations);
+    if (generations.isEmpty())
+        return;
+
+    const QHash<QString, QString> adopted = [&]() {
+        QHash<QString, QString> result;
+        QSet<QString> checked;
+        const auto consider = [&](const QString &sourcePath) {
+            if (sourcePath.isEmpty() || QFileInfo(sourcePath).isDir())
+                return;
+            const QString sourceAbs = QDir::cleanPath(QFileInfo(sourcePath).absoluteFilePath());
+            if (checked.contains(sourceAbs))
+                return;
+            checked.insert(sourceAbs);
+            const QString rel = videos.relativeFilePath(sourceAbs);
+            const QFileInfo relInfo(rel);
+            const QString relNoExt = relInfo.path() == QLatin1String(".")
+                                         ? relInfo.completeBaseName()
+                                         : QDir(relInfo.path()).filePath(relInfo.completeBaseName());
+            const QString baseKey = QDir::cleanPath(QDir(frameseqRoot).filePath(relNoExt));
+            const QStringList gens = generations.value(baseKey);
+            if (gens.isEmpty())
+                return;
+            const QString digest = sha256File(sourceAbs);
+            if (digest.isEmpty())
+                return;
+            const QString expectedDir = QDir::cleanPath(
+                QDir(QFileInfo(baseKey).absolutePath())
+                    .filePath(relInfo.completeBaseName() + QStringLiteral(".g")
+                              + digest.left(12)));
+            if (!gens.contains(expectedDir))
+                return;
+            QFile metaFile(QDir(expectedDir).filePath(QStringLiteral("meta.json")));
+            if (!metaFile.open(QIODevice::ReadOnly))
+                return;
+            const QJsonDocument doc = QJsonDocument::fromJson(metaFile.readAll());
+            if (!doc.isObject())
+                return;
+            const QJsonObject meta = doc.object();
+            if (meta.value(QStringLiteral("encoder")).toString()
+                != QStringLiteral("libwebp lossless (bgra straight, unblend-white-v6)"))
+                return;
+            const QString metaSha = readShaField(meta);
+            if (!isSha256Hex(metaSha) || metaSha != digest)
+                return;
+            // 目录名戳必须与 meta 里的完整 sha 前缀一致（双保险）。
+            if (!metaSha.startsWith(genStampFromName(QFileInfo(expectedDir).fileName())))
+                return;
+            const QJsonValue framesVal = meta.value(QStringLiteral("frames"));
+            if (!framesVal.isDouble())
+                return;
+            const double framesDouble = framesVal.toDouble();
+            if (!std::isfinite(framesDouble) || framesDouble < 1.0
+                || std::floor(framesDouble) != framesDouble
+                || framesDouble > static_cast<double>(std::numeric_limits<int>::max()))
+                return;
+            if (framesOnDisk(expectedDir) != static_cast<int>(framesDouble))
+                return;
+            result.insert(sourceAbs, expectedDir);
+        };
+        for (const CharacterClip &clip : m_idles)
+            consider(clip.path);
+        for (const CharacterClip &clip : m_clicks)
+            consider(clip.path);
+        consider(m_drag.path);
+        for (const CharacterClip &clip : m_turns)
+            consider(clip.path);
+        for (const CharacterClip &clip : m_moves)
+            consider(clip.path);
+        for (const CharacterClip &clip : m_random)
+            consider(clip.path);
+        return result;
+    }();
+    if (adopted.isEmpty())
+        return;
+    // 保留源路径（缩略图/自检/ webm 回退仍认它），只附加 sequencePath；播放层
+    // 通过 playbackPath()/playbackPathFor() 选帧序列目录。
+    const auto apply = [&adopted](QList<CharacterClip> &clips) {
+        for (CharacterClip &clip : clips) {
+            const QString key = QDir::cleanPath(QFileInfo(clip.path).absoluteFilePath());
+            const auto it = adopted.constFind(key);
+            if (it != adopted.constEnd())
+                clip.sequencePath = it.value();
+        }
+    };
+    apply(m_idles);
+    if (!m_idles.isEmpty())
+        m_idle = m_idles.first();
+    apply(m_clicks);
+    if (!m_drag.path.isEmpty()) {
+        const QString key = QDir::cleanPath(QFileInfo(m_drag.path).absoluteFilePath());
+        const auto it = adopted.constFind(key);
+        if (it != adopted.constEnd())
+            m_drag.sequencePath = it.value();
+    }
+    apply(m_turns);
+    apply(m_moves);
+    apply(m_random);
+}
+
+QString CharacterLibrary::playbackPathFor(const QString &sourcePath) const {
+    if (sourcePath.isEmpty())
+        return sourcePath;
+    for (const CharacterClip &clip : m_idles) {
+        if (clip.path == sourcePath)
+            return clip.playbackPath();
+    }
+    for (const CharacterClip &clip : m_clicks) {
+        if (clip.path == sourcePath)
+            return clip.playbackPath();
+    }
+    if (m_drag.path == sourcePath)
+        return m_drag.playbackPath();
+    for (const CharacterClip &clip : m_turns) {
+        if (clip.path == sourcePath)
+            return clip.playbackPath();
+    }
+    for (const CharacterClip &clip : m_moves) {
+        if (clip.path == sourcePath)
+            return clip.playbackPath();
+    }
+    for (const CharacterClip &clip : m_random) {
+        if (clip.path == sourcePath)
+            return clip.playbackPath();
+    }
+    return sourcePath;
 }
 
 bool CharacterLibrary::loadFromPack(const QString &packDir, QString *error) {

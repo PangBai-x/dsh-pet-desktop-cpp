@@ -523,6 +523,8 @@ private slots:
     void legacyParityRound47P2C();
     // 4.4.205 第十三轮旧版差距收尾：live/主动搭话语音绑定气泡、点击锁与「主动搭话」副标题
     void legacyParityRound48P2D();
+    // 4.4.206 第十三轮旧版差距收尾：传统角色 frameseq 世代采纳 / FrameSeqClip meta 24fps+glob 兜底
+    void legacyParityRound49P3A();
 };
 
 void TestCore::initTestCase() {
@@ -2267,7 +2269,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.105"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.106"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -14909,6 +14911,161 @@ void TestCore::legacyParityRound48P2D() {
     QVERIFY(!wlink.bound());
     window.setBubbleSuppressed(false);
     window.bubble()->dismiss();
+}
+
+
+void TestCore::legacyParityRound49P3A() {
+    using namespace pet;
+    const QString encoder = charpack::kEncoderDesc;
+    const auto clean = [](const QString &path) {
+        return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    };
+    const auto writeFrame = [](const QString &path) {
+        QImage img(8, 8, QImage::Format_RGBA8888);
+        img.fill(Qt::transparent);
+        for (int y = 2; y < 6; ++y)
+            for (int x = 2; x < 6; ++x)
+                img.setPixelColor(x, y, QColor(90, 190, 255, 255));
+        return img.save(path, "WEBP");
+    };
+    const auto writeMeta = [](const QString &dir, const QByteArray &content) {
+        QFile f(QDir(dir).filePath(QStringLiteral("meta.json")));
+        if (!f.open(QIODevice::WriteOnly))
+            return false;
+        f.write(content);
+        return true;
+    };
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    // ── 1) FrameSeqClip meta 兜底：缺 meta / 坏 JSON 按 24fps + glob 帧表 ──
+    const QString noMeta = QDir(tmp.path()).filePath(QStringLiteral("seq_no_meta"));
+    QVERIFY(QDir().mkpath(noMeta));
+    QVERIFY(writeFrame(QDir(noMeta).filePath(QStringLiteral("f_0001.webp"))));
+    QVERIFY(writeFrame(QDir(noMeta).filePath(QStringLiteral("f_0002.webp"))));
+    media::FrameSeqClip seq;
+    QString err;
+    QVERIFY2(seq.open(noMeta, &err), qPrintable(err));
+    QCOMPARE(seq.frameCount(), 2);
+    QCOMPARE(seq.info().fps, 24.0);
+    QCOMPARE(seq.info().durationSeconds, 2.0 / 24.0);
+    QImage frame;
+    QVERIFY(seq.decodeNext(&frame));
+    QCOMPARE(frame.size(), QSize(8, 8));
+
+    const QString badMeta = QDir(tmp.path()).filePath(QStringLiteral("seq_bad_meta"));
+    QVERIFY(QDir().mkpath(badMeta));
+    QVERIFY(writeFrame(QDir(badMeta).filePath(QStringLiteral("f_0001.webp"))));
+    QVERIFY(writeFrame(QDir(badMeta).filePath(QStringLiteral("f_0003.webp"))));
+    QVERIFY(writeMeta(badMeta, QByteArrayLiteral("{not-json")));
+    QVERIFY2(seq.open(badMeta, &err), qPrintable(err));
+    QCOMPARE(seq.frameCount(), 2);  // glob f_*.webp 不要求编号连续
+    QCOMPARE(seq.info().fps, 24.0);
+    QVERIFY(seq.decodeNext(&frame));
+
+    const QString badFields = QDir(tmp.path()).filePath(QStringLiteral("seq_bad_fields"));
+    QVERIFY(QDir().mkpath(badFields));
+    QVERIFY(writeFrame(QDir(badFields).filePath(QStringLiteral("f_0001.webp"))));
+    QVERIFY(writeFrame(QDir(badFields).filePath(QStringLiteral("f_0002.webp"))));
+    QVERIFY(writeMeta(badFields, QByteArrayLiteral("{\"fps\":0,\"frames\":\"3\"}")));
+    QVERIFY2(seq.open(badFields, &err), qPrintable(err));
+    QCOMPARE(seq.frameCount(), 2);
+    QCOMPARE(seq.info().fps, 24.0);
+
+    const QString validMeta = QDir(tmp.path()).filePath(QStringLiteral("seq_valid"));
+    QVERIFY(QDir().mkpath(validMeta));
+    QVERIFY(writeFrame(QDir(validMeta).filePath(QStringLiteral("f_0001.webp"))));
+    QVERIFY(writeFrame(QDir(validMeta).filePath(QStringLiteral("f_0002.webp"))));
+    QVERIFY(writeMeta(validMeta, QByteArrayLiteral("{\"fps\":30,\"frames\":2}")));
+    QVERIFY2(seq.open(validMeta, &err), qPrintable(err));
+    QCOMPARE(seq.frameCount(), 2);
+    QCOMPARE(seq.info().fps, 30.0);
+    QCOMPARE(seq.info().durationSeconds, 2.0 / 30.0);
+
+    const QString emptyDir = QDir(tmp.path()).filePath(QStringLiteral("seq_empty"));
+    QVERIFY(QDir().mkpath(emptyDir));
+    QVERIFY(!seq.open(emptyDir, &err));
+    QVERIFY(!err.isEmpty());
+
+    // ── 2) 传统 webm 树采纳 frameseq 世代（内置/导入角色）──
+    const QByteArray encoderBytes = encoder.toUtf8();
+    const auto writeSource = [](const QString &path, const QByteArray &bytes) {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly))
+            return false;
+        f.write(bytes);
+        return true;
+    };
+    const auto shaOf = [](const QByteArray &bytes) {
+        return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    };
+    const auto writeGeneration = [&](const QString &videosRoot, const QString &relWebm,
+                                     const QString &sha, int frames, const QString &enc) {
+        const QString genDir = QDir(videosRoot).filePath(
+            QStringLiteral("../frameseq/") + QFileInfo(relWebm).path() + QLatin1Char('/')
+            + QFileInfo(relWebm).completeBaseName() + QStringLiteral(".g") + sha.left(12));
+        QDir().mkpath(genDir);
+        for (int i = 1; i <= 2; ++i)
+            writeFrame(QDir(genDir).filePath(
+                QStringLiteral("f_%1.webp").arg(i, 4, 10, QLatin1Char('0'))));
+        QJsonObject meta;
+        meta.insert(QStringLiteral("fps"), 24.0);
+        meta.insert(QStringLiteral("frames"), frames);
+        meta.insert(QStringLiteral("encoder"), enc);
+        meta.insert(QStringLiteral("source_sha256"), sha);
+        writeMeta(genDir, QJsonDocument(meta).toJson());
+        return clean(genDir);
+    };
+
+    const QString assets = QDir(tmp.path()).filePath(QStringLiteral("assets"));
+    const QString videos = QDir(assets).filePath(QStringLiteral("characters/dafeiyu/videos"));
+    const QByteArray idleBytes("idle-source-v1");
+    const QString idleRel = QStringLiteral("idle/待机.webm");
+    QVERIFY(writeSource(QDir(videos).filePath(idleRel), idleBytes));
+    const QString idleSha = shaOf(idleBytes);
+    const QString idleGen = writeGeneration(videos, idleRel, idleSha, 2, encoder);
+
+    // 编码档不符（旧档产物）→ 不采纳，回退 webm。
+    const QByteArray clickBytes("click-source-v1");
+    const QString clickRel = QStringLiteral("click/点击.webm");
+    QVERIFY(writeSource(QDir(videos).filePath(clickRel), clickBytes));
+    writeGeneration(videos, clickRel, shaOf(clickBytes), 2, QStringLiteral("old-encoder"));
+
+    // 深层 events/balance 世代（递归映射，随机池 clip 也采纳）。
+    const QByteArray eventBytes("event-source-v1");
+    const QString eventRel = QStringLiteral("events/balance/钱袋.webm");
+    QVERIFY(writeSource(QDir(videos).filePath(eventRel), eventBytes));
+    const QString eventGen = writeGeneration(videos, eventRel, shaOf(eventBytes), 2, encoder);
+
+    // 源换版（stale 世代戳）→ 不采纳，回退 webm。
+    const QByteArray moveBytes("move-source-v1");
+    const QString moveRel = QStringLiteral("move/走.webm");
+    QVERIFY(writeSource(QDir(videos).filePath(moveRel), moveBytes));
+    writeGeneration(videos, moveRel, shaOf(QByteArrayLiteral("move-source-v0")), 2, encoder);
+
+    CharacterLibrary lib;
+    QVERIFY2(lib.load(assets, QStringLiteral("dafeiyu"), &err), qPrintable(err));
+    // 源路径保持不变（缩略图/自检认 webm），sequencePath 指向采纳的世代目录。
+    QCOMPARE(clean(lib.idleClip().path), clean(QDir(videos).filePath(idleRel)));
+    QCOMPARE(clean(lib.idleClip().sequencePath), clean(idleGen));
+    QVERIFY(lib.idleClip().sequencePath.endsWith(QStringLiteral(".g") + idleSha.left(12)));
+    QCOMPARE(clean(lib.idleClip().playbackPath()), clean(idleGen));
+    QCOMPARE(clean(lib.playbackPathFor(lib.idleClip().path)), clean(idleGen));
+    QCOMPARE(lib.clickClips().size(), 1);
+    QCOMPARE(clean(lib.clickClips().first().path), clean(QDir(videos).filePath(clickRel)));
+    QVERIFY(lib.clickClips().first().sequencePath.isEmpty());
+    QCOMPARE(lib.moveClips().size(), 1);
+    QCOMPARE(clean(lib.moveClips().first().path), clean(QDir(videos).filePath(moveRel)));
+    QVERIFY(lib.moveClips().first().sequencePath.isEmpty());
+    bool eventAdopted = false;
+    for (const CharacterClip &clip : lib.randomClips()) {
+        if (clip.name == QStringLiteral("钱袋")) {
+            eventAdopted = (clean(clip.path) == clean(QDir(videos).filePath(eventRel))
+                            && clean(clip.sequencePath) == clean(eventGen));
+        }
+    }
+    QVERIFY(eventAdopted);
 }
 
 QTEST_MAIN(TestCore)

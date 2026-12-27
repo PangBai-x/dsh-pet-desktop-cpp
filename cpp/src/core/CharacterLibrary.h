@@ -14,7 +14,10 @@ namespace pet {
 /// 一个动画片段（中文名 + 绝对路径）。
 struct CharacterClip {
     QString name;
-    QString path;
+    QString path;          ///< 源素材路径（webm/gif 文件，或帧序列角色包的 clip 目录）
+    QString sequencePath;  ///< 传统角色采纳的 frameseq 世代目录；空 = 直接用 path 播放
+    /// 实际播放路径：传统角色命中帧序列世代时走目录（FrameSeqDecoder），否则源路径。
+    QString playbackPath() const { return sequencePath.isEmpty() ? path : sequencePath; }
 };
 
 /// 移动动画的步态数据（`videos/move_strides.json` 每素材一项）。
@@ -95,6 +98,8 @@ public:
     /// 朝右时不做水平镜像，否则文字反着显示。缺文件 / 解析失败 = 空集。
     const QSet<QString> &noMirror() const { return m_noMirror; }
 
+    /// 按源 clip 路径查实际播放路径（命中传统角色 frameseq 世代则返回世代目录）。
+    QString playbackPathFor(const QString &sourcePath) const;
     /// 移动动画步幅（scale=1.0，px）；缺 `move_strides.json` 项时回落 120。
     double moveStride(const QString &clipName) const;
     /// 移动动画圈内逐帧位移曲线；无数据返回空（调用方按线性进度）。
@@ -112,6 +117,9 @@ private:
     void loadPackSidecars(const QString &packDir);
     /// 随机动作池去重追加（同名只留第一条——旧版 acts 按名去重）。
     void appendRandom(const CharacterClip &clip);
+    /// 传统 webm 树的帧序列世代采纳（旧版 `rescan_frameseq`）：按源 sha256 +
+    /// ENCODER_DESC + meta 戳/帧数自洽校验后，把命中 clip 的路径换成世代目录。
+    void adoptFrameseqGenerations();
     /// 「原地」移动素材降级：只播姿态不位移，挪进动作池。
     void demoteInPlaceMoves();
 

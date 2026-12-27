@@ -9,27 +9,20 @@
 #include <QJsonObject>
 
 #include <cmath>
+#include <limits>
 
 namespace pet::media {
 
 namespace {
 
-bool readMeta(const QString &dir, QJsonObject *out, QString *error) {
+/// 读 meta.json；缺失 / 损坏 / 非对象按空对象处理（旧版 FrameSeqClip：缺 meta
+/// 走默认 24fps + 目录 glob 兜底，绝不因元数据缺失拒绝旧产物或转换中断目录）。
+QJsonObject readMetaSoft(const QString &dir) {
     QFile file(QDir(dir).filePath(QStringLiteral("meta.json")));
-    if (!file.open(QIODevice::ReadOnly)) {
-        if (error)
-            *error = QStringLiteral("帧序列缺 meta.json：%1").arg(dir);
-        return false;
-    }
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (error)
-            *error = QStringLiteral("meta.json 不是合法 JSON 对象：%1").arg(dir);
-        return false;
-    }
-    *out = doc.object();
-    return true;
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    return doc.isObject() ? doc.object() : QJsonObject();
 }
 
 }  // namespace
@@ -41,42 +34,52 @@ bool FrameSeqClip::open(const QString &clipDir, QString *error) {
             *error = QStringLiteral("帧序列目录不存在：%1").arg(clipDir);
         return false;
     }
-    QJsonObject meta;
-    if (!readMeta(clipDir, &meta, error))
-        return false;
-    const QJsonValue framesVal = meta.value(QStringLiteral("frames"));
-    if (!framesVal.isDouble() || framesVal.toDouble() < 1.0
-        || std::floor(framesVal.toDouble()) != framesVal.toDouble()) {
-        if (error)
-            *error = QStringLiteral("meta.json 的 frames 非法");
-        return false;
-    }
+    const QJsonObject meta = readMetaSoft(clipDir);
+    // fps：meta.fps 必须为正有限数，否则回退默认 24fps（旧版 DEFAULT_FPS）。
+    double fps = 24.0;
     const QJsonValue fpsVal = meta.value(QStringLiteral("fps"));
-    if (!fpsVal.isDouble() || !std::isfinite(fpsVal.toDouble()) || fpsVal.toDouble() <= 0.0) {
-        if (error)
-            *error = QStringLiteral("meta.json 的 fps 非法");
-        return false;
-    }
-    const int declared = static_cast<int>(framesVal.toDouble());
+    if (fpsVal.isDouble() && std::isfinite(fpsVal.toDouble()) && fpsVal.toDouble() > 0.0)
+        fps = fpsVal.toDouble();
+    // 帧数：meta.frames 必须是正整数才当权威（与旧版 `type(frames) is int and > 0`
+    // 同口径）；缺失/非法（旧产物、转换中断）才 glob `f_*.webp` 一次兜底。
     m_framePaths.clear();
-    m_framePaths.reserve(declared);
-    // 逐帧按编号现推并核对文件存在（连续帧闸门；缺失即失败关闭）。
-    for (int i = 1; i <= declared; ++i) {
-        const QString path = QDir(clipDir).filePath(
-            QStringLiteral("f_%1.webp").arg(i, 4, 10, QLatin1Char('0')));
-        if (!QFileInfo::exists(path)) {
+    const QJsonValue framesVal = meta.value(QStringLiteral("frames"));
+    const double framesDouble = framesVal.isDouble() ? framesVal.toDouble() : 0.0;
+    if (framesVal.isDouble() && std::isfinite(framesDouble) && framesDouble >= 1.0
+        && std::floor(framesDouble) == framesDouble
+        && framesDouble <= static_cast<double>(std::numeric_limits<int>::max())) {
+        const int declared = static_cast<int>(framesDouble);
+        m_framePaths.reserve(declared);
+        // 逐帧按编号现推并核对文件存在（连续帧闸门；缺失即失败关闭）。
+        for (int i = 1; i <= declared; ++i) {
+            const QString path = QDir(clipDir).filePath(
+                QStringLiteral("f_%1.webp").arg(i, 4, 10, QLatin1Char('0')));
+            if (!QFileInfo::exists(path)) {
+                if (error)
+                    *error = QStringLiteral("帧序列缺帧：%1").arg(path);
+                close();
+                return false;
+            }
+            m_framePaths.append(path);
+        }
+    } else {
+        const QFileInfoList infos = QDir(clipDir).entryInfoList(
+            QStringList{QStringLiteral("f_*.webp")}, QDir::Files, QDir::Name);
+        for (const QFileInfo &info : infos)
+            m_framePaths.append(info.absoluteFilePath());
+        if (m_framePaths.isEmpty()) {
             if (error)
-                *error = QStringLiteral("帧序列缺帧：%1").arg(path);
+                *error = QStringLiteral("帧序列为空：%1").arg(clipDir);
             close();
             return false;
         }
-        m_framePaths.append(path);
     }
+    const int declared = m_framePaths.size();
     m_dir = clipDir;
     m_frameCount = declared;
     m_index = 0;
     m_info = ClipInfo();
-    m_info.fps = fpsVal.toDouble();
+    m_info.fps = fps;
     m_info.durationSeconds = declared / m_info.fps;
     m_info.hasAlpha = true;
     m_info.codec = QStringLiteral("lossless-webp");

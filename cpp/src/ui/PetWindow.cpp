@@ -1083,13 +1083,14 @@ bool PetWindow::playClip(const QString &path, bool loop, Mode mode) {
     // 切换素材即复位播放速率到用户倍率（旧版 _switch 口径；飞行期另由物理 tick 叠加）。
     m_player->setSpeed(qBound(0.1, m_cfg.playbackSpeed, 8.0));
     QString error;
-    if (!m_player->playFile(path, loop, 0, &error)) {
+    const QString playbackPath = m_library.playbackPathFor(path);
+    if (!m_player->playFile(playbackPath, loop, 0, &error)) {
         qWarning().noquote() << "播放动画失败：" << error;
         emit animationError(error);
         return false;
     }
     m_mode = mode;
-    m_currentClipPath = path;
+    m_currentClipPath = path;  // 逻辑源路径：菜单/预热/测试按源素材认身份
     m_currentClipName = QFileInfo(path).completeBaseName();
     return true;
 }
@@ -1106,40 +1107,40 @@ void PetWindow::prewarmMedia() {
         return;
     QStringList paths;
     for (const CharacterClip &clip : m_library.idleClips()) {
-        if (!clip.path.isEmpty())
-            paths << clip.path;
+        if (!clip.playbackPath().isEmpty())
+            paths << clip.playbackPath();
     }
     if (m_mediaPrewarm == QLatin1String("full")) {
         for (const auto &clip : m_library.clickClips())
-            paths << clip.path;
-        if (!m_library.dragClip().path.isEmpty())
-            paths << m_library.dragClip().path;
+            paths << clip.playbackPath();
+        if (!m_library.dragClip().playbackPath().isEmpty())
+            paths << m_library.dragClip().playbackPath();
         for (const auto &clip : m_library.turnClips())
-            paths << clip.path;
+            paths << clip.playbackPath();
         for (const auto &clip : m_library.moveClips())
-            paths << clip.path;
+            paths << clip.playbackPath();
         for (const auto &clip : m_library.randomClips())
-            paths << clip.path;
+            paths << clip.playbackPath();
     } else {
         // balanced：瞬时交互核（click/turn/drag）+ 待机首帧，其余交给预测预热与 LRU 热度。
         if (!m_library.clickClips().isEmpty())
-            paths << m_library.clickClips().first().path;
+            paths << m_library.clickClips().first().playbackPath();
         if (!m_library.turnClips().isEmpty())
-            paths << m_library.turnClips().first().path;
-        if (!m_library.dragClip().path.isEmpty())
-            paths << m_library.dragClip().path;
+            paths << m_library.turnClips().first().playbackPath();
+        if (!m_library.dragClip().playbackPath().isEmpty())
+            paths << m_library.dragClip().playbackPath();
     }
     mediacache::prewarm(paths);
 }
 
 QString PetWindow::pickPrewarmCandidate() const {
     if (!m_library.turnClips().isEmpty())
-        return m_library.turnClips().first().path;
+        return m_library.turnClips().first().playbackPath();
     if (!m_library.randomClips().isEmpty())
-        return m_library.randomClips().first().path;
+        return m_library.randomClips().first().playbackPath();
     if (!m_library.clickClips().isEmpty())
-        return m_library.clickClips().first().path;
-    return m_library.idleClip().path;
+        return m_library.clickClips().first().playbackPath();
+    return m_library.idleClip().playbackPath();
 }
 
 void PetWindow::onMediaPrewarmTimeout() {
@@ -1463,7 +1464,7 @@ bool PetWindow::beginMove(const QString &clipName) {
     // 元信息探测（只开容器，毫秒级）；duration 未就绪（<=0）本轮放弃移动。
     media::ClipInfo info;
     QString probeError;
-    if (!ClipPlayer::probe(clip.path, &info, nullptr, &probeError)) {
+    if (!ClipPlayer::probe(clip.playbackPath(), &info, nullptr, &probeError)) {
         qWarning().noquote() << "移动素材探测失败：" << probeError;
         return false;
     }
@@ -2175,7 +2176,7 @@ bool PetWindow::tryThrowLowSpeedSwitch() {
     if (m_library.idleClips().isEmpty() && m_library.turnClips().isEmpty())
         return false;
     auto isWarm = [this](const CharacterClip &clip) {
-        return clip.path == m_currentClipPath || mediacache::hasFirstFrame(clip.path);
+        return clip.path == m_currentClipPath || mediacache::hasFirstFrame(clip.playbackPath());
     };
     auto pickWarm = [&](const QList<CharacterClip> &pool) -> CharacterClip {
         QList<CharacterClip> warm;

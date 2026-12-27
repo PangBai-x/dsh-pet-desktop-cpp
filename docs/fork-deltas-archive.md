@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 378 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 379 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -391,6 +391,7 @@
 | R46 / 12-27 · C++（Qt 6.12）重构 M4-T116——功能激活层设置进程冻结 / 待生效预览 / 设置页投影与 staged 写回（4.4.203） | 2026-12-27 | R46 第十三轮旧版差距 P2 功能激活设置投影与设置进程冻结（4.4.203） | v4.4.203 |
 | R47 / 12-27 · C++（Qt 6.12）重构 M4-T117——聊天窗经典模式 / 会话管理 / 批量删除 / 无边框自绘标题栏与缩放（4.4.204） | 2026-12-27 | R47 第十三轮旧版差距 P2 聊天窗会话管理 / 经典模式 / 无边框标题栏与缩放（4.4.204） | v4.4.204 |
 | R48 / 12-27 · C++（Qt 6.12）重构 M4-T118——live / 主动搭话语音绑定气泡、点击锁与「主动搭话」副标题（4.4.205） | 2026-12-27 | R48 第十三轮旧版差距 P2 live / 主动搭话语音绑定气泡与「主动搭话」副标题（4.4.205） | v4.4.205 |
+| R49 / 12-27 · C++（Qt 6.12）重构 M4-T119——传统角色 frameseq 世代采纳 / FrameSeqClip meta 24fps + glob 兜底（4.4.206） | 2026-12-27 | R49 第十三轮旧版差距 P3 传统角色帧序列世代采纳与 FrameSeqClip 元数据兜底（4.4.206） | v4.4.206 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3105,6 +3106,14 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **live 呈现**：`AppController` 新增 `replyWillSpeak(text)` 共用判据（朗读器存在且开启 + 能拆出句子）；`LiveRelay::onReply` 在 `event.speak && replyWillSpeak` 时走 `showSpeechBoundBubble(..., event.sourceLabel, event.accent)`，否则 / 上屏失败退回普通 8s 气泡并保留来源副标题与分源配色；`event.speak` 仍按原口径投喂。
 - **主动搭话呈现**：`onProactiveItems` 按 `replyWillSpeak` 走语音绑定气泡并挂「主动搭话」来源副标题（旧版 `SOURCE_LABEL`），上屏失败或不会朗读时退回带同一副标题的普通 8s 气泡；投喂失败即解绑。
 - **测试与验证**：`test_core` 新增 `legacyParityRound48P2D`（带标签气泡的 subtitle/accent/时长与末句收起、覆盖绑定与失败保留、`ReplySpeechReader::feed` 返回值，以及 `PetWindow` 真实气泡的副标题/配色/暂停倒计时/点击锁/末句收起/抑制失败不锁点击）；全量构建通过；十二套 QtTest **317 passed / 0 failed / 4 skipped**（166/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.205、`cpp/CMakeLists.txt` 0.15.105 与 `test_core` 版本断言同步。
+
+### ▌R49 · 第十三轮旧版差距 P3 传统角色帧序列世代采纳与 FrameSeqClip 元数据兜底（4.4.206）
+
+**R49 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T119——传统角色 frameseq 世代采纳 / FrameSeqClip meta 24fps + glob 兜底（4.4.206）**。用户口径「逐个开始做吧」（承接 R44–R48，第十一轮只读差集排查 P3 项「Built-in/frameseq adoption for traditional characters + FrameSeqClip meta fallback」；对齐旧版 `library.rescan_frameseq` / `frameseq_provision.current_generation` / `frameseq_clip.FrameSeqClip`）：
+
+- **传统 webm 树采纳帧序列世代**：`CharacterLibrary` 新增 `adoptFrameseqGenerations()`，在传统树加载完成（`demoteInPlaceMoves` 后）对被选进各列表的 clip 递归扫描 `<videos>/../frameseq`：只认 `<stem>.g<12 hex>` 世代目录（`.tmp` 等拒收、世代目录内部不下钻），先按基础键筛掉无世代 clip 以免白算源哈希；命中后校验五项——meta.encoder == `libwebp lossless (bgra straight, unblend-white-v6)`、meta.source_sha256 为合法 64 位 hex 且等于当前源 webm 的 sha256、meta 戳与目录名前缀一致、meta.frames 为正整数且等于磁盘 `f_*.webp` 数、最终目录存在。全部通过则把世代目录写入 `CharacterClip.sequencePath`（源 `path` 保持 webm 不动，缩略图/自检/回退仍认源文件；`playbackPath()` / `CharacterLibrary::playbackPathFor()` 供播放、首帧预热与移动探测选中帧序列目录，由已有 `FrameSeqDecoder` 播放）；任何一项不成立则 `sequencePath` 为空回退 webm（失败关闭 / 旧档旧源不接管）。覆盖 idle/click/drag/turn/move/random（含递归的 `events/*` 随机池）；`PetWindow` 播放按逻辑源路径记录 `m_currentClipPath`，预热/候选/低速切换预热判据与移动探测统一走 `playbackPath()`。
+- **FrameSeqClip 元数据兜底**：`meta.json` 缺失 / 非法 JSON / 非对象不再拒绝打开，改按空元数据处理；`fps` 非法（缺失/<=0/非数）回退默认 24fps；`frames` 非正整数（旧产物、转换中断）时回退目录 glob 一次 `f_*.webp` 排序列表（不要求编号连续）；合法 meta 仍按帧数现推 `f_%04d.webp` 并核对每帧存在；glob 结果为空才失败并报「帧序列为空」。
+- **测试与验证**：`test_core` 新增 `legacyParityRound49P3A`（缺 meta / 坏 JSON 按 24fps+glob、非法 fps/frames 字段回退、合法 meta 保留 30fps、空目录拒绝；合成传统角色树：合法世代采纳（含嵌套 events/balance 随机池）、编码档不符不采纳、源换版 stale 世代不采纳并回退 webm）；全量构建通过；十二套 QtTest **318 passed / 0 failed / 4 skipped**（167/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.206、`cpp/CMakeLists.txt` 0.15.106 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
