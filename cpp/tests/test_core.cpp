@@ -68,6 +68,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <thread>
 
 #include "core/PosixAudio.h"
 #include "core/PosixHotkeys.h"
@@ -100,6 +101,7 @@
 #include "core/AutoStartSpec.h"
 #include "core/HotkeySpec.h"
 #include "core/ClipPlayer.h"
+#include "core/WebmClip.h"
 #include "core/MediaCache.h"
 #include "core/FrameSeqClip.h"
 #include "core/ClickSound.h"
@@ -117,6 +119,9 @@
 #include "core/SessionGuard.h"
 #include "core/NetworkInfo.h"
 #include "core/Config.h"
+#include "core/DockMenuSpec.h"
+#include "core/OutsideClickDismiss.h"
+#include "core/ConfigWriteLock.h"
 #include "core/CrashDiagnostics.h"
 #include "core/EdgeProbe.h"
 #include "core/Elevation.h"
@@ -493,6 +498,10 @@ private slots:
     void bubbleSubtitleQuietHideAndModelAlertDismiss();
     void crashDiagnosticsWritesReportAndRestores();
     void mediaCacheAndPerfTuningConfig();
+    void configWriteLockAndThreeWayMerge();
+    void macDockMenuActionsResolveCurrentWindow();
+    void outsideClickDismissClosesMenus();
+    void gifCharacterClipDecodesFrames();
     // 4.4.195 第七轮旧版差距收尾：启动辅助 / 待办面板 / 气泡占用 / 点击语音门禁 / 提醒免打扰
     void legacyStartupHelpersIconLimitsAndEnv();
     void todoPanelSavesAndResetsFiredSlots();
@@ -2245,7 +2254,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.99"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.100"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -13898,6 +13907,203 @@ void TestCore::settingsSearchAliasesNoDuplicatesAndCoverage() {
                  || matchedNames.first() == QLatin1String("translationProviderAdd")
                  || matchedNames.first() == QLatin1String("translationProviderType"),
              qPrintable(QStringLiteral("实际命中：") + matchedNames.first()));
+}
+
+void TestCore::configWriteLockAndThreeWayMerge() {
+    // 三路合并：只叠本次相对基线的改动，盘上别人的改动与新增键保留；本地删除同步。
+    QJsonObject baseline{{QStringLiteral("a"), 1}, {QStringLiteral("b"), 2},
+                         {QStringLiteral("c"), 3}};
+    QJsonObject local{{QStringLiteral("a"), 9}, {QStringLiteral("c"), 3}};
+    QJsonObject latest{{QStringLiteral("a"), 1}, {QStringLiteral("b"), 2},
+                       {QStringLiteral("c"), 7}, {QStringLiteral("d"), 4}};
+    const QJsonObject merged = pet::configlock::mergeConfigChanges(baseline, local, latest);
+    QCOMPARE(merged.value(QStringLiteral("a")).toInt(), 9);
+    QVERIFY(!merged.contains(QStringLiteral("b")));
+    QCOMPARE(merged.value(QStringLiteral("c")).toInt(), 7);
+    QCOMPARE(merged.value(QStringLiteral("d")).toInt(), 4);
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QCOMPARE(pet::configlock::lockPath(tmp.path()),
+             QDir(tmp.path()).filePath(QStringLiteral(".config-write.lock")));
+
+    // 同线程重入计数；锁文件释放后不删除（防新 inode 绕过互斥）。
+    {
+        pet::configlock::Guard outer;
+        QVERIFY(outer.acquire(tmp.path(), 200));
+        pet::configlock::Guard inner;
+        QVERIFY(inner.acquire(tmp.path(), 0));
+        inner.release();
+        QVERIFY(outer.isHeld());
+        outer.release();
+    }
+    QVERIFY(QFileInfo::exists(pet::configlock::lockPath(tmp.path())));
+
+    // 同进程不同线程真竞争：持锁期间短超时必失败，长超时等待释放后才拿到。
+    pet::configlock::Guard holder;
+    QVERIFY(holder.acquire(tmp.path(), 200));
+    bool impatientTimedOut = false;
+    std::thread impatient([&]() {
+        pet::configlock::Guard g;
+        impatientTimedOut = !g.acquire(tmp.path(), 30);
+    });
+    impatient.join();
+    QVERIFY(impatientTimedOut);
+
+    std::atomic<bool> enteredEarly{false};
+    bool otherAcquired = false;
+    bool otherSawHeld = false;
+    std::thread contender([&]() {
+        pet::configlock::Guard g;
+        if (!g.acquire(tmp.path(), 3000))
+            return;
+        enteredEarly.store(true);
+        otherSawHeld = holder.isHeld();
+        g.release();
+        otherAcquired = true;
+    });
+    QThread::msleep(80);
+    QVERIFY(!enteredEarly.load());
+    holder.release();
+    contender.join();
+    QVERIFY(otherAcquired);
+    QVERIFY(!otherSawHeld);
+
+    // ConfigStore 集成：外部改写 + 本地改写 → 锁内三路合并双方都不丢。
+    const QString cfgPath = QDir(tmp.path()).filePath(QStringLiteral("cpp-config.json"));
+    pet::ConfigStore store(tmp.path());
+    QVERIFY(store.load());
+    QVERIFY(store.save());
+    QJsonObject onDisk;
+    QVERIFY(pet::configlock::readJsonObject(cfgPath, &onDisk, nullptr));
+    const QString externalChar = QStringLiteral("external_guy");
+    onDisk.insert(QStringLiteral("character"), externalChar);
+    {
+        QFile f(cfgPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(onDisk).toJson());
+    }
+    store.config().scale = 1.75;
+    QVERIFY(store.save());
+    QJsonObject after;
+    QVERIFY(pet::configlock::readJsonObject(cfgPath, &after, nullptr));
+    QCOMPARE(after.value(QStringLiteral("character")).toString(), externalChar);
+    QCOMPARE(after.value(QStringLiteral("scale")).toDouble(), 1.75);
+
+    // 盘上配置损坏时拒绝覆盖，旧文件原样保留。
+    {
+        QFile f(cfgPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{not json");
+    }
+    store.config().scale = 2.0;
+    QVERIFY(!store.save());
+    QVERIFY(!store.lastError().isEmpty());
+    QFile check(cfgPath);
+    QVERIFY(check.open(QIODevice::ReadOnly));
+    QCOMPARE(check.readAll(), QByteArray("{not json"));
+}
+
+void TestCore::macDockMenuActionsResolveCurrentWindow() {
+    int show = 0, settings = 0, chat = 0, quit = 0;
+    auto *menu = pet::dockmenu::install(
+        pet::dockmenu::Actions{[&]() { ++show; }, [&]() { ++settings; },
+                               [&]() { ++chat; }, [&]() { ++quit; }});
+    QVERIFY(menu != nullptr);
+    QCOMPARE(menu->objectName(), QStringLiteral("macDockMenu"));
+    const auto actions = menu->actions();
+    QCOMPARE(actions.size(), 5);  // 4 项 + 退出前分割线
+    QCOMPARE(actions.at(0)->text(), QStringLiteral("显示桌宠"));
+    QCOMPARE(actions.at(1)->text(), QStringLiteral("桌宠设置"));
+    QCOMPARE(actions.at(2)->text(), QStringLiteral("AI 对话"));
+    QVERIFY(actions.at(3)->isSeparator());
+    QCOMPARE(actions.at(4)->text(), QStringLiteral("退出"));
+    for (int i = 0; i < 5; ++i) {
+        if (!actions.at(i)->isSeparator())
+            actions.at(i)->trigger();
+    }
+    QCOMPARE(show, 1);
+    QCOMPARE(settings, 1);
+    QCOMPARE(chat, 1);
+    QCOMPARE(quit, 1);
+    delete menu;
+}
+
+void TestCore::outsideClickDismissClosesMenus() {
+    QMenu menu;
+    QMenu *sub = menu.addMenu(QStringLiteral("子菜单"));
+    menu.addAction(QStringLiteral("动作"));
+    auto *child = new QWidget(&menu);
+    QWidget outside;
+    const QList<QMenu *> menus{&menu, sub};
+    QVERIFY(pet::outsideclick::isInsideAnyMenu(menus, child));
+    QVERIFY(pet::outsideclick::isInsideAnyMenu(menus, sub));
+    QVERIFY(!pet::outsideclick::isInsideAnyMenu(menus, &outside));
+    QVERIFY(!pet::outsideclick::isInsideAnyMenu(menus, nullptr));
+
+    pet::outsideclick::install(qApp);
+    pet::outsideclick::install(qApp);  // 幂等
+    QVERIFY(pet::outsideclick::isInstalled(qApp));
+    menu.show();
+    QVERIFY(menu.isVisible());
+    QVERIFY(pet::outsideclick::visibleMenus().contains(&menu));
+    pet::outsideclick::dismissVisibleMenus();
+    QVERIFY(!menu.isVisible());
+}
+
+void TestCore::gifCharacterClipDecodesFrames() {
+    using namespace pet;
+    // 最小 2 帧 1×1 透明 GIF89a（第 1 帧透明索引 0，第 2 帧红色索引 1）。
+    const QByteArray gifBytes = QByteArray::fromHex(
+        "47494638396101000100800000000000FF0000"
+        "21F904010A000000"
+        "2C000000000100010000"
+        "0202440100"
+        "21F904010A000000"
+        "2C000000000100010000"
+        "02024C0100"
+        "3B");
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString videos = QDir(tmp.path()).filePath(
+        QStringLiteral("assets/characters/testgif/videos/idle"));
+    QVERIFY(QDir().mkpath(videos));
+    const QString gifPath = QDir(videos).filePath(QStringLiteral("idle.gif"));
+    {
+        QFile f(gifPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(f.write(gifBytes), gifBytes.size());
+    }
+
+    // CharacterLibrary 发现 GIF 形象并作为 idle 片段。
+    pet::CharacterLibrary lib;
+    QString loadError;
+    QVERIFY2(lib.load(QDir(tmp.path()).filePath(QStringLiteral("assets")),
+                      QStringLiteral("testgif"), &loadError),
+             qPrintable(loadError));
+    QCOMPARE(lib.idleClip().path, gifPath);
+
+    media::ClipInfo info;
+    QImage first;
+    QString probeError;
+    QVERIFY2(pet::ClipPlayer::probe(gifPath, &info, &first, &probeError),
+             qPrintable(probeError));
+    QCOMPARE(info.codec, QStringLiteral("gif"));
+    QCOMPARE(info.width, 1);
+    QCOMPARE(info.height, 1);
+    QVERIFY(info.hasAlpha);
+    QCOMPARE(first.pixelColor(0, 0).alpha(), 0);
+
+    pet::ClipPlayer player;
+    QString playError;
+    QSignalSpy frames(&player, &pet::ClipPlayer::frameReady);
+    QVERIFY2(player.playFile(gifPath, true, 3, &playError), qPrintable(playError));
+    QTRY_VERIFY_WITH_TIMEOUT(frames.size() >= 2, 3000);
+    const QImage f1 = frames.at(0).at(0).value<QImage>();
+    const QImage f2 = frames.at(1).at(0).value<QImage>();
+    QCOMPARE(f1.pixelColor(0, 0).alpha(), 0);
+    QCOMPARE(f2.pixelColor(0, 0).red(), 255);
+    player.stop();
 }
 
 QTEST_MAIN(TestCore)

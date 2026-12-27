@@ -390,6 +390,8 @@ private:
     QString m_filePath;
     Config m_config;
     mutable QString m_lastError;
+    mutable QJsonObject m_baseline;  ///< 本次 load/成功 save 时的盘上快照（供锁内三路合并）
+    mutable bool m_hasBaseline = false;
 };
 
 }  // namespace pet

@@ -14,12 +14,14 @@ namespace pet {
 
 namespace {
 
+/// 列出目录下可播放的动画片段（webm 透明视频 / GIF 动画，旧版 library.py 同口径）。
 QList<CharacterClip> listWebm(const QDir &dir) {
     QList<CharacterClip> clips;
     if (!dir.exists())
         return clips;
     const QStringList files =
-        dir.entryList(QStringList{QStringLiteral("*.webm")}, QDir::Files, QDir::Name);
+        dir.entryList(QStringList{QStringLiteral("*.webm"), QStringLiteral("*.gif")},
+                      QDir::Files, QDir::Name);
     for (const QString &name : files) {
         const QString stem = QFileInfo(name).completeBaseName();
         clips.append(CharacterClip{stem, dir.filePath(name)});
@@ -27,7 +29,7 @@ QList<CharacterClip> listWebm(const QDir &dir) {
     return clips;
 }
 
-/// 递归收集目录下的全部 webm（角色包自带的 `events/<事件>/<片段>.webm` 可以嵌套）。
+/// 递归收集目录下的全部动画片段（webm / gif；角色包自带的 `events/<事件>/` 可嵌套）。
 QList<CharacterClip> listWebmRecursive(const QDir &dir) {
     QList<CharacterClip> clips;
     if (!dir.exists())
@@ -37,7 +39,8 @@ QList<CharacterClip> listWebmRecursive(const QDir &dir) {
     for (const QFileInfo &info : entries) {
         if (info.isDir()) {
             clips += listWebmRecursive(QDir(info.absoluteFilePath()));
-        } else if (info.suffix().compare(QLatin1String("webm"), Qt::CaseInsensitive) == 0) {
+        } else if (info.suffix().compare(QLatin1String("webm"), Qt::CaseInsensitive) == 0
+                   || info.suffix().compare(QLatin1String("gif"), Qt::CaseInsensitive) == 0) {
             clips.append(CharacterClip{info.completeBaseName(), info.absoluteFilePath()});
         }
     }

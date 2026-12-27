@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QTimer>
 
 #include <atomic>
@@ -52,11 +53,81 @@ private:
     media::FrameSeqClip m_clip;
 };
 
+/// GIF 动画解码器（旧版 `pet/library.py::GifClip` 的 QMovie 路线）：
+/// 用 QImageReader 同步逐帧读，不依赖线程事件循环，因此可直接跑在 ClipPlayer
+/// 的 worker 线程上；保留透明通道与每帧延迟（delay<=0 回退 10fps）。
+class GifDecoder : public ClipDecoder {
+public:
+    bool open(const QString &path, QString *error) override {
+        m_path = path;
+        m_reader.reset(new QImageReader(path));
+        if (!m_reader->canRead()
+            || m_reader->format().compare(QByteArrayLiteral("gif"), Qt::CaseInsensitive) != 0) {
+            m_reader.reset();
+            if (error != nullptr)
+                *error = QStringLiteral("不是可读取的 GIF 动画：%1").arg(path);
+            return false;
+        }
+        m_first = m_reader->read();
+        if (m_first.isNull()) {
+            m_reader.reset();
+            if (error != nullptr)
+                *error = QStringLiteral("GIF 没有可解码的帧：%1").arg(path);
+            return false;
+        }
+        m_firstPending = true;
+        const int delay = m_reader->nextImageDelay();
+        m_info = media::ClipInfo{};
+        m_info.width = m_first.width();
+        m_info.height = m_first.height();
+        m_info.fps = delay > 0 ? 1000.0 / delay : 10.0;
+        m_info.hasAlpha = m_first.hasAlphaChannel();
+        m_info.codec = QStringLiteral("gif");
+        m_info.durationSeconds =
+            m_reader->imageCount() > 0 ? m_reader->imageCount() / m_info.fps : 0.0;
+        return true;
+    }
+    void close() override {
+        m_reader.reset();
+        m_first = QImage();
+        m_firstPending = false;
+    }
+    bool decodeNext(QImage *out) override {
+        if (m_firstPending) {
+            *out = m_first;
+            m_firstPending = false;
+            return true;
+        }
+        if (m_reader == nullptr)
+            return false;
+        // Qt 6 QImageReader::read() 对多帧格式连续调用即逐帧前进。
+        const QImage frame = m_reader->read();
+        if (frame.isNull())
+            return false;
+        *out = frame;
+        return true;
+    }
+    bool rewind() override {
+        m_reader.reset(new QImageReader(m_path));
+        m_first = m_reader->read();
+        m_firstPending = !m_first.isNull();
+        return m_firstPending;
+    }
+    const media::ClipInfo &info() const override { return m_info; }
+
+private:
+    QString m_path;
+    std::unique_ptr<QImageReader> m_reader;
+    QImage m_first;
+    bool m_firstPending = false;
+    media::ClipInfo m_info;
+};
+
 std::unique_ptr<ClipDecoder> makeDecoder(const QString &path) {
-    std::unique_ptr<ClipDecoder> decoder =
-        QFileInfo(path).isDir() ? std::unique_ptr<ClipDecoder>(new FrameSeqDecoder())
-                                : std::unique_ptr<ClipDecoder>(new WebmDecoder());
-    return decoder;
+    if (QFileInfo(path).suffix().compare(QLatin1String("gif"), Qt::CaseInsensitive) == 0)
+        return std::make_unique<GifDecoder>();
+    return QFileInfo(path).isDir() ? std::unique_ptr<ClipDecoder>(new FrameSeqDecoder())
+                                   : std::unique_ptr<ClipDecoder>(new WebmDecoder());
 }
 }  // namespace
 

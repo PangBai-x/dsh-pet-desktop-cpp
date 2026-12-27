@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 372 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 373 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -385,6 +385,7 @@
 | R40 / 12-27 · C++（Qt 6.12）重构 M4-T110——第八轮旧版差距 B5–B12（4.4.197） | 2026-12-27 | R40 第八轮旧版差距 12 项收尾 | v4.4.197 |
 | R41 / 12-27 · C++（Qt 6.12）重构 M4-T111——第九轮旧版差距 P0–P3 全量收尾（4.4.198） | 2026-12-27 | R41 第九轮旧版差距全量收尾（4.4.198） | v4.4.198 |
 | R42 / 12-27 · C++（Qt 6.12）重构 M4-T112——逐事件自定义台词框 / 本地情绪音色服务尝试链 / 设置页独立进程隔离 / 搜索别名补齐（4.4.199） | 2026-12-27 | R42 第十轮旧版差距 4 项收尾（4.4.199） | v4.4.199 |
+| R43 / 12-27 · C++（Qt 6.12）重构 M4-T113——配置目录跨进程写锁与锁内三路合并 / macOS Dock 右键菜单 / 点外部关闭菜单守卫 / GIF 形象播放路线（4.4.200） | 2026-12-27 | R43 第十一轮旧版差距 4 项收尾（4.4.200） | v4.4.200 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3041,6 +3042,17 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **设置页独立进程隔离（旧版 `settings_process_isolation` + `pet/app.py --settings`）**：`Config` 新增 `settings_process_isolation`（默认 true，经 `toJson` / `fromJson` / `LegacyConfigImport`）；新增 `core/SettingsProcess`（`settings.lock` 单实例 + `settings-command.json` 消费即删 + `launchDetached`）；`main.cpp` 新增 `--settings` / `--settings-page <page>` 分支，不占 `instance.lock`、不导入 `AppController`，直读/直写 `cpp-config.json`，主进程经既有 `ConfigWatcher` 热重载，重置/导入另写 `apply_settings_reset` 指令；`AppController::tryOpenSettingsProcess` 负责拉起、重复打开提示、气泡抑制与 1s 存活/指令轮询，启动失败回退进程内设置窗；`SettingsDialog::selectPage` 支持 `--settings-page`；`elevation::shouldRelaunchElevated` 排除 `--settings` / `--uninstall-cleanup` / `--self-test` 防提权重启环。
 - **设置搜索别名与重复清理**：`SettingsSearch` 删除重复的「开机启动」项，补齐「开启主动识屏 / 质量倍率 / 弹性 / 百度翻译 / 百度大模型翻译 / 阿里云翻译」；为 `proScreenPreset` / `proScreenDwell` / `proScreenCooldown` 和翻译供应商凭据框补显式 objectName，使别名目标真正可命中。
 - **测试与验证**：`test_core` 新增 `perEventPhraseEditorsAndSearchExpand`、`localEmotionTtsServiceChain`、`settingsProcessIsolationContract`、`settingsSearchAliasesNoDuplicatesAndCoverage`（含假 HTTP 服务覆盖 `/health` 与 `/tts`、残片拒绝、锁与指令通道、提权防环、真实搜索窗命中）；全量编译通过；十二套 QtTest **308 passed / 0 failed / 4 skipped**；部署目录真实平台 `whale-pet-cpp --self-test` **124 PASS / 0 FAIL**；版本 `pet/__init__.py` 4.4.199、`cpp/CMakeLists.txt` 0.15.99、`test_core` `x-pet-client-version` 断言同步。真机验收项仍按 M4-T105 清单保留，未伪造结论。
+
+### ▌R43 · 第十一轮旧版差距 4 项收尾（4.4.200）
+
+**R43 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T113——配置目录跨进程写锁与锁内三路合并 / macOS Dock 右键菜单 / 点外部关闭菜单守卫 / GIF 形象播放路线（4.4.200）**。用户口径「全部开始做吧 / 请继续完成未完成的任务」（承接第十一轮只读差集排查；排除已退役功能与 Python 架构专属项）：
+
+- **配置目录跨进程写锁（旧版 `pet/config_write_lock.py` G1a + `config.py::save`）**：新增 `core/ConfigWriteLock.{h,cpp}`——`<dataDir>/.config-write.lock` 目录级短时锁（Windows `LockFileEx` / POSIX `flock`，5s 有界超时、20ms 轮询、锁文件永不删除以防新 inode 绕过互斥），同线程同目录重入计数、同进程不同线程真竞争；抢不到锁返回 false 且绝不降级为无锁写入。`ConfigStore::load` 记录盘上基线，`ConfigStore::save` 在锁内重读盘上 JSON（损坏/非对象拒绝覆盖、旧文件原样保留），按 `mergeConfigChanges(baseline, local, latest)` 三路合并后 `QSaveFile` 落盘并刷新基线。R42 独立设置进程与主进程并发写 `cpp-config.json` 的丢更新风险就此关闭。
+- **macOS Dock 右键菜单（旧版 `pet/app.py::_install_macos_dock_menu`，N-2）**：新增 `core/DockMenuSpec.{h,cpp}` 构造「显示桌宠 / 桌宠设置 / AI 对话 / 退出」四项并在 `#if defined(Q_OS_MACOS)` 下调 `QMenu::setAsDockMenu()`；`AppController::setupTray` 动态解析当前主窗传入回调，不绑死构造期实例（退掉一只并提升新主窗后不会复活死窗）。
+- **点外部关闭菜单守卫（旧版 `pet/context_menus/menu_styles/common.py` `_AppOutsideClickGuard`，D54/D56）**：新增 `core/OutsideClickDismiss.{h,cpp}` 进程级单例应用事件过滤器（`MouseButtonPress` / `ApplicationDeactivate`），点击落在可见菜单树之外或应用失活时下一轮 `close()` 全部可见 QMenu；`AppController` 构造即装，托盘与右键菜单共用，避免按菜单逐个挂过滤器的二次方开销。
+- **GIF 形象播放（旧版 `pet/library.py::GifClip`）**：`ClipPlayer.cpp` 新增 `GifDecoder`——`QImageReader` 同步逐帧读（不依赖线程事件循环，直接跑在 worker 线程），保留透明通道与帧延迟（`delay<=0` 回退 10fps），`rewind()` 重开；`makeDecoder` 按 `.gif` 后缀分派；`CharacterLibrary` 的 `listWebm` / `listWebmRecursive` 扫描纳入 `*.gif`。用户自备外部 GIF 形象可像 webm 一样播放与取缩略图。
+- **文档过期口径修正**：`cpp/README.md` 删去「旧 Python 版有抽签卡片样式」（两侧 `divination.card_lines` / `divinationCardLines` 同源同格式）与「本地 zip 仅 ZIP_STORED」（R37 已解除）两处虚报。
+- **验证**：`test_core` 新增 `configWriteLockAndThreeWayMerge`、`macDockMenuActionsResolveCurrentWindow`、`outsideClickDismissClosesMenus`、`gifCharacterClipDecodesFrames`（161 passed / 0 failed / 1 skipped）；全量构建通过（仅 2 个既有 `C4457` 警告）；十二套 QtTest **312 passed / 0 failed / 4 skipped**（161/9/12/12/14/20/12/15/27/9/11/10）；版本三处 `4.4.200 / 0.15.100` 同步；部署目录真实平台自检与 WIN 安装包 0.15.100 构建通过（见 M4-T113）。剩余仅 R36 C17 真机/目标机验收项。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

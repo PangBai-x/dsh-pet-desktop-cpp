@@ -1,5 +1,6 @@
 #include "core/Config.h"
 
+#include "core/ConfigWriteLock.h"
 #include "core/DshProtocol.h"
 #include "core/ChatBackground.h"
 #include "core/BubbleStyle.h"
@@ -859,6 +860,8 @@ bool ConfigStore::load() {
     };
     QFile file(m_filePath);
     if (!file.exists()) {
+        m_baseline = QJsonObject();
+        m_hasBaseline = true;  // 盘上就是「无文件」，首次 save 直接全量写
         hydrateDshToken();
         return true;  // 首次启动：默认值
     }
@@ -874,6 +877,8 @@ bool ConfigStore::load() {
         return false;
     }
     m_config = Config::fromJson(doc.object());
+    m_baseline = doc.object();
+    m_hasBaseline = true;
     hydrateDshToken();
     return true;
 }
@@ -936,16 +941,36 @@ bool ConfigStore::save() const {
         m_lastError = QStringLiteral("无法创建数据目录 %1").arg(m_dataDir);
         return false;
     }
+    // G1a：目录级跨进程短时写锁 + 锁内重读三路合并，杜绝独立设置进程与主进程并发丢更新。
+    configlock::Guard guard;
+    QString lockError;
+    if (!guard.acquire(m_dataDir, configlock::kDefaultTimeoutMs, &lockError)) {
+        m_lastError = lockError;
+        return false;
+    }
+    QJsonObject latest;
+    bool exists = false;
+    QString readError;
+    if (!configlock::readJsonObject(m_filePath, &latest, &exists, &readError)) {
+        m_lastError = readError;
+        return false;  // 盘上配置损坏：拒绝覆盖，旧文件原样保留
+    }
+    const QJsonObject local = m_config.toJson();
+    const QJsonObject payload = (exists && m_hasBaseline)
+                                    ? configlock::mergeConfigChanges(m_baseline, local, latest)
+                                    : local;
     QSaveFile file(m_filePath);
     if (!file.open(QIODevice::WriteOnly)) {
         m_lastError = QStringLiteral("无法写入配置文件 %1：%2").arg(m_filePath, file.errorString());
         return false;
     }
-    file.write(QJsonDocument(m_config.toJson()).toJson(QJsonDocument::Indented));
+    file.write(QJsonDocument(payload).toJson(QJsonDocument::Indented));
     if (!file.commit()) {
         m_lastError = QStringLiteral("保存配置文件失败 %1：%2").arg(m_filePath, file.errorString());
         return false;
     }
+    m_baseline = payload;
+    m_hasBaseline = true;
     return true;
 }
 

@@ -40,6 +40,8 @@
 #include "core/CharacterAlias.h"
 #include "core/CharacterLibrary.h"
 #include "core/CharacterRoots.h"
+#include "core/OutsideClickDismiss.h"
+#include "core/DockMenuSpec.h"
 #include "core/DshClient.h"
 #include "core/EdgeTts.h"
 #include "core/Feeding.h"
@@ -120,6 +122,8 @@ QList<QImage> imagesFromAttachments(const QList<dsh::ImageAttachment> &images) {
 
 AppController::AppController(LaunchPaths paths, QObject *parent)
     : QObject(parent), m_paths(std::move(paths)), m_config(m_paths.dataDir) {
+    // 进程级「点外部关闭」守卫（D54/D56）：托盘菜单与右键菜单共用单例过滤器。
+    outsideclick::install(qApp);
     // 会话结束探测器在 start() 里安装；本机即先构造，析构时优先摘除原生过滤器。
     m_sessionWatcher = new session::SessionWatcher(this);
     connect(m_sessionWatcher, &session::SessionWatcher::sessionEnding, this,
@@ -1636,6 +1640,24 @@ void AppController::setupTray() {
     tray->setContextMenu(menu);
     tray->show();
     m_tray = tray;
+
+    // macOS Dock 右键恢复路径（旧版 `_install_macos_dock_menu`，N-2）：
+    // 动作触发时动态解析当前主窗，不绑死构造期实例，避免退掉一只后复活死窗。
+#if defined(Q_OS_MACOS)
+    (void)dockmenu::install(
+        dockmenu::Actions{
+            [this]() {
+                if (m_window != nullptr) {
+                    m_window->show();
+                    m_window->raise();
+                }
+            },
+            [this]() { openSettings(); },
+            [this]() { openChat(); },
+            []() { qApp->quit(); },
+        },
+        this);
+#endif
 }
 
 void AppController::syncPetTrayActions() {
