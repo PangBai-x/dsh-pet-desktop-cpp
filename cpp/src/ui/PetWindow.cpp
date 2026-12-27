@@ -11,6 +11,7 @@
 #include <QContextMenuEvent>
 #include <QDebug>
 #include <QDir>
+#include <QEasingCurve>
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
@@ -25,6 +26,7 @@
 #include <QAction>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPropertyAnimation>
 #include <QRandomGenerator>
 #include <QScreen>
 #include <QSet>
@@ -42,6 +44,7 @@
 #include "core/AnimationMenu.h"
 #include "core/AnimationThumbnail.h"
 #include "core/ClipPlayer.h"
+#include "core/ContextMenuPlacement.h"
 #include "core/MediaCache.h"
 #include "core/ClickSound.h"
 #include "core/ClickTalk.h"
@@ -1188,6 +1191,9 @@ void PetWindow::prewarmMedia() {
     m_mediaPrewarmTimer->stop();
     if (m_mediaPrewarm == QLatin1String("minimal") || !mediacache::sharedDecodeEnabled())
         return;
+    // R57：菜单/交互打开期间低优先级预热让路（旧版 interaction hold 闸门）。
+    if (m_contextMenuOpen || mediacache::interactionHeld())
+        return;
     QStringList paths;
     for (const CharacterClip &clip : m_library.idleClips()) {
         if (!clip.playbackPath().isEmpty())
@@ -1227,7 +1233,8 @@ QString PetWindow::pickPrewarmCandidate() const {
 }
 
 void PetWindow::onMediaPrewarmTimeout() {
-    if (!m_mediaPrewarmCandidate.isEmpty())
+    if (!m_mediaPrewarmCandidate.isEmpty() && !m_contextMenuOpen
+        && !mediacache::interactionHeld())
         mediacache::prewarm({m_mediaPrewarmCandidate});
     m_mediaPrewarmCandidate.clear();
 }
@@ -2702,6 +2709,7 @@ uitheme::Theme PetWindow::theme() const {
 }
 
 void PetWindow::showContextMenu(const QPoint &globalPos) {
+    Q_UNUSED(globalPos);
     // 右键菜单（M4-T21）：布局由 core/MenuLayout 解析（默认布局 = 旧版
     // modern-default-v1 的 C++ 能力交集；用户可在 设置 → 菜单 调整显隐/顺序/
     // 别名/子菜单/分割线），外观由 core/MenuAppearance 驱动（角色主题 / 浅 /
@@ -3264,7 +3272,48 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
     fill(&menu, resolved.nodes);
     // 勾选状态画在每行右侧（菜单及其全部子菜单），图标槽位只放图标。
     menucheck::installRecursive(&menu);
-    menu.exec(globalPos);
+
+    // R57 右键菜单避让落位 / 滑入动画 / 预热让路（对齐旧版 _show_context_menu）：
+    // 根菜单优先角色右侧（子菜单有空间），再左侧，最后四角最小重叠；始终 LTR。
+    const QRect petRect = visibleContentRect();
+    QRect avail;
+    const QScreen *menuScreen = QGuiApplication::screenAt(petRect.center());
+    if (menuScreen == nullptr)
+        menuScreen = screen() != nullptr ? screen() : QGuiApplication::primaryScreen();
+    if (menuScreen != nullptr)
+        avail = menuScreen->availableGeometry();
+    int submenuWidth = 0;
+    for (QMenu *child : menu.findChildren<QMenu *>())
+        submenuWidth = qMax(submenuWidth, child->sizeHint().width());
+    const QSize menuSize = menu.sizeHint();
+    const contextmenu::Placement placement =
+        contextmenu::pickContextMenuPosition(petRect, menuSize, submenuWidth, avail);
+    menu.setLayoutDirection(placement.direction);
+    for (QMenu *child : menu.findChildren<QMenu *>())
+        child->setLayoutDirection(placement.direction);
+    const QPoint transitionStart =
+        contextmenu::slideStartPoint(placement.pos, menuSize, petRect, avail);
+
+    auto *slide = new QPropertyAnimation(&menu, "pos", &menu);
+    slide->setDuration(140);
+    slide->setEasingCurve(QEasingCurve::OutCubic);
+    connect(&menu, &QMenu::aboutToShow, &menu, [&menu, slide, target = placement.pos]() {
+        QTimer::singleShot(0, &menu, [&menu, slide, target]() {
+            if (!menu.isVisible() || menu.pos() == target)
+                return;
+            slide->stop();
+            slide->setStartValue(menu.pos());
+            slide->setEndValue(target);
+            slide->start();
+        });
+    });
+
+    // 菜单打开期间持有低优先级预热让路闸门（旧版 _context_menu_open）。
+    m_contextMenuOpen = true;
+    mediacache::beginInteraction();
+    menu.exec(transitionStart);
+    mediacache::endInteraction();
+    m_contextMenuOpen = false;
 }
 
 void PetWindow::showEvent(QShowEvent *event) {

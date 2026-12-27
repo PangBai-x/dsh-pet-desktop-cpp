@@ -155,6 +155,7 @@
 #include "core/Physics.h"
 #include "core/Squash.h"
 #include "core/ChatPlacement.h"
+#include "core/ContextMenuPlacement.h"
 #include "core/ProactiveScheduler.h"
 #include "core/ProactiveScreen.h"
 #include "core/QuietMode.h"
@@ -541,6 +542,8 @@ private slots:
     void legacyParityRound55P2A();
     // 4.4.213 对话窗靠宠打开/跟随布局
     void legacyParityRound56P2B();
+    // 4.4.214 右键菜单避宠落位/滑入动画/预热门控
+    void legacyParityRound57P2C();
 };
 
 void TestCore::initTestCase() {
@@ -2285,7 +2288,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.113"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.114"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -15612,6 +15615,157 @@ void TestCore::legacyParityRound56P2B() {
     QVERIFY(visible.isValid());
     QVERIFY(!visible.isEmpty());
     QVERIFY(window.contentRect().contains(visible));
+    window.shutdown();
+    window.close();
+}
+
+void TestCore::legacyParityRound57P2C() {
+    using namespace pet;
+    using namespace pet::contextmenu;
+
+    // 1) 根菜单避让：右侧优先 / 右侧不够转左侧 / 两侧对称短间距 / 小屏最小重叠兜底。
+    {
+        const QRect pet(500, 400, 180, 200);
+        const QRect avail(0, 0, 1200, 800);
+        const Placement p = pickContextMenuPosition(pet, QSize(120, 220), 90, avail);
+        QCOMPARE(p.direction, Qt::LeftToRight);
+        QCOMPARE(p.pos, QPoint(pet.right() + 10, pet.top()));
+        const QRect root(p.pos, QSize(120, 220));
+        QVERIFY(avail.contains(root));
+        QVERIFY(!root.intersects(pet));
+    }
+    {
+        const QRect pet(950, 400, 180, 200);
+        const QRect avail(0, 0, 1000, 800);
+        const Placement p = pickContextMenuPosition(pet, QSize(120, 220), 90, avail);
+        QCOMPARE(p.direction, Qt::LeftToRight);
+        QCOMPARE(p.pos, QPoint(pet.left() - 10 - 120, pet.top()));
+        const QRect root(p.pos, QSize(120, 220));
+        QVERIFY(avail.contains(root));
+        QVERIFY(!root.intersects(pet));
+    }
+    {
+        const QRect leftPet(20, 400, 180, 200);
+        const QRect rightPet(1000, 400, 180, 200);
+        const QRect avail(0, 0, 1200, 800);
+        const Placement right = pickContextMenuPosition(leftPet, QSize(120, 220), 90, avail);
+        const Placement left = pickContextMenuPosition(rightPet, QSize(120, 220), 90, avail);
+        QCOMPARE(right.pos.x(), leftPet.right() + 10);
+        QCOMPARE(left.pos.x() + 120, rightPet.left() - 10);
+    }
+    {
+        const QRect pet(100, 100, 180, 200);
+        const QRect avail(0, 0, 400, 400);
+        const Placement p = pickContextMenuPosition(pet, QSize(120, 220), 90, avail);
+        QCOMPARE(p.direction, Qt::LeftToRight);
+        QCOMPARE(p.pos, QPoint(180, 10));
+        QVERIFY(p.pos.x() + 120 + 90 <= avail.right() + 1);
+        QVERIFY(avail.contains(QRect(p.pos, QSize(120, 220))));
+    }
+    // clampMenuRect 保持尺寸不变、贴边夹取。
+    QCOMPARE(clampMenuRect(QRect(-50, -20, 120, 220), QRect(0, 0, 300, 200)),
+             QRect(0, 0, 120, 220));
+    QCOMPARE(clampMenuRect(QRect(500, 500, 120, 220), QRect(0, 0, 300, 200)),
+             QRect(180, 0, 120, 220));
+
+    // 2) 滑入起点：朝宠物方向偏移 18px，并夹进可用区。
+    {
+        const QRect pet(500, 400, 180, 200);
+        const QRect avail(0, 0, 1200, 800);
+        const QPoint rightTarget = pickContextMenuPosition(pet, QSize(120, 220), 90, avail).pos;
+        QCOMPARE(slideStartPoint(rightTarget, QSize(120, 220), pet, avail),
+                 rightTarget + QPoint(-18, 0));
+        const QRect petRight(950, 400, 180, 200);
+        const QRect availRight(0, 0, 1000, 800);
+        const QPoint leftTarget =
+            pickContextMenuPosition(petRight, QSize(120, 220), 90, availRight).pos;
+        QCOMPARE(slideStartPoint(leftTarget, QSize(120, 220), petRight, availRight),
+                 leftTarget + QPoint(18, 0));
+    }
+
+    // 3) 预热让路闸门计数配对（重复 end 不变负）。
+    QVERIFY(!mediacache::interactionHeld());
+    mediacache::beginInteraction();
+    QVERIFY(mediacache::interactionHeld());
+    mediacache::endInteraction();
+    QVERIFY(!mediacache::interactionHeld());
+    mediacache::endInteraction();
+    QVERIFY(!mediacache::interactionHeld());
+
+    // 4) PetWindow 右键菜单：打开期间持闸门、最终落位避开桌宠、LTR；关闭后释放。
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen != nullptr);
+    window.move(screen->availableGeometry().center() -
+                QPoint(window.width() / 2, window.height() / 2));
+    QTest::qWait(40);
+
+    bool sawPopup = false;
+    bool openDuring = false;
+    bool holdDuring = false;
+    bool finalized = false;
+    QString failure;
+    QTimer::singleShot(0, [&]() {
+        QMenu *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        if (popup == nullptr) {
+            failure = QStringLiteral("右键菜单没有弹出");
+            return;
+        }
+        sawPopup = true;
+        openDuring = window.contextMenuOpen();
+        holdDuring = mediacache::interactionHeld();
+        const QRect petRect = window.visibleContentRect();
+        const QScreen *scr = QGuiApplication::screenAt(petRect.center());
+        if (scr == nullptr)
+            scr = screen;
+        const QRect avail = scr->availableGeometry();
+        int submenuWidth = 0;
+        for (QMenu *child : popup->findChildren<QMenu *>())
+            submenuWidth = qMax(submenuWidth, child->sizeHint().width());
+        const QPoint expected =
+            pickContextMenuPosition(petRect, popup->sizeHint(), submenuWidth, avail).pos;
+        QTimer::singleShot(300, [&, popup, expected, petRect]() {
+            if (popup->isVisible()) {
+                if (popup->pos() != expected) {
+                    failure = QStringLiteral("菜单最终位置 %1,%2 ≠ 期望 %3,%4")
+                                  .arg(popup->pos().x())
+                                  .arg(popup->pos().y())
+                                  .arg(expected.x())
+                                  .arg(expected.y());
+                } else if (popup->layoutDirection() != Qt::LeftToRight) {
+                    failure = QStringLiteral("菜单布局方向不是 LTR");
+                } else if (popup->geometry().intersects(petRect)) {
+                    // 仅当存在可避让方向时才要求不重叠（小屏兜底允许最小重叠）。
+                    const QRect availNow = screen->availableGeometry();
+                    const QSize menuSize = popup->sizeHint();
+                    const bool room = petRect.left() - 10 - menuSize.width() >= availNow.left()
+                                      || petRect.right() + 10 + menuSize.width()
+                                             <= availNow.right();
+                    if (room)
+                        failure = QStringLiteral("有空间时菜单仍与桌宠重叠");
+                }
+            }
+            finalized = true;
+            popup->close();
+        });
+    });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), QPoint(10, 10));
+    QApplication::sendEvent(&window, &event);
+    QVERIFY2(sawPopup, "右键菜单没有弹出");
+    QVERIFY2(openDuring, "菜单打开期间 contextMenuOpen 应为 true");
+    QVERIFY2(holdDuring, "菜单打开期间应持有预热让路闸门");
+    QVERIFY(finalized);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    QVERIFY(!window.contextMenuOpen());
+    QVERIFY(!mediacache::interactionHeld());
     window.shutdown();
     window.close();
 }

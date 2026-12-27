@@ -27,6 +27,7 @@ QList<QString> g_lru;  // .front() = 最近使用
 qint64 g_bytes = 0;
 int g_maxMb = 8;
 bool g_sharedDecode = true;
+int g_interactionHold = 0;
 
 qint64 maxBytesLocked() {
     return static_cast<qint64>(g_maxMb) * 1024LL * 1024LL;
@@ -62,6 +63,22 @@ void configure(bool sharedDecode, int maxMb) {
 bool sharedDecodeEnabled() {
     QMutexLocker locker(&g_mutex);
     return g_sharedDecode;
+}
+
+void beginInteraction() {
+    QMutexLocker locker(&g_mutex);
+    ++g_interactionHold;
+}
+
+void endInteraction() {
+    QMutexLocker locker(&g_mutex);
+    if (g_interactionHold > 0)
+        --g_interactionHold;
+}
+
+bool interactionHeld() {
+    QMutexLocker locker(&g_mutex);
+    return g_interactionHold > 0;
 }
 
 int maxMb() {

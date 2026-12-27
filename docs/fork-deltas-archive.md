@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 386 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 387 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -399,6 +399,7 @@
 | R54 / 12-27 · C++（Qt 6.12）重构 M4-T124——非 Windows 快捷键不支持提示与录入禁用（4.4.211） | 2026-12-27 | R54 第十三轮旧版差距 P3 非 Windows 快捷键不支持提示与禁用（4.4.211） | v4.4.211 |
 | R55 / 12-27 · C++（Qt 6.12）重构 M4-T125——点击 / 弹弓回弹 Q 弹挤压动画（4.4.212） | 2026-12-27 | R55 点击 / 弹弓回弹 Q 弹挤压动画（4.4.212） | v4.4.212 |
 | R56 / 12-27 · C++（Qt 6.12）重构 M4-T126——对话窗靠宠打开 / 跟随布局（4.4.213） | 2026-12-27 | R56 对话窗靠宠打开 / 跟随布局（4.4.213） | v4.4.213 |
+| R57 / 12-27 · C++（Qt 6.12）重构 M4-T127——右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214） | 2026-12-27 | R57 右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214） | v4.4.214 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3183,6 +3184,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **ChatWindow 靠宠摆放与跟随**：新增 `positionNearPet(petVisibleRect, available, gap)`（available 空则按宠物中心所在屏解析工作区；现代形态紧凑屏自动收窄；`bestPositionNearPet` 落位）；`setPetVisibleRect` 在跟随且可见时启 40ms 单次去抖重摆；`setFollowPet` 开启且可见立即重摆、关闭停表；旧 `setPetGlobalPos` 的 28px 夹屏跟随移除。
 - **控制器接线**：`AppController` 桌宠 `moved` 改传 `visibleContentRect()` 到 `setPetVisibleRect`；`showChatWindow` 打开前无条件先 `positionNearPet`（不论是否跟随，对齐旧版 `_present_dialog` 的 `position_near_pet(host)`）；`applyChatWindowState` / 跟随开关 / 保存设置后补种可见框，跟随开启立即靠宠。
 - **测试与验证**：`test_core` 新增 `legacyParityRound56P2B`（四候选顺序与夹取、四向首选/边缘翻转/最小遮挡兜底与旧版数值一致、紧凑屏缩宽、ChatWindow 打开靠宠/跟随 40ms/关闭不跟随、经典/现代形态、PetWindow 可见轮廓合法且落内容框内）；既有 `chatWindowPinFollowMicAndRetry` 同步新 API；全量构建通过；十二套 QtTest **325 passed / 0 failed / 4 skipped**（174/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.213、`cpp/CMakeLists.txt` 0.15.113 与 `test_core` 版本断言同步。
+
+### ▌R57 · 右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214）
+
+**R57 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T127——右键菜单避宠落位 / 滑入动画 / 预热让路（4.4.214）**。用户口径「按你的顺序逐个做吧」（承接 R55/R56，第十一轮只读差集排查 P2 项「右键菜单避宠落位 / 滑入动画 / 预热门控」；对齐旧版 `pet/window.py::pick_context_menu_position` / `_clamp_menu_rect` / `animate_context_menu_to` / `_show_context_menu`）：
+
+- **纯函数定位**：新增 `core/ContextMenuPlacement.{h,cpp}`：`clampMenuRect` 保持尺寸夹进可用区；`pickContextMenuPosition` 复刻右→左→四角整树最小重叠兜底（严格更小才替换，视觉方向恒 `LeftToRight`）；`slideStartPoint` 朝宠物方向偏移 18px 后夹取。
+- **菜单接线**：`PetWindow::showContextMenu` 计算 `visibleContentRect` + 当前屏工作区 + `menu.sizeHint()` 与全部子菜单最大宽度，设置根/子菜单布局方向，按 `slideStartPoint` 作为 `menu.exec` 起点；`aboutToShow` 后 0ms 起 `QPropertyAnimation(pos)` 140ms OutCubic 滑到安全目标；新增 `contextMenuOpen()` 观察口。
+- **预热让路**：`MediaCache` 新增计数配对的 `beginInteraction/endInteraction/interactionHeld`（R57 菜单期间持闸门，R60 后台预热队列复用）；菜单打开期间 `prewarmMedia` / `onMediaPrewarmTimeout` 跳过，关闭后释放。
+- **测试与验证**：`test_core` 新增 `legacyParityRound57P2C`（右/左/对称短间距/小屏最小重叠与旧版数值一致、夹取与滑入起点、交互闸门计数配对、真实 `PetWindow` 右键菜单打开期间持闸门/最终落位等于纯函数结果/不遮挡且 LTR/关闭后释放）；全量构建通过；十二套 QtTest **326 passed / 0 failed / 4 skipped**（175/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.214、`cpp/CMakeLists.txt` 0.15.114 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

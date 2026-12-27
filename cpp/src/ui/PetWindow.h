@@ -202,6 +202,8 @@ public:
     double squashProgress() const { return m_squashProgress; }
     /// 本次 Q 弹是否来自弹弓回弹（>0 表示走弹弓形变路径，测试观察用）。
     double slingshotReboundProgress() const { return m_slingshotReboundProgress; }
+    /// 右键菜单是否打开中（R57，测试观察 / 预热让路门控）。
+    bool contextMenuOpen() const { return m_contextMenuOpen; }
     /// 自动自言自语是否已排程（定时器在跑）。
     bool selfTalkScheduled() const;
 
@@ -511,6 +513,7 @@ private:
     /// 弹射保护窗（m_clock 纳秒）：发射/取消后短暂屏蔽右键菜单——瞄准中按住的
     /// 右键在松开（发射后）会走 Windows 的 WM_CONTEXTMENU（4.4.101 用户实测误触）。
     qint64 m_contextMenuSuppressUntilNs = 0;
+    bool m_contextMenuOpen = false;  ///< 右键菜单打开中（R57）
     // 扔蛋彩蛋会话（M4-T10-4）
     bool m_throwEggActive = false;
     double m_throwEggAngle = 0.0;

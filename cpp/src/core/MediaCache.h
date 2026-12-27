@@ -18,6 +18,12 @@ QImage firstFrame(const QString &path, media::ClipInfo *info = nullptr,
                   QString *error = nullptr);
 void prewarm(const QStringList &paths);
 void clear();
+/// 交互让路闸门（R57，旧版 MovieLibrary begin_interaction/end_interaction）：
+/// 左键按住 / 点击动画 / 右键菜单打开期间持有，低优先级预热应让路（R60 队列用）；
+/// 计数配对，重复 end 不会变负。
+void beginInteraction();
+void endInteraction();
+bool interactionHeld();
 /// 该路径首帧是否已在共享缓存里（弹射低速段「只切热目标」闸门用）。
 bool hasFirstFrame(const QString &path);
 
