@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 382 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 383 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -395,6 +395,7 @@
 | R50 / 12-27 · C++（Qt 6.12）重构 M4-T120——`move_strides.json` 数值项支持与曲线校验（4.4.207） | 2026-12-27 | R50 第十三轮旧版差距 P3 move_strides 数值项与曲线校验（4.4.207） | v4.4.207 |
 | R51 / 12-27 · C++（Qt 6.12）重构 M4-T121——聊天图片/文本附件按规范路径去重（4.4.208） | 2026-12-27 | R51 第十三轮旧版差距 P3 聊天附件按路径去重（4.4.208） | v4.4.208 |
 | R52 / 12-27 · C++（Qt 6.12）重构 M4-T122——节日「自定义文案（折叠）」可折叠组与搜索自动展开（4.4.209） | 2026-12-27 | R52 第十三轮旧版差距 P3 节日自定义文案折叠组（4.4.209） | v4.4.209 |
+| R53 / 12-27 · C++（Qt 6.12）重构 M4-T123——右键语音报时 / 节日提醒开关标签按状态翻转（4.4.210） | 2026-12-27 | R53 第十三轮旧版差距 P3 右键语音报时/节日提醒开关标签翻转（4.4.210） | v4.4.210 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3143,6 +3144,14 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **搜索自动展开**：`rebuildSearchIndex` 继续把折叠体内控件纳入索引；`refreshSearchMatches` 与 `jumpToSearchMatch` 补节日折叠组分支——只要命中组内任一控件，自动把 `festivalFoldToggle` 勾上并展开（与逐事件文案组同一口径）。
 - **链路不变**：控件对象名保留（`festivalCustomCnEdit` / `festivalCustomWestEdit` / `festivalPreviewButton`），`festivalPreviewConfig` / 保存写回配置 / 启用态联动均照旧；折叠只影响显隐。
 - **测试与验证**：`test_core` 新增 `legacyParityRound52P3D`（默认折叠与标题/按钮文案、点击展开/收起切换、搜索命中自动展开、折叠体内文案与立即试听仍可保存/预览）；全量构建通过；十二套 QtTest **321 passed / 0 failed / 4 skipped**（170/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.209、`cpp/CMakeLists.txt` 0.15.109 与 `test_core` 版本断言同步。
+
+### ▌R53 · 第十三轮旧版差距 P3 右键语音报时/节日提醒开关标签翻转（4.4.210）
+
+**R53 / 2026-12-27 追加：C++（Qt 6.12）重构 M4-T123——右键语音报时 / 节日提醒开关标签按状态翻转（4.4.210）**。用户口径「逐个开始做吧」（承接 R44–R52，第十一轮只读差集排查 P3 项「Right-click voice-chime/festival toggle labels flipping by state」；对齐旧版 `pet/context_menus/registry.py::_flag_toggle_spec`）：
+
+- **标签按状态翻转**：`PetWindow::buildAction` 的 `voice_chime_toggle` 按 `m_cfg.chimeEnabled` 显示「关闭语音报时 / 启用语音报时」；`festival_toggle` 按 `m_cfg.festivalReminderEnabled` 显示「关闭节日提醒 / 启用节日提醒」（旧版 on_label/off_label 口径）。节点自定义 alias 仍由 `displayText` 优先覆盖。
+- **保持既有开关语义**：仍走 `addToggle`（可勾选 + `configToggled` → 控制器更新配置），菜单勾选态/图标/提示路径不变；仅展示文案随配置状态翻转。
+- **测试与验证**：`test_core` 新增 `legacyParityRound53P3E`（两种配置组合下菜单分别出现「关闭语音报时/启用节日提醒」与「启用语音报时/关闭节日提醒」且勾选态一致），既有 `contextMenuIconsAndCheckLayer` 的标签断言同步；全量构建通过；十二套 QtTest **322 passed / 0 failed / 4 skipped**（171/9/12/12/14/20/12/15/27/9/11/10）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.210、`cpp/CMakeLists.txt` 0.15.110 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

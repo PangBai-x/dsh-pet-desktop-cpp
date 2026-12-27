@@ -2864,18 +2864,25 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
             connect(act, &QAction::triggered, this, &PetWindow::chimeNowRequested);
             return act;
         }
-        if (id == QLatin1String("voice_chime_toggle"))
-            return addToggle(target, node, QStringLiteral("语音报时"), m_cfg.chimeEnabled,
+        if (id == QLatin1String("voice_chime_toggle")) {
+            // 旧版 context_menus/registry.py：标签按当前开关翻转（启用态显示「关闭…」）。
+            const QString label = m_cfg.chimeEnabled ? QStringLiteral("关闭语音报时")
+                                                      : QStringLiteral("启用语音报时");
+            return addToggle(target, node, label, m_cfg.chimeEnabled,
                              QStringLiteral("chime_enabled"));
+        }
         if (id == QLatin1String("festival_now")) {
             QAction *act = target->addAction(displayText(node, QStringLiteral("今日节日")));
             connect(act, &QAction::triggered, this, &PetWindow::festivalNowRequested);
             return act;
         }
-        if (id == QLatin1String("festival_toggle"))
-            return addToggle(target, node, QStringLiteral("节日提醒"),
-                             m_cfg.festivalReminderEnabled,
+        if (id == QLatin1String("festival_toggle")) {
+            const QString label = m_cfg.festivalReminderEnabled
+                                      ? QStringLiteral("关闭节日提醒")
+                                      : QStringLiteral("启用节日提醒");
+            return addToggle(target, node, label, m_cfg.festivalReminderEnabled,
                              QStringLiteral("festival_reminder_enabled"));
+        }
         if (id == QLatin1String("divination_draw")) {
             QAction *act = target->addAction(displayText(node, QStringLiteral("抽支签")));
             connect(act, &QAction::triggered, this, &PetWindow::divinationDrawRequested);

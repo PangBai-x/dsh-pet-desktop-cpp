@@ -531,6 +531,8 @@ private slots:
     void legacyParityRound51P3C();
     // 4.4.209 第十三轮旧版差距收尾：节日自定义文案（折叠）可折叠组与搜索自动展开
     void legacyParityRound52P3D();
+    // 4.4.210 第十三轮旧版差距收尾：右键语音报时/节日提醒开关标签按状态翻转
+    void legacyParityRound53P3E();
 };
 
 void TestCore::initTestCase() {
@@ -2275,7 +2277,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.109"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.110"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -5439,8 +5441,8 @@ void TestCore::contextMenuIconsAndCheckLayer() {
             QAction *chat = findAction(popup, QStringLiteral("AI 对话"));
             QAction *quit = findAction(popup, QStringLiteral("退出"));
             QAction *agent = findAction(popup, QStringLiteral("Agent 联动"));
-            QAction *chime = findAction(popup, QStringLiteral("语音报时"));
-            QAction *festival = findAction(popup, QStringLiteral("节日提醒"));
+            QAction *chime = findAction(popup, QStringLiteral("关闭语音报时"));
+            QAction *festival = findAction(popup, QStringLiteral("启用节日提醒"));
             QAction *controls = findAction(popup, QStringLiteral("桌宠控制"));
             if (chat == nullptr || quit == nullptr || agent == nullptr || chime == nullptr
                 || festival == nullptr || controls == nullptr)
@@ -15270,6 +15272,68 @@ void TestCore::legacyParityRound52P3D() {
     QVERIFY(previewed);
     QCOMPARE(previewCfg.festivalCustomQuotesCn, QStringLiteral("新月"));
     QCOMPARE(previewCfg.festivalCustomQuotesWest, QStringLiteral("Moon"));
+}
+
+
+void TestCore::legacyParityRound53P3E() {
+    using namespace pet;
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    const auto findAction = [](QMenu *menu, const QString &text) -> QAction * {
+        for (QAction *action : menu->actions()) {
+            if (action->text() == text)
+                return action;
+        }
+        return nullptr;
+    };
+    const auto openAndCheck = [&](bool chimeEnabled, bool festivalEnabled) -> QString {
+        Config cfg = Config::defaults();
+        cfg.clickSoundEnabled = false;
+        cfg.chimeEnabled = chimeEnabled;
+        cfg.festivalReminderEnabled = festivalEnabled;
+        QList<menulayout::Node> shown = menulayout::defaultNodes();
+        for (menulayout::Node &node : shown) {
+            if (node.id == QLatin1String("voice_chime_toggle")
+                || node.id == QLatin1String("festival_toggle"))
+                node.visible = true;
+        }
+        cfg.menuLayout = menulayout::toOverrideLayout(shown);
+        PetWindow window(assets);
+        window.applyConfig(cfg);
+        QString failure = QStringLiteral("菜单没有弹出");
+        QTimer::singleShot(0, [&]() {
+            QMenu *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (popup == nullptr)
+                return;
+            const QString chimeExpected = chimeEnabled ? QStringLiteral("关闭语音报时")
+                                                       : QStringLiteral("启用语音报时");
+            const QString festivalExpected = festivalEnabled
+                                                 ? QStringLiteral("关闭节日提醒")
+                                                 : QStringLiteral("启用节日提醒");
+            QAction *chime = findAction(popup, chimeExpected);
+            QAction *festival = findAction(popup, festivalExpected);
+            if (chime == nullptr || festival == nullptr) {
+                QStringList texts;
+                for (QAction *action : popup->actions())
+                    texts << action->text();
+                failure = QStringLiteral("缺少预期标签 %1 / %2，实际：%3")
+                              .arg(chimeExpected, festivalExpected, texts.join(QStringLiteral("|")));
+            } else if (!chime->isCheckable() || chime->isChecked() != chimeEnabled
+                       || !festival->isCheckable() || festival->isChecked() != festivalEnabled) {
+                failure = QStringLiteral("开关勾选状态与配置不一致");
+            } else {
+                failure.clear();
+            }
+            popup->close();
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), QPoint(10, 10));
+        QApplication::sendEvent(&window, &event);
+        return failure;
+    };
+    const QString f1 = openAndCheck(true, false);
+    QVERIFY2(f1.isEmpty(), qPrintable(f1));
+    const QString f2 = openAndCheck(false, true);
+    QVERIFY2(f2.isEmpty(), qPrintable(f2));
 }
 
 QTEST_MAIN(TestCore)
