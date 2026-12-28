@@ -92,8 +92,15 @@ namespace {
 
 bool runSelfTest(const pet::LaunchPaths &paths) {
     bool ok = true;
-    auto check = [&ok](bool cond, const QString &what) {
+    // PET_SELFTEST_TIMING=1 时逐项输出相邻检查之间的耗时（排查自检慢点，默认不输出）。
+    const bool timing = qEnvironmentVariableIsSet("PET_SELFTEST_TIMING");
+    QElapsedTimer sinceLastCheck;
+    sinceLastCheck.start();
+    auto check = [&ok, &sinceLastCheck, timing](bool cond, const QString &what) {
+        const qint64 spentMs = sinceLastCheck.restart();
         qInfo().noquote() << (cond ? QStringLiteral("[self-test] PASS ") : QStringLiteral("[self-test] FAIL ")) + what;
+        if (timing && spentMs >= 100)
+            qInfo().noquote() << QStringLiteral("[self-test] SLOW %1 ms before: %2").arg(spentMs).arg(what);
         if (!cond)
             ok = false;
     };

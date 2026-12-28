@@ -577,7 +577,11 @@ private slots:
 
 void TestCore::initTestCase() {
     // 测试隔离：绝不读写真机 Windows 凭据管理器里的用户 DSH 口令。
-    qputenv("PET_CPP_DSH_TOKEN_REF", "test/dsh/token/cpp-tests");
+    // 条目名带进程号：主套按函数分组并行（cpp/scripts/verify_all.py）时，
+    // 各进程只清理自己进程的临时条目，不会把其它并行进程正在用的条目删掉。
+    const QByteArray ref =
+        "test/dsh/token/cpp-tests-" + QByteArray::number(QCoreApplication::applicationPid());
+    qputenv("PET_CPP_DSH_TOKEN_REF", ref);
     pet::secret::removeSecret(pet::secret::dshTokenRef());
 }
 
@@ -2318,7 +2322,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.2"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.3"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -12368,7 +12372,7 @@ void TestCore::alertBubbleDeliveryAndTaggedNotifications() {
 
 void TestCore::dshTokenKeyringMigrationAndLegacyImport() {
     pet::secret::removeSecret(pet::secret::dshTokenRef());
-    QCOMPARE(pet::secret::dshTokenRef(), QStringLiteral("test/dsh/token/cpp-tests"));
+    QVERIFY(pet::secret::dshTokenRef().startsWith(QStringLiteral("test/dsh/token/cpp-tests-")));
 
     // 旧 Python 已把口令迁进钥匙串 dsh/token（JSON 中不再有 token 字段）。
     QVERIFY(pet::secret::writeSecret(pet::secret::dshTokenRef(),

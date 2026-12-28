@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 4.5.2
+    VERSION 4.5.3
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -11,6 +11,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets Sql)
 qt_standard_project_setup()
+
+# 多进程并行编译（MSVC /MP）：单个工程内按 CPU 核数并行编译源文件；配合
+# `cmake --build build --config Release --parallel`（MSBuild /m）把全量重编压到 1 分钟内。
+if(MSVC)
+    add_compile_options(/MP)
+endif()
 
 # FFmpeg（LGPL 共享开发包，8.x）：只用来解角色 webm 的 VP9+alpha（libvpx-vp9）。
 # QtMultimedia 的播放器实测会丢 alpha，所以解码器直接走 libav*；运行时 DLL
@@ -460,6 +466,21 @@ endif()
 if(MSVC)
     target_compile_options(pet_cpp_core PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
 endif()
+# 预编译头：188 个源文件反复解析 Qt/STL 头是重编耗时大头；PCH 只需生成一次，
+# 与 /MP 并用。只放第三方头，不放项目内头（项目头改动时照常按需重编）。
+target_precompile_headers(pet_cpp_core PRIVATE
+    <QtCore/QtCore>
+    <QtGui/QtGui>
+    <QtWidgets/QtWidgets>
+    <QtNetwork/QNetworkAccessManager>
+    <QtNetwork/QNetworkReply>
+    <QtNetwork/QNetworkRequest>
+    <algorithm>
+    <cmath>
+    <functional>
+    <memory>
+    <optional>
+)
 
 # 把 FFmpeg 运行库拷到目标可执行文件旁（只拷实际链接到的 5 个库，不拷 avfilter/avdevice）。
 function(pet_copy_ffmpeg_runtime target)

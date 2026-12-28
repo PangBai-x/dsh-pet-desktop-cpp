@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 406 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 407 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -419,6 +419,7 @@
 | R73 / 12-29 · C++（Qt 6.12）重构 M4-T143——仓库 / 应用 / 快捷方式 / 安装包 / 数据目录 / 凭据全量改名（4.5.1） | 2026-12-29 | R73 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1） | — |
 | R73 / 12-29 · 整体排查——清理 AGENTS 误灌的 124 行版本清单、同步仓库改名链接与文档计数 | 2026-12-29 | R73 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1） | — |
 | R74 / 12-29 · C++（Qt 6.12）重构 M4-T144——全新独立桌宠，移除旧版升级兼容（4.5.2） | 2026-12-29 | R74 移除全部旧 Python 版兼容逻辑（4.5.2） | — |
+| R75 / 12-29 · C++（Qt 6.12）重构 M4-T145——全量验证从约 7 分钟压到 95 秒（4.5.3） | 2026-12-29 | R75 全量验证提速：并行构建 / 预编译头 / 分组并行测试（4.5.3） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3395,6 +3396,18 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **剩余标识统一**：`NetworkInfo` UA、`OcrService` Ort 环境名、卸载清理日志名（`dsh-pet-desktop-cpp-uninstall-cleanup.log`，同步 `test_uninstall` 与 Inno 提示）、更新器临时目录名、全屏探测进程排除、凭据注释均改为 `dsh-pet-desktop-cpp`；`Paths.h` / `AutoStart.h` 注释去掉旧版目录描述。
 - **测试与文档**：`test_core` 删除旧版配置导入/旧角色根发现/旧角色迁移三个测试族与其它 `legacyRoots` 实参，`configParseAndNormalize` 保留纯 JSON 解析覆盖；`test_uninstall` 兄弟目录改为 `dsh-pet-desktop-cpp-2`；`cpp/README.md` 现状、路线表与 M4-T8/M4-T93 行标注移除；版本 `4.5.1` → `4.5.2`（三处同步 + `packaging/dsh-pet.iss`）。
 - **验证**：全量 Release 构建通过；12 套 QtTest **100% passed**；`dsh-pet-desktop-cpp --self-test` **112 PASS**（原 124，减去 12 条旧版兼容自检项）；`scripts/ledger_index.py --check` 通过。按用户口径**未打包、未发 Release**。
+
+### ▌R75 · 全量验证提速：并行构建 / 预编译头 / 分组并行测试（4.5.3）
+
+**R75 / 2026-12-29 追加：C++（Qt 6.12）重构 M4-T145——全量验证从约 7 分钟压到 95 秒（4.5.3）**。用户口径「对全量进行优化，现在速度太慢了，之前py版本时经过优化4分钟内就能搞定」：
+
+- **耗时诊断**：全量流程 = 构建 + 12 套 QtTest + 自检。原 clean 全量构建 **218s**（188 个源文件、MSVC 未开 `/MP`、无预编译头、`cmake --build` 未传 `--parallel`）；12 套 QtTest 串行约 **95s**（`pet_cpp_tests` 单套 76–87s / 183 个函数，其余 11 套合计约 18s）；自检实际 **2.4s**（此前 `--self-test` 与 `ctest` 并行发出共用等待时间，被误记为 98s）。
+- **构建提速**：`cpp/CMakeLists.txt` 在 MSVC 下加 `add_compile_options(/MP)`（源文件级多进程编译），`pet_cpp_core` 加 `target_precompile_headers`（`QtCore/QtGui/QtWidgets` 汇总头 + `QNetworkAccessManager/QNetworkReply/QNetworkRequest` + `algorithm/cmath/functional/memory/optional`，只放第三方头）；调用方统一用 `cmake --build build --config Release --parallel`（MSBuild `/m` 工程级并行）。实测 clean-first 全量构建 **218s → 125s（仅 /MP）→ 78s（再 + PCH）**。
+- **测试并行**：新增 `cpp/scripts/verify_all.py`（仅标准库）：读取 `-functions` 枚举主套 183 个函数 → round-robin 拆 16 组并行（每组单进程串行），其余 `pet_cpp*_tests` 11 套同时跑；每组 `-o <file>,txt` 输出解析 `Totals:` 汇总（扣除每组重复的 init/cleanupTestCase，与整跑对照一致：**313 passed / 4 skipped**）；自动从 CMakeCache 取 `CMAKE_COMMAND` 与 `Qt6_DIR`（Qt bin 注入 PATH、`QT_QPA_PLATFORM=offscreen`）；分阶段计时、失败打印失败任务与 `FAIL!` 行并非零退出；支持 `--clean` / `--skip-build` / `--skip-selftest` / `--jobs N` / `--cmake`。测试阶段 **95s → 15s**；增量全量 **17s**、clean 全量 **95s**。
+- **测试隔离修复**：`test_core` 的 `initTestCase()` / `cleanupTestCase()` 把测试钥匙串条目从固定 `test/dsh/token/cpp-tests` 改为 `test/dsh/token/cpp-tests-<pid>`（`QCoreApplication::applicationPid()`），`dshTokenKeyringMigrationAndLegacyImport` 断言改为前缀匹配；否则分组并行时各测试进程的 init/cleanup 会互删对方的临时凭据条目，导致该用例偶发失败。
+- **自检慢点诊断**：`main.cpp` 的 `runSelfTest` 增加 `PET_SELFTEST_TIMING=1` 时打印相邻 `check` 之间 ≥100ms 的慢点（默认静默；定位到 6 处 160–460ms 的窗口/素材索引构建，自检本身仅 2.4s，无异常）。
+- **文档与版本**：`cpp/README.md`「构建与测试」加「全量验证一键脚本」用法与加速说明、现状行与路线表加 M4-T145；版本 `4.5.2` → `4.5.3`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`test_core` 版本断言、`packaging/dsh-pet.iss`）。
+- **验证**：`verify_all.py --clean` **94.9s** 全绿（build 77.5s / tests 15.0s / self-test 2.4s，313 passed / 4 skipped / 112 PASS）；`--skip-build` 连跑两次 17.4s / 17.3s 稳定；未打包、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
