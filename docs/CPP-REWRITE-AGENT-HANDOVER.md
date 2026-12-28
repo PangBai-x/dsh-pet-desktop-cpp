@@ -202,7 +202,7 @@ export QT_QPA_PLATFORM=offscreen PYTHONUTF8=1 CODEBUDDY_SAFE_DELETE_ENABLED=0
 2. **测试先行 + 交付三份证据**：每个里程碑 PR 报告须齐备「修改文件说明 / 性能分析 / 实机运行记录」（以 `tests/test_pr_report_discipline.py` 与 `docs/PR-REPORT-TEMPLATE.md` 为准）并登记 `docs/INDEX.md`；跑两套 Qt Test + `--self-test` + Python ruff + 全量 pytest。
 3. **台账与快照化**：桌宠侧改动记 `docs/fork-deltas-archive.md`（桌宠仓）（R32 轮次末尾 `**R32 / 日期 追加：…**`，不占号、不另开条），`ledger_index.py` 重建目录并 `--check`；主仓侧只追加 `docs/pet-suite-changes.md`。**禁止把 delta 流水账复述进 AGENTS.md / DEVELOPMENT.md §0**（只更新版本 / 基线 / 下一步一行）。
 4. **版本同步**：桌宠 `v4.4.N` 十进制逐笔 +1 → `pet/__init__.py` `__version__` + `packaging/dsh-pet.iss`（保持 UTF-8 BOM + CRLF）；C++ `CMakeLists.txt` `project(VERSION)` + `tests/test_core.cpp` 中 `x-pet-client-version` 断言同步。
-5. **文档读取纪律**：设计稿 ~316KB，按 § grep 定位只读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；全仓 grep 一律加 `--glob '!vendor/dsh-pet-indesktop/docs/'`（桌宠仓 docs 329 份文档满是退役旧口径）。
+5. **文档读取纪律**：设计稿 ~316KB，按 § grep 定位只读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；全仓 grep 一律加 `--glob '!vendor/dsh-pet-indesktop/docs/'`（桌宠仓 docs 330 份文档满是退役旧口径）。
 6. **C++ 特有坑**：
    - QtMultimedia 丢 VP9 alpha、Qt 自带 avcodec 无 libvpx → 必须用 FFmpeg `libvpx-vp9` 解码；Windows 静态库 `.lib` 需全路径；`windeployqt` 只带 `qwindows.dll`。
    - `windeployqt` 后 `QT_QPA_PLATFORM=offscreen` 在部署目录会 exit 127，部署自检用真实平台。

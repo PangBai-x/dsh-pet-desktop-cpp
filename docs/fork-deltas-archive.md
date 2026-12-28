@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 409 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 410 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -422,6 +422,7 @@
 | R75 / 12-29 · C++（Qt 6.12）重构 M4-T145——全量验证从约 7 分钟压到 95 秒（4.5.3） | 2026-12-29 | R75 全量验证提速：并行构建 / 预编译头 / 分组并行测试（4.5.3） | — |
 | R76 / 12-29 · C++（Qt 6.12）重构 M4-T146——增量全量验证 + 主程序自检提速（4.5.4） | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 | R76 / 12-29 · 整体排查（4.5.4 / R74–R76 落地后）——ruff F541 与快照发布状态校准 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
+| R76 / 12-29 · 整体排查（4.5.4 / R76 后）——敏感字清理、文档计数、快照发布状态与旧名残留校验 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3366,7 +3367,7 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **文档口径**：`UPSTREAM.md` 的 origin 地址修正为 `https://github.com/PangBai-x/dsh-pet-indesktop`（原缺 `-x`）；「基座」与许可证段的历史表述改为「2026-12-22 重置为以单条 AGPL 初始提交为根继续演进，旧历史仅本地 `backup/pre-agpl-history` 备份分支」。`AGENTS.md` 状态快照校准为 `4.5.0`（原误写 `v4.4.104`）、本地 C++ 安装包改为当前命名 `cpp/build/package/whale-pet-cpp-<ver>-setup.exe`（最新本地构建 `0.15.94` 120.9 MB / 2026-12-26，未发布；4.5.0 未打包）、全量 pytest 基线更新为 **7515 passed / 0 failed / 15 skipped**（collected 7530，2026-12-28 并行重跑 312.2 s）、docs 阅读纪律计数 299 → **329 份**（17MB）。
 - **NOTICE 署名仓库名**：`NOTICE` 三处把仓库名误写为 `PangBai-dsh-pet-indesktop`，修正为 `PangBai-x/dsh-pet-indesktop`（§7(b) 署名要求与版权行一致）。
 - **测试修正（补 T141 遗留）**：`tests/test_packaging_keyring_notices.py` 仍断言旧节标题 `## 0. Upstream Project` 与旧大写 `MerZlin`，与 T141 改写后的 `THIRD_PARTY_NOTICES.md`（`## 0. Original Work — dsh-pet-indesktop（MIT）`）和 `UPSTREAM.md`（`Copyright (c) 2026 Merzlin`）不一致——上轮全量首次暴露 2 failed（T141 当时只跑了 C++ / 设置 subsets）；按新文案更新断言（标题、`dsh-pet-indesktop`、`Merzlin`），`test_packaging_keyring_notices.py` 19 passed。
-- **用户名路径脱敏**：`cpp/README.md`（2 处 → `$env:TEMP\...`）、`docs/CPP-REWRITE-AGENT-HANDOVER.md`（3 处 → `<临时目录>/...`）、`docs/PR-REPORT-CPP-REWRITE-M4-T8-4.4.96-2026-12-23.md`（1 处 → `%APPDATA%/...`）里的本机用户名路径改为通用写法；全树跟踪文件复扫无 `13307` 残留。
+- **用户名路径脱敏**：`cpp/README.md`（2 处 → `$env:TEMP\...`）、`docs/CPP-REWRITE-AGENT-HANDOVER.md`（3 处 → `<临时目录>/...`）、`docs/PR-REPORT-CPP-REWRITE-M4-T8-4.4.96-2026-12-23.md`（1 处 → `%APPDATA%/...`）里的本机用户名路径改为通用写法；全树跟踪文件复扫无本机用户名残留。
 - **主仓侧同轮（记主仓 `docs/pet-suite-changes.md`）**：`AGENTS.md` / `docs/DEVELOPMENT.md` / `README.md` / `pet-suite/package/README.md` / `docs/Linux部署教程.txt` 的插件版本（0.2.6 → 0.3.0）、直链、npm 404 复核、版本规则 `v4.5.N`、许可与历史重置口径校准；插件 `npm run build && npm test` 691/691。
 - **验证**：`ruff check pet tests scripts` 净；全量并行 `scripts/run_parallel_suite.py` 372 文件 / 7530 用例 **7515 passed / 0 failed / 15 skipped / 0 errors**（318.3 s）；`tests/test_packaging_keyring_notices.py` 19 passed；`scripts/ledger_index.py --check` 一致（72 轮 / 403 段）。版本保持 `4.5.0`，未打包、未发 Release。
 ### ▌R73 · 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1）
@@ -3428,6 +3429,14 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **状态**：上轮 R73 的 8 处改名同步文档改动尚未提交（主仓 5 文件 / 桌宠仓 `UPSTREAM.md`、`docs/PACK-PUBLISHING.md`、`docs/CPP-REWRITE-AGENT-HANDOVER.md` 3 文件）；桌宠仓 `AGENTS.md` 与台账已随 R74–R76 落地提交。
 - **遗留关闭**：用户裁定补录——新建 `docs/PR-REPORT-CPP-4.5.2-4.5.4-2026-12-29.md`（已登记 `docs/INDEX.md`），三笔提交合并三份证据：逐文件 numstat（实现 40 / 测试 4 / 文档 12 文件次，+526 / −1125 行）、性能实测（clean 构建 218→78s、QtTest 95→15s、clean 全量 94.9s、增量全量 17–31.4s、自检 2.4→0.93s）、实机记录（12 套 QtTest 313 passed / 4 skipped + 112 PASS；无法自动验证项如实注明）。
 
+**R76 / 2026-12-29 追加：整体排查（4.5.4 / R76 后）——敏感字清理、文档计数、快照发布状态与旧名残留校验**。用户口径「整体检查两个项目，看有没有不对照和残留。没问题提交」。
+
+- **敏感字清理**：`docs/fork-deltas-archive.md` R72 追加里「全树跟踪文件复扫无 `<本机用户名>` 残留」仍把本机用户名写进了台账 → 改为「无本机用户名残留」；全树跟踪文件复扫 0 命中。
+- **文档计数**：桌宠仓 `docs/` 实测 **330 份** / 17MB（`docs/INDEX.md` 277,494 B ≈ 271KB）——R76 补录的 `PR-REPORT-CPP-4.5.2-4.5.4` 让文件数从 329 变 330；`AGENTS.md` 阅读纪律与 `docs/CPP-REWRITE-AGENT-HANDOVER.md` 同步为 330（主仓 `AGENTS.md` 同）。
+- **快照校准**：`AGENTS.md` Status snapshot 当前版本已是 4.5.4，发布状态改为「4.5.4 is NOT published」；本地 C++ 安装包说明注明最近本地构建是改名前 `whale-pet-cpp-4.5.0-setup.exe`（115.5 MB / 2026-12-29，未发布），4.5.1–4.5.4 未打包（新命名 `dsh-pet-desktop-cpp-<ver>-setup.exe`）。
+- **旧名残留**：`cpp/README.md` 已知限制仍写 DSH 口令钥匙串条目 `whale-pet-standalone:dsh/token` → 改 `dsh-pet-desktop-cpp:dsh/token`（4.5.1 硬改名；源码 `kService` / `PosixSecrets` / macOS 均为新名）；`UPSTREAM.md` 改动约束仍只列旧 Python 模块 → 补 C++ 主线 `cpp/src/`（Python 路径标注为参考实现）。
+- **主仓侧同轮（记主仓 `docs/pet-suite-changes.md`）**：`AGENTS.md` docs 计数 329→330；`docs/DEVELOPMENT.md` 环境表「桌宠运行配置」补当前 `%APPDATA%\dsh-pet-desktop-cpp\cpp-config.json`（旧 Python 目录标注为历史残留）。
+- **核对**：插件 0.3.0 `npm run build && npm test` **691/691**；桌宠 4.5.4 版本三处一致；`ruff check .` 净；守门测试 `test_packaging_keyring_notices.py` + `test_pr_report_discipline.py` + `test_ci_workflows.py` **434 passed**；全量并行 `scripts/run_parallel_suite.py` **7517 passed / 0 failed / 15 skipped**（收集 7532，168.2 s）——快照 pytest 基线由 7515/7530 校准为 7517/7532；`ledger_index.py --check` 一致（76 轮 / 410 段）；两仓 Markdown 相对链接 0 失效。未打包、未发 Release。
 ## ▌语音与视觉（桌宠 + 插件）
 
 

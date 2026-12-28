@@ -611,7 +611,7 @@ cpp/
 - 语音输入依赖 DSH 插件配置的 STT 链；录音设备/占用/无麦克风显式报错；Linux X11 XGrabKey + aplay/arecord、macOS CGEventTap + AudioQueue 已由 T68/T69 实现（目标机编译实跑待验）。
 - 自动朗读覆盖对话窗回复（`chat_reply_voice_enabled`，默认关）+ 手动「朗读」最近一条回复；M4-T77 起每条助手气泡可单独「朗读这条 / 再点停止」并一键复制原文；语音输入触发的回复强制朗读。
 - 播放仅 Windows winmm `waveOut`（4 路池，连点/鸭子成对音效不互相顶掉）；语音音量设置 0–100（默认 100，点击音效语音期间 duck 到 30%）；录音上限默认 60 秒、10–240 秒可调（到上限取消丢弃）。
-- 设置页为 Qt 原生控件表单（含搜索/重置/导入导出与菜单外观）；DSH 连接口令只存系统钥匙串 `whale-pet-standalone:dsh/token`（与旧 Python 同条目，不落 `cpp-config.json`）；对话窗只拉最近 50 条历史（带「加载更早」游标分页 + 最近 50 行只读离线缓存）。
+- 设置页为 Qt 原生控件表单（含搜索/重置/导入导出与菜单外观）；DSH 连接口令只存系统钥匙串 `dsh-pet-desktop-cpp:dsh/token`（4.5.1 起硬改名、旧条目不再读取，不落 `cpp-config.json`）；对话窗只拉最近 50 条历史（带「加载更早」游标分页 + 最近 50 行只读离线缓存）。
 - 本机 DSH 若只监听局域网地址（如 `192.168.1.170:3001`），设置里的 DSH 地址要填该地址而不是默认 `127.0.0.1:3001`。
 - 抛掷边界按整窗矩形；`events/` 已由 M4-T82 递归并入随机动作池；点击音效支持 WAV/MP3/OGG/FLAC/M4A（FFmpeg 解码），小黄鸭 `Ya1`/`Ya2` 按按压/松开成对衔接播放。
 - 解码/预热调优（R37）：`media_prewarm` / `first_frame_cache_max_mb` / `predict_prewarm_lead_ms` / `ffmpeg_recycle_minutes` / `experimental_shared_decode` 五键已落地为首帧 LRU 缓存、预测预热与圈边界解码器回收（仅高级配置手改，无设置 UI）。
