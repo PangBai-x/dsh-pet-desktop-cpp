@@ -245,7 +245,7 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.5.3` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.5.4` (`pet/__init__.py` `__version__`);
   full pytest baseline **7515 passed / 0 failed / 15 skipped** (collected 7530,
   full parallel rerun on 4.5.0, 2026-12-28, 8 concurrency ≈318 s);
   **4.5.0 is NOT published as a software Release** (old releases
@@ -256,7 +256,7 @@ permission rather than treating errno 1 as a product failure.
   `cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe` — 4.5.0 local build
   115.5 MB on 2026-12-29, not published; 4.5.1 not packaged yet);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T145 full verification speedup `/MP` + PCH + `cpp/scripts/verify_all.py` (clean full run 95s, 4.5.3); fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T145 full verification speedup `/MP` + PCH + `cpp/scripts/verify_all.py` (clean full run 95s, 4.5.3); M4-T146 self-test reuses one PetWindow (0.93s, 112 PASS) with default slow-check timing (4.5.4); fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   original-work MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset on 2026-12-22 to a
@@ -266,10 +266,10 @@ permission rather than treating errno 1 as a product failure.
   `backup/pre-agpl-history` kept, not pushed); `update.json` static fallback
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
-  next = package the C++ 4.5.3 build (`dsh-pet-desktop-cpp`, faster full
-  verification) and verify on real hardware the rename (app / shortcuts /
-  installer / data dir / credentials) plus the recent 4.4.78–4.5.3 behavior set;
-  per-version notes live in the archive (R72 / R73 / R74 / R75);
+  next = package the C++ 4.5.4 build (`dsh-pet-desktop-cpp`, faster full
+  verification + self-test) and verify on real hardware the rename (app / shortcuts /
+  installer / data dir / credentials) plus the recent 4.4.78–4.5.4 behavior set;
+  per-version notes live in the archive (R72 / R73 / R74 / R75 / R76);
 - **Full-suite runbook** (moved here from the sibling `dsh-pet-suite` repo's
   `DEVELOPMENT.md` on 2026-12-17; the launcher wraps this standard command):
   ```

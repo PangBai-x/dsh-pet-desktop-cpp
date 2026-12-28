@@ -92,8 +92,10 @@ namespace {
 
 bool runSelfTest(const pet::LaunchPaths &paths) {
     bool ok = true;
-    // PET_SELFTEST_TIMING=1 时逐项输出相邻检查之间的耗时（排查自检慢点，默认不输出）。
-    const bool timing = qEnvironmentVariableIsSet("PET_SELFTEST_TIMING");
+    // 默认输出相邻检查之间 ≥100ms 的慢点（PET_SELFTEST_TIMING=0 可关闭），结尾输出总耗时。
+    QElapsedTimer selfTestTimer;
+    selfTestTimer.start();
+    const bool timing = qEnvironmentVariable("PET_SELFTEST_TIMING") != QStringLiteral("0");
     QElapsedTimer sinceLastCheck;
     sinceLastCheck.start();
     auto check = [&ok, &sinceLastCheck, timing](bool cond, const QString &what) {
@@ -141,10 +143,11 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
               reloaded.config().selfTalkMaxInterval == 30.0,
           QStringLiteral("自言自语间隔回读一致"));
 
-    pet::CharacterLibrary library;
-    QString libError;
-    const bool libraryOk = library.load(paths.assetsDir, QStringLiteral("dafeiyu"), &libError);
-    check(libraryOk, QStringLiteral("角色素材索引加载成功 %1").arg(libError));
+    // 自检只构造一个主窗实例：素材索引直接从主窗取，实测省掉一次约 0.45s 的重复加载。
+    pet::PetWindow window(paths.assetsDir);
+    const pet::CharacterLibrary &library = window.library();
+    check(!library.idleClip().path.isEmpty() && !library.dragClip().path.isEmpty(),
+          QStringLiteral("角色素材索引加载成功（随主窗初始化）"));
     check(!library.idleClip().path.isEmpty(), QStringLiteral("找到待机动画"));
     check(library.clickClips().size() == 5, QStringLiteral("找到 5 条点击回应动画"));
     check(!library.dragClip().path.isEmpty(), QStringLiteral("找到拖拽动画"));
@@ -178,7 +181,6 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     check(qAlpha(probeFrame.pixel(2, 2)) < 16, QStringLiteral("首帧背景透明（alpha 保留）"));
     check(qAlpha(probeFrame.pixel(320, 180)) > 200, QStringLiteral("首帧角色区不透明"));
 
-    pet::PetWindow window(paths.assetsDir);
     const Qt::WindowFlags flags = window.windowFlags();
     check(flags.testFlag(Qt::FramelessWindowHint), QStringLiteral("主窗无边框"));
     check(flags.testFlag(Qt::WindowStaysOnTopHint), QStringLiteral("主窗置顶"));
@@ -300,7 +302,7 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
 
     // ---- M4-T85：直播捕获兼容——头顶余量脚底不动、气泡成为主窗子控件 ----
     {
-        pet::PetWindow captureWindow(paths.assetsDir);
+        pet::PetWindow &captureWindow = window;  // 复用主窗实例（省一次素材加载）
         const QRect content = captureWindow.contentRect();
         const bool grew = captureWindow.setCaptureHeadroom(60);
         const bool feetKept = grew && captureWindow.height() == content.height() + 60
@@ -561,7 +563,7 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     // ---- M2a：主窗自动自言自语排程 ----
     pet::Config talkCfg = pet::Config::defaults();
     talkCfg.selfTalkEnabled = true;
-    pet::PetWindow schedulerWindow(paths.assetsDir);
+    pet::PetWindow &schedulerWindow = window;  // 复用主窗实例（省一次素材加载）
     schedulerWindow.applyConfig(talkCfg);
     check(schedulerWindow.selfTalkScheduled(), QStringLiteral("自动自言自语已排程"));
     check(schedulerWindow.facingName() == QStringLiteral("left"), QStringLiteral("初始朝向 left"));
@@ -952,6 +954,7 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     check(!pet::logFilePath().isEmpty(), QStringLiteral("日志文件已打开"));
 
     qInfo().noquote() << QStringLiteral("[self-test] %1").arg(ok ? QStringLiteral("OK") : QStringLiteral("FAILED"));
+    qInfo().noquote() << QStringLiteral("[self-test] 耗时 %1 ms").arg(selfTestTimer.elapsed());
     return ok;
 }
 
