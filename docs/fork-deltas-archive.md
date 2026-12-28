@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 404 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 406 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -417,6 +417,8 @@
 | R72 / 12-28 · C++（Qt 6.12）重构 M4-T142——统一产品版本号并从 4.5.0 开始（4.5.0） | 2026-12-28 | R72 统一产品版本号并从 4.5.0 开始（4.5.0） | — |
 | R72 / 12-28 · 两仓整体排查（4.5.0 线首轮）——版本/许可口径校准、NOTICE 署名与测试修正、用户名路径脱敏 | 2026-12-28 | R72 统一产品版本号并从 4.5.0 开始（4.5.0） | — |
 | R73 / 12-29 · C++（Qt 6.12）重构 M4-T143——仓库 / 应用 / 快捷方式 / 安装包 / 数据目录 / 凭据全量改名（4.5.1） | 2026-12-29 | R73 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1） | — |
+| R73 / 12-29 · 整体排查——清理 AGENTS 误灌的 124 行版本清单、同步仓库改名链接与文档计数 | 2026-12-29 | R73 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1） | — |
+| R74 / 12-29 · C++（Qt 6.12）重构 M4-T144——全新独立桌宠，移除旧版升级兼容（4.5.2） | 2026-12-29 | R74 移除全部旧 Python 版兼容逻辑（4.5.2） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3373,6 +3375,26 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **运行期标识硬改（不做旧兼容）**：数据目录 `%APPDATA%/dsh-pet-cpp` / `.dsh-pet-cpp` / `setApplicationName` / `UninstallCleanup::kOwnDataDirName` 与 purge 守卫统一为 `dsh-pet-desktop-cpp`；凭据服务名（Windows Credential Manager、libsecret、macOS Keychain）统一为 `dsh-pet-desktop-cpp`；`UninstallCleanup` 清理目录目标与凭据测试断言同步。旧 Python 版目录读取（`CharacterRoots` / `LegacyConfigImport`）仍按旧 Python 版目录名定位，不受影响。
 - **文档与版本**：根 `README.md` 标题与当前链接改新名（历史版本说明中的旧地址保留）；`cpp/README.md`、`AGENTS.md` 状态快照同步；版本 `4.5.0` → `4.5.1`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`test_core` 版本断言、`packaging/dsh-pet.iss`）。
 - **验证**：全量 Release 构建通过（产出 `dsh-pet-desktop-cpp.exe`）；12 套 QtTest **100% passed**；`dsh-pet-desktop-cpp --self-test` **OK**；README / NOTICE / 更新器相关 Python 测试 **84 passed / 1 skipped**；`scripts/ledger_index.py --check` 通过。按用户口径**未打包、未发 Release**；本地 `vendor/` 目录名因资源管理器占用未改（远端与产品名已统一），主仓文档按零改动约束未同步旧路径。
+
+**R73 / 2026-12-29 追加：整体排查——清理 AGENTS 误灌的 124 行版本清单、同步仓库改名链接与文档计数**。用户口径「整体检查两个项目，看有没有不对照和残留」。
+
+- **清理 AGENTS 残留**：`AGENTS.md` 的 Status snapshot 在 4.4.91 起被误灌入 124 行 `(a000000000) <版本>: ...` 形式的历史清单（4.4.78–4.5.1 逐条长摘要，含占位哈希，与归档卷/PR 报告重复）——违反「snapshot 只留一行、不写 changelog」纪律且每次注入浪费 token。整段删除（270–462 行），`next` 恢复为一句：打包改名为 `dsh-pet-desktop-cpp` 的 4.5.1 并真机验收改名（应用 / 快捷方式 / 安装包 / 数据目录 / 凭据）与 4.4.78–4.5.0 行为集，逐版细节看归档卷 R72 / R73。
+- **文档计数**：阅读纪律 `docs/INDEX.md` 约 238KB → **约 271KB**（277341 B；文件仍 329 份 / 17MB）。
+- **仓库改名同步（2026-12-29 `dsh-pet-indesktop` → `dsh-pet-desktop-cpp`）**：桌宠仓 current 文档里仍指旧地址的改新名——`UPSTREAM.md` origin 地址（并注明本地目录仍 `vendor/dsh-pet-indesktop`）、`docs/PACK-PUBLISHING.md` 5 处素材/清单 URL、`docs/CPP-REWRITE-AGENT-HANDOVER.md` 仓库名与文档计数（290 → 329）。主仓当前文档同步新仓库链接：`README.md`（仓库表 / clone 命令 / 台账与 UPSTREAM 链接）、`AGENTS.md` 远端布局、`docs/DEVELOPMENT.md` §2 地图、设计稿第 35 行台账链接、`docs/pet-suite-changes.md` 头部；本地 `vendor/dsh-pet-indesktop` 目录名与 `MerZlin/dsh-pet-indesktop` 上游地址保持不变。`NOTICE` 历史署名、README/归档卷/账本里的旧发布链接与历史条目按历史保留不改。
+- **主仓附带**：`AGENTS.md`「§9 实证表编号至 #75」→ **#76**（DEVELOPMENT 已新增 #76 DSH 0.4.0-rc.1 适配行）。
+- **核对通过**：两仓此前工作树干净（主仓 `eb2a49b` / 桌宠 `bbf72a79`）；版本 `pet/__init__.py` = `.iss` = **4.5.1**、快照基线 7515 passed / 0 failed / 15 skipped（收集 7530，4.5.0 复跑）；插件 0.3.0（Node 26 复跑 **691/691**），宿主脚本钉 DSH 0.4.0-rc.1；标签 18 个历史 `v*` + `assets-v1` / `desktop-pet`；`python scripts/ledger_index.py --check` 一致。
+- **验证**：两仓 Markdown 相对链接 0 失效；`test_pr_report_discipline.py` + `test_ci_workflows.py` 复跑通过；ruff 净；两仓 `git diff --check` 干净。
+
+### ▌R74 · 移除全部旧 Python 版兼容逻辑（4.5.2）
+
+**R74 / 2026-12-29 追加：C++（Qt 6.12）重构 M4-T144——全新独立桌宠，移除旧版升级兼容（4.5.2）**。用户口径「cpp版本是作为一个全新的桌宠，不与之前的py版本冲突吧，不用考虑兼容旧版本升级新版本的问题，因之前发布的py版本均已删除且没有用户下载」→「一并清理」：
+
+- **旧配置导入移除**：删除 `legacy::roamingBaseDir()` / `candidatePaths()`、`ConfigStore::importLegacyFrom()` 及 `AppController` 首次启动导入分支、`main.cpp` M4-T8 自检段；保留 `legacy::importConfig` / `knownKeys` / `prepareImportRoot` / `slotProfilePathForConfig` 作为 `cpp-config.json` 与设置页导入导出共用的纯 JSON 归一化工具（`LegacyConfigImport.h` 注释同步）。
+- **旧角色目录与迁移移除**：删除 `charroots::legacyRoots()`、`CharacterRoots::characterDirNames` 的 `shenshen` 兜底、`CharacterMigration.{h,cpp}`（旧角色 id `shenshen → dafeiyu` 磁盘迁移）与 `AppController` 启动调用；`legacyRoots` 参数从 `CharacterLibrary` / `PetWindow` / `SettingsDialog` / `AppController` 及 `main.cpp` 独立设置进程全部移除，角色搜索顺序简化为用户目录 → 内置素材库；`main.cpp` M4-T93 自检段删除。
+- **旧变体自启与卸载清理移除**：Win `AutoStart` 的 `kKnownValueNames` 与 `AutoStartSpec` 的历史文件名仅保留本产品标识；`UninstallCleanup` 的 `siblingDirPatterns` 仅保留 `dsh-pet-desktop-cpp*`（不再扫描或清理旧 Python 变体目录）。
+- **剩余标识统一**：`NetworkInfo` UA、`OcrService` Ort 环境名、卸载清理日志名（`dsh-pet-desktop-cpp-uninstall-cleanup.log`，同步 `test_uninstall` 与 Inno 提示）、更新器临时目录名、全屏探测进程排除、凭据注释均改为 `dsh-pet-desktop-cpp`；`Paths.h` / `AutoStart.h` 注释去掉旧版目录描述。
+- **测试与文档**：`test_core` 删除旧版配置导入/旧角色根发现/旧角色迁移三个测试族与其它 `legacyRoots` 实参，`configParseAndNormalize` 保留纯 JSON 解析覆盖；`test_uninstall` 兄弟目录改为 `dsh-pet-desktop-cpp-2`；`cpp/README.md` 现状、路线表与 M4-T8/M4-T93 行标注移除；版本 `4.5.1` → `4.5.2`（三处同步 + `packaging/dsh-pet.iss`）。
+- **验证**：全量 Release 构建通过；12 套 QtTest **100% passed**；`dsh-pet-desktop-cpp --self-test` **112 PASS**（原 124，减去 12 条旧版兼容自检项）；`scripts/ledger_index.py --check` 通过。按用户口径**未打包、未发 Release**。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -251,32 +251,22 @@ int CharacterLibrary::totalClipCount() const {
 }
 
 bool CharacterLibrary::load(const QString &assetsDir, const QString &characterId,
-                            QString *error, const QString &userDataDir,
-                            const QStringList &legacyRoots) {
+                            QString *error, const QString &userDataDir) {
     *this = CharacterLibrary();
     m_characterId = canonicalId(characterId);
     if (m_characterId.isEmpty())
         m_characterId = QStringLiteral("dafeiyu");
-    if (assetsDir.isEmpty() && userDataDir.isEmpty() && legacyRoots.isEmpty()) {
+    if (assetsDir.isEmpty() && userDataDir.isEmpty()) {
         if (error != nullptr)
             *error = QStringLiteral("素材目录为空");
         return false;
     }
-    // 角色根目录搜索顺序（M4-T93）：用户导入包（M4-T10-7）→ 旧版数据目录已装的角色 /
-    // 角色包（只读发现）→ 内置素材库。用户目录与内置素材库保持原口径（包存在但不可
-    // 采纳 = 失败关闭，不回退）；旧版根目录里的坏包 / 残缺素材不阻塞回退下一项（旧版
-    // resolve_character_video_dir 的「外部失败回退内置」口径）。
-    struct Root {
-        QString charactersDir;
-        bool legacy = false;
-    };
-    QList<Root> roots;
+    // 角色根目录搜索顺序：用户导入包 → 内置素材库；包存在但不可采纳 = 失败关闭。
+    QStringList roots;
     if (!userDataDir.isEmpty())
-        roots.append({QDir(userDataDir).filePath(QStringLiteral("characters")), false});
-    for (const QString &legacyRoot : legacyRoots)
-        roots.append({legacyRoot, true});
+        roots.append(QDir(userDataDir).filePath(QStringLiteral("characters")));
     if (!assetsDir.isEmpty())
-        roots.append({QDir(assetsDir).filePath(QStringLiteral("characters")), false});
+        roots.append(QDir(assetsDir).filePath(QStringLiteral("characters")));
 
     const QStringList dirNames = charroots::characterDirNames(m_characterId);
     const QString keepId = m_characterId;
@@ -285,10 +275,9 @@ bool CharacterLibrary::load(const QString &assetsDir, const QString &characterId
         m_characterId = keepId;
     };
     QString firstError;
-    for (const Root &root : roots) {
-        // 该根下该角色的目录：当前 id 在前、旧 id（shenshen）兜底（旧版 character_dir_names）。
+    for (const QString &root : roots) {
         for (const QString &dirName : dirNames) {
-            const QString base = QDir(root.charactersDir).filePath(dirName);
+            const QString base = QDir(root).filePath(dirName);
             if (!QDir(QDir(base).filePath(QStringLiteral("videos"))).exists()
                 && !QFileInfo::exists(QDir(base).filePath(charpack::kActiveName)))
                 continue;
@@ -303,14 +292,9 @@ bool CharacterLibrary::load(const QString &assetsDir, const QString &characterId
                     return true;
                 if (firstError.isEmpty())
                     firstError = packError;
-                if (!root.legacy) {
-                    // 索引存在但不可采纳：不回退 webm（失败关闭），如实报错。
-                    if (error != nullptr)
-                        *error = packError;
-                    return false;
-                }
-                reset();  // 旧版根里的坏包：清掉半成品，继续下一项
-                continue;
+                if (error != nullptr)
+                    *error = packError;
+                return false;
             }
             const QString videosDir = QDir(base).filePath(QStringLiteral("videos"));
             QString treeError;
@@ -318,12 +302,9 @@ bool CharacterLibrary::load(const QString &assetsDir, const QString &characterId
                 return true;
             if (firstError.isEmpty())
                 firstError = treeError;
-            if (!root.legacy) {
-                if (error != nullptr)
-                    *error = treeError;
-                return false;
-            }
-            reset();
+            if (error != nullptr)
+                *error = treeError;
+            return false;
         }
     }
     if (error != nullptr) {
@@ -335,15 +316,12 @@ bool CharacterLibrary::load(const QString &assetsDir, const QString &characterId
 }
 
 QStringList CharacterLibrary::discoverCharacterIds(const QString &assetsDir,
-                                                   const QString &userDataDir,
-                                                   const QStringList &legacyRoots) {
+                                                   const QString &userDataDir) {
     QStringList roots;
     if (!assetsDir.isEmpty())
         roots.append(QDir(assetsDir).filePath(QStringLiteral("characters")));
     if (!userDataDir.isEmpty())
         roots.append(QDir(userDataDir).filePath(QStringLiteral("characters")));
-    for (const QString &legacyRoot : legacyRoots)
-        roots.append(legacyRoot);
     QStringList ids;
     QSet<QString> seen;
     for (const QString &root : roots) {
@@ -909,8 +887,7 @@ QVector<double> CharacterLibrary::moveCurve(const QString &clipName) const {
 
 QString CharacterLibrary::manifestDisplayName(const QString &assetsDir,
                                                const QString &userDataDir,
-                                               const QString &characterId,
-                                               const QStringList &legacyRoots) {
+                                               const QString &characterId) {
     const QString cid = canonicalId(characterId);
     if (cid.isEmpty())
         return QString();
@@ -940,7 +917,6 @@ QString CharacterLibrary::manifestDisplayName(const QString &assetsDir,
     QStringList roots;
     if (!userDataDir.isEmpty())
         roots.append(QDir(userDataDir).filePath(QStringLiteral("characters")));
-    roots.append(legacyRoots);
     if (!assetsDir.isEmpty())
         roots.append(QDir(assetsDir).filePath(QStringLiteral("characters")));
     for (const QString &root : roots) {

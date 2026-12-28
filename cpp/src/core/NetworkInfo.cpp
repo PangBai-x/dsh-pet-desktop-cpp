@@ -64,7 +64,7 @@ struct HttpReply {
 HttpReply request(QNetworkAccessManager &nam, const QUrl &url, bool headOnly, int timeoutMs)
 {
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("dsh-pet-standalone-network-info"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("dsh-pet-desktop-cpp-network-info"));
     req.setRawHeader("Accept", "application/json");
     QNetworkReply *reply = headOnly ? nam.head(req) : nam.get(req);
     QEventLoop loop;

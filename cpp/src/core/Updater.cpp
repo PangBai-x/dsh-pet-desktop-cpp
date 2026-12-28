@@ -334,7 +334,7 @@ void Updater::downloadAndInstall(const ReleaseInfo &release) {
     urls = trusted;
 
     const QString fileName = QStringLiteral("dsh-pet-desktop-cpp-update.exe");
-    const QString target = QDir(QDir::temp().absoluteFilePath(QStringLiteral("whale-pet-update")))
+    const QString target = QDir(QDir::temp().absoluteFilePath(QStringLiteral("dsh-pet-desktop-cpp-update")))
                                .absoluteFilePath(fileName);
     QDir().mkpath(QFileInfo(target).absolutePath());
     auto failures = std::make_shared<QStringList>();

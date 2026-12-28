@@ -39,7 +39,6 @@
 
 #include "core/CharacterAlias.h"
 #include "core/CharacterLibrary.h"
-#include "core/CharacterRoots.h"
 #include "core/OutsideClickDismiss.h"
 #include "core/DockMenuSpec.h"
 #include "core/DshClient.h"
@@ -50,10 +49,8 @@
 #include "core/FunEntry.h"
 #include "core/FileInterpret.h"
 #include "core/HotkeySpec.h"
-#include "core/LegacyConfigImport.h"
 #include "core/AgentLink.h"
 #include "core/AgentLinkMonitors.h"
-#include "core/CharacterMigration.h"
 #include "core/PersonaPhrases.h"
 #include "core/WriterLiveness.h"
 #include "core/PetLifecycle.h"
@@ -197,15 +194,6 @@ bool AppController::start() {
     if (!m_paths.dataDir.isEmpty())
         QDir().mkpath(m_paths.dataDir);
 
-    // 4.4.79 旧角色 id 磁盘数据迁移（shenshen → dafeiyu，幂等、冲突保留新内容）。
-    charmigration::migrateLegacyCharacterData(m_paths.dataDir);
-
-    // 旧版数据目录已装角色 / 角色包发现（M4-T93）：只读发现，不迁移不写回。
-    m_legacyCharacterRoots = charroots::legacyRoots(legacy::roamingBaseDir());
-    if (!m_legacyCharacterRoots.isEmpty())
-        qInfo().noquote() << "旧版角色目录："
-                          << m_legacyCharacterRoots.join(QStringLiteral(" | "));
-
     // 在线角色包安装事务崩溃恢复（M4-T46）：逐角色目录收口 .__old__ 与暂存。
     {
         const QDir charsRoot(QDir(m_paths.dataDir).filePath(QStringLiteral("characters")));
@@ -241,29 +229,6 @@ bool AppController::start() {
         qInfo().noquote() << "损坏配置已备份（原文件未覆盖）：" << backup;
         m_config.config() = Config::defaults();
     } else {
-        // 首次启动（cpp-config.json 尚不存在）：一次性导入旧 Python 版 config.json
-        // （M4-T8；同名键容错导入，档/绑定/记忆等 AI 配置不导入，红线 1/2/8）。
-        if (!m_config.configFileExists()) {
-            QString sourcePath;
-            int importedKeys = 0;
-            int ignoredKeys = 0;
-            if (m_config.importLegacyFrom(legacy::candidatePaths(legacy::roamingBaseDir()),
-                                          &sourcePath, &importedKeys, &ignoredKeys)) {
-                // 全新 C++ 安装仍遵守「默认无宠」：导入旧别名/偏好后不自动出宠。
-                Config imported = m_config.config();
-                imported.petActive = false;
-                m_config.config() = imported;
-                if (!m_config.save())
-                    qWarning().noquote() << "导入配置落盘失败：" << m_config.lastError();
-                qInfo().noquote() << "已从旧版配置导入：" << sourcePath << "| 可导入键"
-                                  << importedKeys << "项 / 忽略" << ignoredKeys << "项 →"
-                                  << m_config.filePath();
-            } else if (!m_config.lastError().isEmpty()) {
-                qWarning().noquote() << "旧版配置导入未生效：" << m_config.lastError();
-            } else {
-                qInfo().noquote() << "未找到旧版 config.json，使用全新默认配置";
-            }
-        }
         qInfo().noquote() << "配置：" << m_config.filePath()
                           << "| 角色=" << m_config.config().character
                           << "| 朝向=" << m_config.config().facing
@@ -309,8 +274,7 @@ bool AppController::start() {
                                       gates.agentLink ? QStringLiteral("开") : QStringLiteral("关"),
                                       gates.live ? QStringLiteral("开") : QStringLiteral("关"));
     }
-    m_window = new PetWindow(m_paths.assetsDir, nullptr, m_paths.dataDir,
-                             m_legacyCharacterRoots);
+    m_window = new PetWindow(m_paths.assetsDir, nullptr, m_paths.dataDir);
     m_window->applyConfig(m_config.config());
     m_window->setMouseThrough(m_config.config().mouseThrough);
     connect(m_window, &PetWindow::positionCommitted, this, &AppController::savePosition);
@@ -1532,14 +1496,14 @@ void AppController::setupTray() {
     QMenu *charMenu = menu->addMenu(QStringLiteral("切换角色"));
     charMenu->setFont(menu->font());
     QList<QPair<QString, QAction *>> charActions;
-    // M4-T93：内置 / 用户目录 / 旧版数据目录下的全部可用角色（统一发现口径）。
+    // 内置 / 用户目录下的全部可用角色（统一发现口径）。
     const QStringList characterIds = CharacterLibrary::discoverCharacterIds(
-        m_paths.assetsDir, m_paths.dataDir, m_legacyCharacterRoots);
+        m_paths.assetsDir, m_paths.dataDir);
     // B10：与旧版 config.character_display_name 同口径——用户别名 > manifest name > cid；
     // aboutToShow 时按最新别名/清单重刷文字（4.4.73 老 bug：改名后托盘不刷新）。
     auto displayFor = [this](const QString &cid) {
         const QString fallback = CharacterLibrary::manifestDisplayName(
-            m_paths.assetsDir, m_paths.dataDir, cid, m_legacyCharacterRoots);
+            m_paths.assetsDir, m_paths.dataDir, cid);
         return charalias::displayName(cid, fallback.isEmpty() ? cid : fallback,
                                       m_config.config().characterAliases);
     };
@@ -2042,8 +2006,7 @@ void AppController::openSettings() {
         return;
     }
     m_settings = new SettingsDialog(currentTheme(), m_paths.assetsDir,
-                                    m_config.config(), m_paths.dataDir,
-                                    m_legacyCharacterRoots);
+                                    m_config.config(), m_paths.dataDir);
     m_settings->setConfigFilePath(m_config.filePath());
     m_settings->setAttribute(Qt::WA_DeleteOnClose);
     if (m_window != nullptr)
@@ -4327,7 +4290,7 @@ QString AppController::characterDisplayName() const {
                                            : QString();
     if (fallback.isEmpty())
         fallback = CharacterLibrary::manifestDisplayName(
-            m_paths.assetsDir, m_paths.dataDir, cid, m_legacyCharacterRoots);
+            m_paths.assetsDir, m_paths.dataDir, cid);
     return charalias::displayName(cid, fallback.isEmpty() ? cid : fallback,
                                   cfg.characterAliases);
 }

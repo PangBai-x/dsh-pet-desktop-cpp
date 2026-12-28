@@ -51,7 +51,7 @@ bool writeCredRaw(const QString &target, const QString &value) {
     cred.CredentialBlobSize = DWORD(wvalue.size() * sizeof(wchar_t));
     cred.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<wchar_t *>(wvalue.c_str()));
     cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
-    cred.Comment = const_cast<LPWSTR>(L"whale-pet screenshot translation secret");
+    cred.Comment = const_cast<LPWSTR>(L"dsh-pet-desktop-cpp screenshot translation secret");
     return CredWriteW(&cred, 0) == TRUE;
 }
 

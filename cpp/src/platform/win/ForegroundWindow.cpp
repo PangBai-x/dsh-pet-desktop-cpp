@@ -48,8 +48,7 @@ bool fullscreenWindowHit(HWND hwnd) {
     if (pid == GetCurrentProcessId())
         return false;
     const QString lower = processNameForPid(pid).toLower();
-    if (lower.startsWith(QStringLiteral("dsh-pet-")) ||
-        lower.startsWith(QStringLiteral("whale-pet-")))
+    if (lower.startsWith(QStringLiteral("dsh-pet-desktop-cpp")))
         return false;
     if (lower == QStringLiteral("pixpin.exe") || lower == QStringLiteral("snipaste.exe"))
         return false;

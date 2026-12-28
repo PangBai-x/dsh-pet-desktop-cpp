@@ -579,82 +579,6 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
               dshReloaded.config().dshEntry == QStringLiteral("pet-files"),
           QStringLiteral("DSH 配置回读（旧端口迁移 + 入口归一化）"));
 
-    // ---- M4-T8：旧版 config.json 一次性导入 ----
-    check(!pet::legacy::knownKeys().isEmpty() &&
-              pet::legacy::knownKeys().contains(QStringLiteral("chat")),
-          QStringLiteral("旧版导入：已知键清单含 chat"));
-    {
-        QTemporaryDir legacyBase;
-        QDir(legacyBase.path()).mkpath(QStringLiteral("dsh-pet-standalone"));
-        QFile legacyFile(QDir(legacyBase.path()).filePath(
-            QStringLiteral("dsh-pet-standalone/config.json")));
-        check(legacyFile.open(QIODevice::WriteOnly),
-              QStringLiteral("旧版导入：写入样例旧配置"));
-        legacyFile.write(QByteArrayLiteral(
-            R"({"no_move": true, "chat": {"enabled": true, "dsh": {"enabled": true, )"
-            R"("base_url": "http://192.168.1.170:3001", "entry": "pet-ai"}}, )"
-            R"("hotkey_screen_capture": "Ctrl+Alt+A", "divination_enabled": true, )"
-            R"("chat_memory_enabled": true})"));
-        legacyFile.close();
-        const QStringList candidates = pet::legacy::candidatePaths(legacyBase.path());
-        check(candidates.size() == 1 &&
-                  candidates.first().endsWith(QStringLiteral("dsh-pet-standalone/config.json")),
-              QStringLiteral("旧版导入：候选路径发现（源码共享目录）"));
-        QTemporaryDir importDataDir;
-        pet::ConfigStore importStore(importDataDir.path());
-        check(!importStore.configFileExists(), QStringLiteral("旧版导入：首次启动判定"));
-        QString importedFrom;
-        int importedKeys = 0;
-        int ignoredKeys = 0;
-        check(importStore.importLegacyFrom(candidates, &importedFrom, &importedKeys,
-                                           &ignoredKeys) &&
-                  importedFrom.endsWith(QStringLiteral("dsh-pet-standalone/config.json")) &&
-                  importedKeys == 4 && ignoredKeys == 1,
-              QStringLiteral("旧版导入：导入成功与键数统计（4 导入 / 1 忽略）"));
-        check(importStore.config().noMove && importStore.config().dshEnabled &&
-                  importStore.config().dshBaseUrl ==
-                      QStringLiteral("http://192.168.1.170:3001") &&
-                  importStore.config().hotkeyScreenCapture == QStringLiteral("Ctrl+Alt+A") &&
-                  importStore.config().divinationEnabled && !importStore.config().selfTalkEnabled,
-              QStringLiteral("旧版导入：字段值（chat.dsh / 热键 / 记忆键忽略 / 缺键保默认）"));
-        check(importStore.save(), QStringLiteral("旧版导入：原子落盘 cpp-config.json"));
-        pet::ConfigStore importReloaded(importDataDir.path());
-        check(importReloaded.load() && importReloaded.configFileExists() &&
-                  importReloaded.config().dshBaseUrl ==
-                      QStringLiteral("http://192.168.1.170:3001"),
-              QStringLiteral("旧版导入：重启读 cpp-config.json（不再重导）"));
-    }
-
-    // ---- M4-T93：旧版数据目录已装角色 / 角色包发现 ----
-    {
-        QTemporaryDir legacyCharsBase;
-        QDir(legacyCharsBase.path()).mkpath(QStringLiteral("dsh-pet-standalone/characters"));
-        const QString legacyCharsRoot = QDir(legacyCharsBase.path())
-                                            .filePath(QStringLiteral("dsh-pet-standalone/characters"));
-        const QString legacyVideos =
-            QDir(legacyCharsRoot).filePath(QStringLiteral("legacyonly/videos"));
-        QDir().mkpath(QDir(legacyVideos).filePath(QStringLiteral("idle")));
-        QFile legacyIdle(QDir(legacyVideos).filePath(QStringLiteral("idle/待机呼吸.webm")));
-        check(legacyIdle.open(QIODevice::WriteOnly) && legacyIdle.write("x") == 1,
-              QStringLiteral("旧版角色发现：写入样例旧版角色"));
-        legacyIdle.close();
-        const QStringList legacyRoots = pet::charroots::legacyRoots(legacyCharsBase.path());
-        check(legacyRoots.size() == 1 &&
-                  legacyRoots.first().endsWith(QStringLiteral("dsh-pet-standalone/characters")),
-              QStringLiteral("旧版角色发现：旧版数据目录 characters/ 根"));
-        pet::CharacterLibrary legacyLib;
-        QString legacyErr;
-        check(legacyLib.load(paths.assetsDir, QStringLiteral("legacyonly"), &legacyErr,
-                             QString(), legacyRoots) &&
-                  legacyLib.idleClip().name == QStringLiteral("待机呼吸"),
-              QStringLiteral("旧版角色发现：只装在旧版数据目录的角色可加载"));
-        const QStringList discovered = pet::CharacterLibrary::discoverCharacterIds(
-            paths.assetsDir, QString(), legacyRoots);
-        check(discovered.contains(QStringLiteral("legacyonly")) &&
-                  discovered.contains(QStringLiteral("dafeiyu")),
-              QStringLiteral("旧版角色发现：discoverCharacterIds 含旧版角色与内置角色"));
-    }
-
     pet::dsh::SseFrameParser sseParser;
     const QList<pet::dsh::SseFrame> sseFrames = sseParser.feed(QStringLiteral(
         "event: token\ndata: {\"text\":\"你好\"}\n\nevent: done\ndata: {\"reason\":\"completed\"}\n\n"));
@@ -1133,10 +1057,9 @@ int main(int argc, char *argv[]) {
         // 独立设置进程按待生效集冻结功能快照（旧版 freeze_for_settings_process）：
         // 设置页投影/进度与主进程启动判定同源；不写盘。
         pet::featureactivation::freezeForSettingsProcess(paths.dataDir);
-        const QStringList roots = pet::charroots::legacyRoots(pet::legacy::roamingBaseDir());
         pet::SettingsDialog dialog(
             pet::uitheme::themeForCharacter(store.config().character, QString(), {}),
-            paths.assetsDir, store.config(), paths.dataDir, roots);
+            paths.assetsDir, store.config(), paths.dataDir);
         dialog.setConfigFilePath(store.filePath());
         dialog.setWindowTitle(QStringLiteral("鲸鱼娘 · 设置"));
         dialog.setSaveHandler([&store](const pet::Config &cfg) {

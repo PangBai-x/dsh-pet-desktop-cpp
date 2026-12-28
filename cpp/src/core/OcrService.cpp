@@ -700,7 +700,7 @@ public:
     bool load(const QString &dir, int cpuThreads, QString *error) {
         const int threads = std::clamp(cpuThreads, kMinCpuThreads, kMaxCpuThreads);
         try {
-            m_env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_FATAL, "whale-pet-ocr");
+            m_env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_FATAL, "dsh-pet-desktop-cpp-ocr");
             m_options = std::make_unique<Ort::SessionOptions>();
             m_options->SetIntraOpNumThreads(threads);
             m_options->SetInterOpNumThreads(1);

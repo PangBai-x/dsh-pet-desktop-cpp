@@ -6,8 +6,7 @@
 /// 不与 config.json 冗余存储，避免两处状态不同步。
 ///
 /// - Windows：HKCU `Software\Microsoft\Windows\CurrentVersion\Run`（无需管理员），
-///   值名 `dsh-pet-desktop-cpp` 按变体隔离，不与旧 Python 变体（dsh-pet-standalone* /
-///   whale-pet-standalone*）互覆盖；命令 `cmd /c start "" /D "<exe目录>" "<exe>"`，
+///   值名 `dsh-pet-desktop-cpp`；命令 `cmd /c start "" /D "<exe目录>" "<exe>"`，
 ///   先切工作目录再启动（HKCU Run 默认工作目录可能是 System32 等不可写目录）。
 /// - 非 Windows 平台：显式失败桩（`platform/linux|macos/`，T9-3 前置补真实实现）。
 ///

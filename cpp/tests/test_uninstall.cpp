@@ -57,7 +57,7 @@ void TestUninstallCleanup::otherInstanceUsesAgentScansSiblings() {
     QTemporaryDir root;
     QVERIFY(root.isValid());
     const QString ownDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp"));
-    const QString otherDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-standalone"));
+    const QString otherDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp-2"));
     QVERIFY(QDir().mkpath(ownDir));
     QVERIFY(QDir().mkpath(otherDir));
     writeJsonFile(QDir(ownDir).filePath(QStringLiteral("cpp-config.json")),
@@ -260,7 +260,7 @@ void TestUninstallCleanup::resultRecordWrittenToExpectedPath() {
     QVERIFY(writeResultRecord(keepLog, result, false));
 
     const QString purgeLog = defaultLogPath(dataDir, root.path(), true);
-    QCOMPARE(purgeLog, QDir(root.path()).filePath(QStringLiteral("whale-pet-uninstall-cleanup.log")));
+    QCOMPARE(purgeLog, QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp-uninstall-cleanup.log")));
     QVERIFY(writeResultRecord(purgeLog, result, true));
 }
 

@@ -77,7 +77,6 @@
 #include "core/PosixHotkeys.h"
 #include "core/PosixSecrets.h"
 #include "core/PetLifecycle.h"
-#include "core/CharacterMigration.h"
 #include "core/MacWindowSpec.h"
 #include "platform/WindowBehavior.h"
 #include "core/AnimationMenu.h"
@@ -390,8 +389,7 @@ private slots:
     void dshClientSessionHealRetry();
     void fileInterpretBuildRequest();
     void fileInterpretCollectBudgetAndOrder();
-    void legacyConfigImportCandidatesAndParse();
-    void legacyConfigImportFirstRunEndToEnd();
+    void configParseAndNormalize();
     // M4-T10（7 项周边功能移植）
     void feedingMeasureStatsBubble();
     void physicsSlingshotMath();
@@ -497,7 +495,6 @@ private slots:
     void posixPlatformMapping();
     void petLifecycleStartupAndRecovery();
     void macWindowNativeHints();
-    void characterMigrationShenshenToDafeiyu();
     void dshHistorySwitchCancelsStaleResponse();
     void alertBubbleDeliveryAndTaggedNotifications();
     void dshTokenKeyringMigrationAndLegacyImport();
@@ -508,7 +505,6 @@ private slots:
     void chatStreamFollowAndActivityPanel();
     void settingsSaveRereadsDiskAndKeepsDialogOnFailure();
     void chatUserImageEchoAndViewer();
-    void legacyCharacterRootsDiscovery();
     // M4-T94 气泡副标题 / 静默让位 / 提醒队列让行 / 模型告警摘轮次
     void bubbleSubtitleQuietHideAndModelAlertDismiss();
     void crashDiagnosticsWritesReportAndRestores();
@@ -2322,7 +2318,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.1"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.2"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -3039,7 +3035,7 @@ void TestCore::fileInterpretCollectBudgetAndOrder() {
              QStringLiteral("（文件太多，只收了前 5 个）"));
 }
 
-void TestCore::legacyConfigImportCandidatesAndParse() {
+void TestCore::configParseAndNormalize() {
     // 键清单完整性：与 Config::toJson 同形（抽查嵌套形状键）。
     const QStringList keys = pet::legacy::knownKeys();
     QVERIFY(keys.contains(QStringLiteral("chat")));
@@ -3047,26 +3043,6 @@ void TestCore::legacyConfigImportCandidatesAndParse() {
     QVERIFY(keys.contains(QStringLiteral("hotkey_voice_record")));
     QVERIFY(keys.contains(QStringLiteral("divination_state")));
     QCOMPARE(keys.size(), pet::Config::defaults().toJson().size());  // 清单 = 写出的键全集
-
-    // 候选路径：按优先级（whale 打包变体按名排序 → 源码共享目录 → 上游变体）。
-    QTemporaryDir base;
-    QVERIFY(base.isValid());
-    const auto makeFile = [&base](const QString &rel, const QByteArray &content) {
-        QDir(base.path()).mkpath(QFileInfo(rel).path());
-        QFile file(QDir(base.path()).filePath(rel));
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write(content);
-    };
-    makeFile(QStringLiteral("whale-pet-standalone-b/config.json"), "{}");
-    makeFile(QStringLiteral("whale-pet-standalone-a/config.json"), "{}");
-    makeFile(QStringLiteral("dsh-pet-standalone/config.json"), "{}");
-    makeFile(QStringLiteral("dsh-pet-standalone-webm-chat/config.json"), "{}");
-    const QStringList paths = pet::legacy::candidatePaths(base.path());
-    QCOMPARE(paths.size(), 4);
-    QVERIFY(paths.at(0).endsWith(QStringLiteral("whale-pet-standalone-a/config.json")));
-    QVERIFY(paths.at(1).endsWith(QStringLiteral("whale-pet-standalone-b/config.json")));
-    QVERIFY(paths.at(2).endsWith(QStringLiteral("dsh-pet-standalone/config.json")));
-    QVERIFY(paths.at(3).endsWith(QStringLiteral("dsh-pet-standalone-webm-chat/config.json")));
 
     // 同一套容错解析：同名键导入、脏值夹取、未知键（记忆/provider/退役键）忽略。
     const QJsonObject legacy = QJsonDocument::fromJson(QStringLiteral(R"({
@@ -3138,81 +3114,6 @@ void TestCore::legacyConfigImportCandidatesAndParse() {
         QCOMPARE(merged.screenName, QStringLiteral("DISPLAY2"));
         QVERIFY(slotImported >= 8);
     }
-
-    // ConfigStore.importLegacyFrom：第一个可解析候选胜出（whale-b 内容 {} 合法）。
-    QTemporaryDir dataDir;
-    QVERIFY(dataDir.isValid());
-    pet::ConfigStore store(dataDir.path());
-    QString sourcePath;
-    const QStringList firstWins = paths.mid(1, 2);  // whale-b → dsh-pet-standalone
-    QVERIFY(store.importLegacyFrom(firstWins, &sourcePath));
-    QVERIFY(sourcePath.endsWith(QStringLiteral("whale-pet-standalone-b/config.json")));
-
-    QTemporaryDir badBase;
-    QVERIFY(badBase.isValid());
-    QDir(badBase.path()).mkpath(QStringLiteral("dsh-pet-standalone"));
-    QFile bad(QDir(badBase.path()).filePath(QStringLiteral("dsh-pet-standalone/config.json")));
-    QVERIFY(bad.open(QIODevice::WriteOnly));
-    bad.write("not-json");
-    bad.close();
-    pet::ConfigStore badStore(dataDir.path());
-    QString badSource;
-    QVERIFY(!badStore.importLegacyFrom(pet::legacy::candidatePaths(badBase.path()), &badSource));
-    QVERIFY(badStore.lastError().contains(QStringLiteral("旧版配置候选均不可用")));
-    QVERIFY(badSource.isEmpty());
-}
-
-void TestCore::legacyConfigImportFirstRunEndToEnd() {
-    // 基目录放一份「源码运行共享目录」旧配置；数据目录为空 → 首次启动导入 → 落盘。
-    QTemporaryDir base;
-    QVERIFY(base.isValid());
-    QDir(base.path()).mkpath(QStringLiteral("dsh-pet-standalone"));
-    const QByteArray legacyBody = QByteArrayLiteral(
-        R"({"no_move": true, "throw_strength": "crazy", "self_talk_enabled": true,)"
-        R"("self_talk_texts": ["早呀主人。", "  ", "摸鱼啦？"],)"
-        R"("chat": {"enabled": true, "dsh": {"enabled": true, "base_url": "http://192.168.1.170:3001", "entry": "pet-ai"}},)"
-        R"("hotkey_voice_record": "Ctrl+1", "voice_chime_voice": "zh-CN-YunxiNeural",)"
-        R"("divination_enabled": true, "divination_state": {"hint_date": "2026-12-22"},)"
-        R"("chat_memory_enabled": true})");
-    QFile legacyFile(QDir(base.path()).filePath(QStringLiteral("dsh-pet-standalone/config.json")));
-    QVERIFY(legacyFile.open(QIODevice::WriteOnly));
-    legacyFile.write(legacyBody);
-    legacyFile.close();
-
-    QTemporaryDir dataDir;
-    QVERIFY(dataDir.isValid());
-    pet::ConfigStore store(dataDir.path());
-    QVERIFY(!store.configFileExists());
-    QVERIFY(store.load());  // 首次启动：默认值
-
-    QString sourcePath;
-    int imported = 0;
-    int ignored = 0;
-    QVERIFY(store.importLegacyFrom(pet::legacy::candidatePaths(base.path()), &sourcePath,
-                                   &imported, &ignored));
-    QVERIFY(sourcePath.endsWith(QStringLiteral("dsh-pet-standalone/config.json")));
-    QCOMPARE(imported, 9);  // no_move/throw_strength/self_talk_enabled/self_talk_texts/chat/hotkey_voice_record/voice_chime_voice/divination_enabled/divination_state
-
-    const pet::Config &cfg = store.config();
-    QVERIFY(cfg.noMove && cfg.selfTalkEnabled);
-    QCOMPARE(cfg.throwStrength, QStringLiteral("crazy"));
-    const QStringList expectedTexts = {QStringLiteral("早呀主人。"), QStringLiteral("摸鱼啦？")};
-    QCOMPARE(cfg.selfTalkTexts, expectedTexts);
-    QVERIFY(cfg.dshEnabled);
-    QCOMPARE(cfg.dshBaseUrl, QStringLiteral("http://192.168.1.170:3001"));
-    QCOMPARE(cfg.edgeTtsVoice, QStringLiteral("zh-CN-YunxiNeural"));
-
-    // 旧文件只读不动；导入结果原子落盘；再次加载读的是 cpp-config.json。
-    QVERIFY(store.save());
-    QFile after(QDir(base.path()).filePath(QStringLiteral("dsh-pet-standalone/config.json")));
-    QVERIFY(after.open(QIODevice::ReadOnly));
-    QCOMPARE(after.readAll(), legacyBody);
-    pet::ConfigStore reloaded(dataDir.path());
-    QVERIFY(reloaded.configFileExists());
-    QVERIFY(reloaded.load());
-    QCOMPARE(reloaded.config().dshBaseUrl, QStringLiteral("http://192.168.1.170:3001"));
-    QCOMPARE(reloaded.config().edgeTtsVoice, QStringLiteral("zh-CN-YunxiNeural"));
-    QVERIFY(reloaded.config().noMove);
 }
 
 void TestCore::feedingMeasureStatsBubble() {
@@ -10046,7 +9947,7 @@ void TestCore::characterDisplayNameFromManifestAndAlias() {
     // 右键「切换角色」子菜单：读 manifest name（小克），别名改动后 aboutToShow 重铺也刷新。
     Config cfg = Config::defaults();
     cfg.character = QStringLiteral("xiaoke");
-    PetWindow window(assets.path(), nullptr, userData.path(), {});
+    PetWindow window(assets.path(), nullptr, userData.path());
     window.applyConfig(cfg);
     window.show();
     auto popupLabels = [&]() {
@@ -12393,49 +12294,6 @@ void TestCore::macWindowNativeHints() {
     QVERIFY(true);
 }
 
-void TestCore::characterMigrationShenshenToDafeiyu() {
-    QTemporaryDir root;
-    QVERIFY(root.isValid());
-    const QString chars = QDir(root.path()).filePath(QStringLiteral("characters"));
-    const QString oldDir = QDir(chars).filePath(QStringLiteral("shenshen"));
-    const QString newDir = QDir(chars).filePath(QStringLiteral("dafeiyu"));
-    QVERIFY(QDir().mkpath(QDir(oldDir).filePath(QStringLiteral("videos"))));
-    QVERIFY(QDir().mkpath(QDir(root.path()).filePath(QStringLiteral("sessions1/shenshen"))));
-    auto write = [](const QString &path, const QByteArray &body) {
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly))
-            return false;
-        f.write(body);
-        f.close();
-        return true;
-    };
-    QVERIFY(write(QDir(oldDir).filePath(QStringLiteral("character.json")),
-                  "{\"id\":\"shenshen\",\"name\":\"shenshen\"}"));
-    QVERIFY(write(QDir(oldDir).filePath(QStringLiteral("videos/act.webm")), "DATA"));
-    QVERIFY(write(QDir(root.path()).filePath(QStringLiteral("sessions1/shenshen/a.json")),
-                  "{}"));
-
-    pet::charmigration::migrateLegacyCharacterData(root.path());
-    QVERIFY(!QFileInfo::exists(oldDir));
-    QVERIFY(QFileInfo::exists(QDir(newDir).filePath(QStringLiteral("videos/act.webm"))));
-    QVERIFY(QFileInfo::exists(QDir(root.path()).filePath(QStringLiteral("sessions1/dafeiyu/a.json"))));
-    QFile doc(QDir(newDir).filePath(QStringLiteral("character.json")));
-    QVERIFY(doc.open(QIODevice::ReadOnly));
-    const QJsonObject obj = QJsonDocument::fromJson(doc.readAll()).object();
-    QCOMPARE(obj.value(QStringLiteral("id")).toString(), QStringLiteral("dafeiyu"));
-    QCOMPARE(obj.value(QStringLiteral("name")).toString(), QStringLiteral("dafeiyu"));
-    doc.close();
-
-    // 冲突保留新目录：旧目录不覆盖新文件、不删除旧文件
-    QVERIFY(QDir().mkpath(QDir(oldDir).filePath(QStringLiteral("videos"))));
-    QVERIFY(write(QDir(oldDir).filePath(QStringLiteral("videos/act.webm")), "OLD"));
-    pet::charmigration::migrateLegacyCharacterData(root.path());
-    QFile kept(QDir(newDir).filePath(QStringLiteral("videos/act.webm")));
-    QVERIFY(kept.open(QIODevice::ReadOnly));
-    QCOMPARE(kept.readAll(), QByteArray("DATA"));
-    QVERIFY(QFileInfo::exists(QDir(oldDir).filePath(QStringLiteral("videos/act.webm"))));
-}
-
 void TestCore::dshHistorySwitchCancelsStaleResponse() {
     FakeHttpServer srv;
     srv.handler = [](const QString &method, const QString &path, const QByteArray &) -> QByteArray {
@@ -12803,201 +12661,6 @@ void TestCore::chatUserImageEchoAndViewer() {
     QVERIFY(viewer.isNull());
 }
 
-
-void TestCore::legacyCharacterRootsDiscovery() {
-    using namespace pet;
-    const QString assets =
-        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
-    const auto touch = [](const QString &path, const QByteArray &bytes = QByteArrayLiteral("x")) {
-        QDir().mkpath(QFileInfo(path).absolutePath());
-        QFile file(path);
-        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
-    };
-
-    // 1) 旧版角色根发现：与 legacy::candidatePaths 同序（变体目录按名排序 → 共享目录 →
-    //    上游变体兜底），只返回存在的 characters/。
-    QTemporaryDir base;
-    QVERIFY(base.isValid());
-    const auto mkdirs = [&base](const QString &rel) {
-        return QDir().mkpath(QDir(base.path()).filePath(rel));
-    };
-    QVERIFY(mkdirs(QStringLiteral("whale-pet-standalone-b/characters")));
-    QVERIFY(mkdirs(QStringLiteral("whale-pet-standalone-a/characters")));
-    QVERIFY(mkdirs(QStringLiteral("whale-pet-standalone-c")));  // 没有 characters/：不返回
-    QVERIFY(mkdirs(QStringLiteral("dsh-pet-standalone/characters")));
-    QVERIFY(mkdirs(QStringLiteral("dsh-pet-standalone-webm-chat/characters")));
-    const QStringList roots = charroots::legacyRoots(base.path());
-    QCOMPARE(roots.size(), 4);
-    QVERIFY(roots.at(0).endsWith(QStringLiteral("whale-pet-standalone-a/characters")));
-    QVERIFY(roots.at(1).endsWith(QStringLiteral("whale-pet-standalone-b/characters")));
-    QVERIFY(roots.at(2).endsWith(QStringLiteral("dsh-pet-standalone/characters")));
-    QVERIFY(roots.at(3).endsWith(QStringLiteral("dsh-pet-standalone-webm-chat/characters")));
-    QVERIFY(charroots::legacyRoots(QDir(base.path()).filePath(QStringLiteral("no-such"))).isEmpty());
-
-    // 2) 目录名别名：shenshen → dafeiyu 兜底；其它角色只有当前 id。
-    QCOMPARE(charroots::characterDirNames(QStringLiteral("shenshen")),
-             (QStringList{QStringLiteral("dafeiyu"), QStringLiteral("shenshen")}));
-    QCOMPARE(charroots::characterDirNames(QStringLiteral("xiaoke")),
-             QStringList{QStringLiteral("xiaoke")});
-
-    // 3) 旧版数据目录里的角色（只在旧版根里）：videos 树能加载；不给 legacyRoots 则找不到。
-    QTemporaryDir legacyBase;
-    QVERIFY(legacyBase.isValid());
-    const QString legacyRoot = QDir(legacyBase.path()).filePath(QStringLiteral("characters"));
-    const QString legacyVideos = QDir(legacyRoot).filePath(QStringLiteral("legacyonly/videos"));
-    QVERIFY(touch(QDir(legacyVideos).filePath(QStringLiteral("idle/待机呼吸.webm"))));
-    QVERIFY(touch(QDir(legacyVideos).filePath(QStringLiteral("click/开心.webm"))));
-    QVERIFY(touch(QDir(legacyVideos).filePath(QStringLiteral("manifest.json")),
-                  QByteArrayLiteral("{\"name\":\"旧版角色\"}")));
-
-    CharacterLibrary lib;
-    QString error;
-    QVERIFY2(lib.load(assets, QStringLiteral("legacyonly"), &error, QString(),
-                      QStringList{legacyRoot}),
-             qPrintable(error));
-    QCOMPARE(lib.displayName(), QStringLiteral("旧版角色"));
-    QCOMPARE(lib.idleClip().name, QStringLiteral("待机呼吸"));
-    QVERIFY(lib.videosDir().startsWith(QDir(legacyRoot).absolutePath()));
-
-    CharacterLibrary withoutLegacy;
-    QVERIFY(!withoutLegacy.load(assets, QStringLiteral("legacyonly"), &error));
-    QVERIFY(!error.isEmpty());
-
-    // 4) 旧版根里的 dafeiyu（旧目录名 shenshen）优先于内置素材；默认不传 legacyRoots
-    //    仍是内置素材（老调用方与测试不受 APPDATA 影响）。
-    const QString shenshenVideos = QDir(legacyRoot).filePath(QStringLiteral("shenshen/videos"));
-    QVERIFY(touch(QDir(shenshenVideos).filePath(QStringLiteral("idle/旧版待机.webm"))));
-    CharacterLibrary legacyWins;
-    QVERIFY2(legacyWins.load(assets, QStringLiteral("dafeiyu"), &error, QString(),
-                             QStringList{legacyRoot}),
-             qPrintable(error));
-    QCOMPARE(legacyWins.idleClip().name, QStringLiteral("旧版待机"));
-    QVERIFY(legacyWins.videosDir().startsWith(QDir(legacyRoot).absolutePath()));
-    CharacterLibrary builtinOnly;
-    QVERIFY2(builtinOnly.load(assets, QStringLiteral("dafeiyu"), &error), qPrintable(error));
-    QVERIFY(QDir::cleanPath(builtinOnly.videosDir()).startsWith(QDir(assets).absolutePath()));
-
-    // 5) 用户数据目录优先于旧版根：C++ 自己装的用户角色先用。
-    QTemporaryDir userData;
-    QVERIFY(userData.isValid());
-    const QString userVideos =
-        QDir(userData.path()).filePath(QStringLiteral("characters/dafeiyu/videos"));
-    QVERIFY(touch(QDir(userVideos).filePath(QStringLiteral("idle/用户待机.webm"))));
-    CharacterLibrary userWins;
-    QVERIFY2(userWins.load(assets, QStringLiteral("dafeiyu"), &error, userData.path(),
-                           QStringList{legacyRoot}),
-             qPrintable(error));
-    QCOMPARE(userWins.idleClip().name, QStringLiteral("用户待机"));
-
-    // 6) 旧版根里的活动包指针：有效的 core 闭环包被采用；坏包不阻塞回退内置素材。
-    QTemporaryDir legacyBase2;
-    QVERIFY(legacyBase2.isValid());
-    const QString legacyRoot2 =
-        QDir(legacyBase2.path()).filePath(QStringLiteral("characters"));
-    const QString packDir = QDir(legacyRoot2).filePath(
-        QStringLiteral("dafeiyu/2.0.0-base-64x36"));
-    const QByteArray frame = makeWebpFrame(64, 36);
-    QCryptographicHash h(QCryptographicHash::Sha256);
-    const QByteArray fname = QByteArrayLiteral("f_0001.webp");
-    h.addData(QByteArrayView(fname.constData(), fname.size()));
-    h.addData(QByteArrayView("\0", 1));
-    h.addData(QByteArrayView(frame.constData(), frame.size()));
-    const QString shaHex = QString::fromLatin1(h.result().toHex());
-    QJsonArray clips;
-    for (const auto &spec : QList<QPair<QString, QString>>{
-             {QStringLiteral("idle"), QStringLiteral("待机呼吸")},
-             {QStringLiteral("move"), QStringLiteral("螃蟹走路")},
-             {QStringLiteral("turn"), QStringLiteral("东张西望")},
-             {QStringLiteral("click"), QStringLiteral("戳一下")},
-             {QStringLiteral("drag"), QStringLiteral("提起来")}}) {
-        const QString dir = QStringLiteral("anim/%1/c1").arg(spec.first);
-        clips.append(QJsonObject{{QStringLiteral("name"), spec.second},
-                                 {QStringLiteral("category"), spec.first},
-                                 {QStringLiteral("dir"), dir},
-                                 {QStringLiteral("frames"), 1},
-                                 {QStringLiteral("key_every"), 1},
-                                 {QStringLiteral("part"), QStringLiteral("core")},
-                                 {QStringLiteral("content_sha"), shaHex},
-                                 {QStringLiteral("bytes"), frame.size()}});
-        QVERIFY(touch(QDir(packDir).filePath(dir + QStringLiteral("/f_0001.webp")), frame));
-        const QJsonObject meta{{QStringLiteral("frames"), 1},
-                               {QStringLiteral("fps"), 24},
-                               {QStringLiteral("encoder"), charpack::kEncoderDesc},
-                               {QStringLiteral("content_sha"), shaHex}};
-        QVERIFY(touch(QDir(packDir).filePath(dir + QStringLiteral("/meta.json")),
-                      QJsonDocument(meta).toJson()));
-    }
-    const QJsonObject index{{QStringLiteral("schema"), 1},
-                            {QStringLiteral("id"), QStringLiteral("dafeiyu")},
-                            {QStringLiteral("name"), QStringLiteral("旧版包鲸鱼")},
-                            {QStringLiteral("canvas"), QJsonArray{64, 36}},
-                            {QStringLiteral("fps"), 24},
-                            {QStringLiteral("pipeline"), QStringLiteral("unblend-white-v6")},
-                            {QStringLiteral("format"), QStringLiteral("lossless-frame-v1")},
-                            {QStringLiteral("parts"), QJsonArray{QStringLiteral("core")}},
-                            {QStringLiteral("clips"), clips}};
-    QVERIFY(touch(QDir(packDir).filePath(charpack::kIndexName), QJsonDocument(index).toJson()));
-    QVERIFY(touch(QDir(QFileInfo(packDir).absolutePath()).filePath(QStringLiteral("active.json")),
-                  QByteArrayLiteral("{\"use\":\"2.0.0-base-64x36\"}")));
-
-    const QStringList legacyRoots2{legacyRoot2};
-    CharacterLibrary packLib;
-    QVERIFY2(packLib.load(assets, QStringLiteral("dafeiyu"), &error, QString(), legacyRoots2),
-             qPrintable(error));
-    QCOMPARE(packLib.displayName(), QStringLiteral("旧版包鲸鱼"));
-    QCOMPARE(packLib.videosDir(), QDir(packDir).absolutePath());
-    QCOMPARE(packLib.idleClip().path,
-             QDir(packDir).filePath(QStringLiteral("anim/idle/c1")));
-
-    // 坏包（core 缺一段）→ 活动指针复核不过 → 回退内置素材（不失败关闭）。
-    QVERIFY(QFile::remove(QDir(packDir).filePath(QStringLiteral("anim/turn/c1/f_0001.webp"))));
-    CharacterLibrary fallback;
-    QVERIFY2(fallback.load(assets, QStringLiteral("dafeiyu"), &error, QString(), legacyRoots2),
-             qPrintable(error));
-    QVERIFY(QDir::cleanPath(fallback.videosDir()).startsWith(QDir(assets).absolutePath()));
-
-    // 7) discoverCharacterIds：内置 + 旧版根里的可用角色都列出；旧 id 目录归一到当前 id。
-    const QStringList discovered =
-        CharacterLibrary::discoverCharacterIds(assets, QString(), QStringList{legacyRoot});
-    QVERIFY(discovered.contains(QStringLiteral("dafeiyu")));
-    QVERIFY(discovered.contains(QStringLiteral("xiaoke")));
-    QVERIFY(discovered.contains(QStringLiteral("legacyonly")));
-    QCOMPARE(discovered.count(QStringLiteral("dafeiyu")), 1);
-    QVERIFY(!discovered.contains(QStringLiteral("shenshen")));
-    QVERIFY(!CharacterLibrary::discoverCharacterIds(assets, QString())
-                 .contains(QStringLiteral("legacyonly")));
-
-    // 8) 设置页角色下拉：旧版根里的角色带 [旧版] 标记；用户目录仍带 [导入]。
-    Config dialogCfg = Config::defaults();
-    SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
-                          assets, dialogCfg, QString(), QStringList{legacyRoot});
-    auto *combo = dialog.findChild<QComboBox *>(QStringLiteral("characterCombo"));
-    QVERIFY(combo != nullptr);
-    const int legacyIndex = combo->findData(QStringLiteral("legacyonly"));
-    QVERIFY(legacyIndex >= 0);
-    QVERIFY(combo->itemText(legacyIndex).contains(QStringLiteral("[旧版]")));
-
-    // 9) 右键「切换角色」子菜单：旧版根里的角色也出现，且显示 manifest name（B10）。
-    PetWindow window(assets, nullptr, QString(), QStringList{legacyRoot});
-    window.applyConfig(dialogCfg);
-    window.show();
-    bool sawLegacyAction = false;
-    QTimer::singleShot(0, [&]() {
-        QMenu *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-        QVERIFY(popup != nullptr);
-        for (QMenu *m : popup->findChildren<QMenu *>()) {
-            for (QAction *a : m->actions()) {
-                if (a->text() == QStringLiteral("旧版角色"))
-                    sawLegacyAction = true;
-            }
-        }
-        popup->close();
-    });
-    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), QPoint(10, 10));
-    QApplication::sendEvent(&window, &event);
-    QVERIFY(sawLegacyAction);
-    window.hide();
-}
 
 void TestCore::bubbleSubtitleQuietHideAndModelAlertDismiss() {
     using namespace pet;

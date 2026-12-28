@@ -331,7 +331,6 @@ private:
     bool m_selfTalkServerMode = false;
     LocalEmotionTts *m_localEmotionTts = nullptr;
     LaunchPaths m_paths;
-    QStringList m_legacyCharacterRoots;  ///< 旧版数据目录的角色根（M4-T93；启动时发现）
     ConfigStore m_config;
     PetWindow *m_window = nullptr;
     QSystemTrayIcon *m_tray = nullptr;

@@ -31,7 +31,7 @@ namespace pet::uninstall {
 namespace {
 
 constexpr const char *kResultLogName = "uninstall-cleanup.log";
-constexpr const char *kPurgeResultLogName = "whale-pet-uninstall-cleanup.log";
+constexpr const char *kPurgeResultLogName = "dsh-pet-desktop-cpp-uninstall-cleanup.log";
 constexpr const char *kOwnDataDirName = "dsh-pet-desktop-cpp";
 constexpr const char *kBridgeDirName = "dsh-pet-bridge";
 
@@ -165,8 +165,6 @@ bool otherInstanceUsesAgent(const QString &dataDir, const QString &agentKey) {
     candidates.append(parent.filePath(QStringLiteral("config.json")));
     candidates.append(parent.filePath(QStringLiteral("cpp-config.json")));
     const QStringList siblingDirPatterns = {
-        QStringLiteral("dsh-pet-standalone*"),
-        QStringLiteral("whale-pet-standalone*"),
         QStringLiteral("dsh-pet-desktop-cpp*"),
     };
     const QDir::Filters dirFilters = QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable;

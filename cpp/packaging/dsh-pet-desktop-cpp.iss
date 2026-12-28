@@ -186,7 +186,7 @@ begin
       SuppressibleMsgBox('桌宠卸载清理未完全成功（退出码 '
         + IntToStr(ResultCode) + '）。开机自启、Claude hooks、DSH 桥接插件、'
         + '已保存的凭据、缓存或个人数据可能仍有残留；详情见配置目录下的'
-        + ' uninstall-cleanup.log 或临时目录下的 whale-pet-uninstall-cleanup.log。',
+        + ' uninstall-cleanup.log 或临时目录下的 dsh-pet-desktop-cpp-uninstall-cleanup.log。',
         mbError, MB_OK, IDOK);
     end;
   end

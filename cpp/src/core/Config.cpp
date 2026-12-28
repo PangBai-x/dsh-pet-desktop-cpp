@@ -10,7 +10,6 @@
 #include "core/CharacterAlias.h"
 #include "core/HotkeySpec.h"
 #include "core/Festival.h"
-#include "core/LegacyConfigImport.h"
 #include "core/AgentLink.h"
 #include "core/MemoryTrim.h"
 #include "core/MenuLayout.h"
@@ -885,48 +884,6 @@ bool ConfigStore::load() {
 
 bool ConfigStore::configFileExists() const {
     return QFileInfo::exists(m_filePath);
-}
-
-bool ConfigStore::importLegacyFrom(const QStringList &candidatePaths, QString *sourcePath,
-                                   int *importedKeys, int *ignoredKeys) {
-    m_lastError.clear();
-    if (sourcePath != nullptr)
-        sourcePath->clear();
-    QStringList tried;
-    for (const QString &path : candidatePaths) {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            tried.append(QStringLiteral("%1（%2）").arg(path, file.errorString()));
-            continue;
-        }
-        QJsonParseError parseError{};
-        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
-        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-            tried.append(
-                QStringLiteral("%1（%2）").arg(path, parseError.errorString()));
-            continue;
-        }
-        QJsonObject slotProfile;
-        const QString slotPath = legacy::slotProfilePathForConfig(path);
-        if (!slotPath.isEmpty()) {
-            QFile slotFile(slotPath);
-            if (slotFile.open(QIODevice::ReadOnly)) {
-                QJsonParseError slotError{};
-                const QJsonDocument slotDoc =
-                    QJsonDocument::fromJson(slotFile.readAll(), &slotError);
-                if (slotError.error == QJsonParseError::NoError && slotDoc.isObject())
-                    slotProfile = slotDoc.object();
-            }
-        }
-        m_config = legacy::importConfig(doc.object(), slotProfile, importedKeys, ignoredKeys);
-        if (sourcePath != nullptr)
-            *sourcePath = path;
-        return true;
-    }
-    m_lastError = tried.isEmpty()
-                      ? QStringLiteral("没有可用的旧版 config.json 候选")
-                      : QStringLiteral("旧版配置候选均不可用：%1").arg(tried.join(QStringLiteral("；")));
-    return false;
 }
 
 bool ConfigStore::save() const {

@@ -323,9 +323,9 @@ QWidget *SettingsDialog::makeHint(const QString &text) {
 
 SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &assetsDir,
                                const Config &current, const QString &userDataDir,
-                               const QStringList &legacyRoots, QWidget *parent)
+                               QWidget *parent)
     : QDialog(parent), m_base(current), m_assetsDir(assetsDir),
-      m_userDataDir(userDataDir), m_legacyRoots(legacyRoots), m_theme(theme) {
+      m_userDataDir(userDataDir), m_theme(theme) {
     setWindowTitle(QStringLiteral("鲸鱼娘 · 设置"));
     // 标题栏图标（4.4.195，旧版 modern_settings_dialog → load_application_icon）。
     setWindowIcon(loadApplicationIcon(m_assetsDir));
@@ -3094,8 +3094,6 @@ void SettingsDialog::collectCharacters(const QString &assetsDir, const QString &
     if (!m_userDataDir.isEmpty())
         roots.append({QDir(m_userDataDir).filePath(QStringLiteral("characters")),
                       assetsDir.isEmpty() ? QString() : QStringLiteral("[导入]")});
-    for (const QString &legacyRoot : m_legacyRoots)
-        roots.append({legacyRoot, QStringLiteral("[旧版]")});
     QSet<QString> seen;
     for (const Root &root : roots) {
         const QDir charsDir(root.path);
@@ -3110,7 +3108,7 @@ void SettingsDialog::collectCharacters(const QString &assetsDir, const QString &
             seen.insert(id);
             // B10：与托盘/右键同一口径——用户别名 > manifest name > 角色 id
             const QString fallback = CharacterLibrary::manifestDisplayName(
-                m_assetsDir, m_userDataDir, id, m_legacyRoots);
+                m_assetsDir, m_userDataDir, id);
             const QString display = charalias::displayName(
                 id, fallback.isEmpty() ? id : fallback, m_base.characterAliases);
             m_character->addItem(QStringLiteral("%1（%2）%3").arg(display, id, root.tag), id);

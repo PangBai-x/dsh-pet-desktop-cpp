@@ -827,12 +827,10 @@ void PetWindow::applyProbePose() {
     update();
 }
 
-PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userDataDir,
-                     const QStringList &legacyRoots)
+PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userDataDir)
     : QWidget(parent),
       m_assetsDir(std::move(assetsDir)),
       m_userDataDir(userDataDir),
-      m_legacyRoots(legacyRoots),
       m_player(new ClipPlayer(this)),
       m_idleTimer(new QTimer(this)),
       m_lowFpsTimer(new QTimer(this)),
@@ -909,7 +907,7 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     connect(m_player, &ClipPlayer::failed, this, &PetWindow::onClipFailed);
 
     QString error;
-    if (!m_library.load(m_assetsDir, m_cfg.character, &error, m_userDataDir, m_legacyRoots))
+    if (!m_library.load(m_assetsDir, m_cfg.character, &error, m_userDataDir))
         qWarning().noquote() << "角色动画素材加载失败：" << error;
 
     // R63 观测模式 GUI 帧间隔看门狗（默认关闭零开销；>50ms 分桶 / >100ms 落日志+冻结现场）
@@ -1199,7 +1197,7 @@ void PetWindow::applyConfig(const Config &cfg) {
     // 换角色时重扫素材。
     if (CharacterLibrary::canonicalId(cfg.character) != m_library.characterId()) {
         QString error;
-        if (!m_library.load(m_assetsDir, cfg.character, &error, m_userDataDir, m_legacyRoots))
+        if (!m_library.load(m_assetsDir, cfg.character, &error, m_userDataDir))
             qWarning().noquote() << "切换角色素材失败：" << error;
         m_frame = QImage();
         m_visibleBoundsValid = false;
@@ -3660,10 +3658,9 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
             return act;
         }
         if (id == QLatin1String("character")) {
-            // 切换角色（动态子菜单）：内置 / 用户目录 / 旧版数据目录下的全部可用角色，
-            // 当前角色打勾（M4-T93：discoverCharacterIds 统一发现口径）。
+            // 切换角色（动态子菜单）：内置 / 用户目录下的全部可用角色，当前角色打勾。
             const QStringList characterIds = CharacterLibrary::discoverCharacterIds(
-                m_assetsDir, m_userDataDir, m_legacyRoots);
+                m_assetsDir, m_userDataDir);
             const QString currentId = CharacterLibrary::canonicalId(m_cfg.character);
             QAction *act = target->addAction(displayText(node, QStringLiteral("切换角色")));
             QMenu *sub = new QMenu(target);
@@ -3675,7 +3672,7 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
                 // B10：与旧版 config.character_display_name 同口径——用户别名 > manifest name > cid
                 //（xiaoke 的发行包清单写着「小克」，右键菜单不该显示 xiaoke）。
                 const QString fallback = CharacterLibrary::manifestDisplayName(
-                    m_assetsDir, m_userDataDir, cid, m_legacyRoots);
+                    m_assetsDir, m_userDataDir, cid);
                 const QString label = charalias::displayName(
                     cid, fallback.isEmpty() ? cid : fallback, m_cfg.characterAliases);
                 QAction *item = sub->addAction(label);
@@ -4113,8 +4110,7 @@ void PetWindow::showEvent(QShowEvent *event) {
             m_started = true;
             if (!m_library.isValid()) {
                 QString error;
-                m_library.load(m_assetsDir, m_cfg.character, &error, m_userDataDir,
-                               m_legacyRoots);
+                m_library.load(m_assetsDir, m_cfg.character, &error, m_userDataDir);
             }
         if (m_library.isValid())
             playIdle();

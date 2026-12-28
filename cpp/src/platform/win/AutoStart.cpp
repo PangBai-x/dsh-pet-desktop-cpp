@@ -22,20 +22,9 @@ const QString kRunKeyQt = QStringLiteral(
     "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 // 当前 C++ 变体自己的值名（与旧 Python 变体互不覆盖）。
 const QString kValueName = QStringLiteral("dsh-pet-desktop-cpp");
-// 历史/各变体可能写入过的值名；仅用于启动时清理「指向已不存在路径」的失效项，
-// 不影响其他仍有效的变体自启（含上游 dsh-pet-standalone* 与旧 fork whale-pet-*）。
+// 仅清理本产品自己的失效自启值。
 const QStringList kKnownValueNames = {
-    QStringLiteral("dsh-pet-standalone"),
-    QStringLiteral("dsh-pet-standalone-webm"),
-    QStringLiteral("dsh-pet-standalone-webm-chat"),
-    QStringLiteral("dsh-pet-standalone-gif"),
-    QStringLiteral("dsh-pet-standalone-gif-chat"),
-    QStringLiteral("whale-pet-standalone"),
-    QStringLiteral("whale-pet-standalone-webm"),
-    QStringLiteral("whale-pet-standalone-webm-chat"),
-    QStringLiteral("whale-pet-standalone-gif"),
-    QStringLiteral("whale-pet-standalone-gif-chat"),
-    QStringLiteral("whale-pet-cpp"),
+    QStringLiteral("dsh-pet-desktop-cpp"),
 };
 
 /// 自启命令：先切到 exe 所在目录再启动 exe（单实例由 QLockFile 兜底）。

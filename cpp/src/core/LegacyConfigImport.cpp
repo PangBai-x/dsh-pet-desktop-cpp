@@ -5,59 +5,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
-#include <QStandardPaths>
-
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
 
 namespace pet {
 namespace legacy {
-
-QString roamingBaseDir() {
-    // 排障 / 测试覆盖入口：显式指定旧配置基目录。
-    const QByteArray overrideDir = qgetenv("DSH_PET_LEGACY_CONFIG_DIR");
-    if (!overrideDir.isEmpty())
-        return QString::fromLocal8Bit(overrideDir);
-#ifdef Q_OS_WIN
-    // 旧 Python `_default_base`：win32 用 %APPDATA%（找不到环境变量回退主目录）。
-    const QString appData = qEnvironmentVariable("APPDATA");
-    if (!appData.trimmed().isEmpty())
-        return appData;
-#endif
-    // 非 Windows：旧版用 ~/.config（Linux）或 ~/Library/Application Support（macOS）。
-    const QString generic =
-        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    return generic.isEmpty() ? QDir::homePath() : generic;
-}
-
-QStringList candidatePaths(const QString &baseDir) {
-    QStringList paths;
-    const QDir base(baseDir);
-    if (!base.exists())
-        return paths;
-
-    // 1) fork 打包变体目录（whale-pet-standalone-<variant>，按目录名排序保证稳定）。
-    const QFileInfoList forkDirs =
-        base.entryInfoList(QStringList{QStringLiteral("whale-pet-standalone-*")},
-                           QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-    for (const QFileInfo &dir : forkDirs) {
-        const QString candidate = QDir(dir.filePath()).filePath(QStringLiteral("config.json"));
-        if (QFileInfo::exists(candidate))
-            paths.append(candidate);
-    }
-    // 2) fork 源码运行共享目录（DSH 时期的活跃配置）。
-    const QString shared =
-        QDir(base).filePath(QStringLiteral("dsh-pet-standalone/config.json"));
-    if (QFileInfo::exists(shared))
-        paths.append(shared);
-    // 3) 上游变体目录（兜底；其 chat.dsh 可能缺席、provider 键会被忽略）。
-    const QString upstream =
-        QDir(base).filePath(QStringLiteral("dsh-pet-standalone-webm-chat/config.json"));
-    if (QFileInfo::exists(upstream))
-        paths.append(upstream);
-    return paths;
-}
 
 QStringList knownKeys() {
     return {

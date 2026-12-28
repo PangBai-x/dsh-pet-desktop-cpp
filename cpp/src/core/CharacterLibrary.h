@@ -52,30 +52,21 @@ public:
     static QString canonicalId(const QString &id);
 
     /// 扫描素材。失败返回 false 并把原因写 error；目录缺失不崩（各列表为空）。
-    /// 搜索顺序（M4-T93）：`<userDataDir>/characters/<id>`（用户导入的角色包，
-    /// M4-T10-7）→ `legacyRoots`（旧版数据目录已装的角色 / 角色包，只读发现；坏包 /
-    /// 残缺素材不阻塞回退下一项）→ `<assetsDir>/characters/<id>`（内置素材库）。
-    /// 用户目录与内置素材库保持原口径（包存在但不可采纳 = 失败关闭，不回退）。
+    /// 搜索顺序：`<userDataDir>/characters/<id>`（用户导入的角色包）→
+    /// `<assetsDir>/characters/<id>`（内置素材库）；包存在但不可采纳 = 失败关闭，不回退。
     bool load(const QString &assetsDir, const QString &characterId,
-              QString *error = nullptr, const QString &userDataDir = QString(),
-              const QStringList &legacyRoots = QStringList());
+              QString *error = nullptr, const QString &userDataDir = QString());
 
-    /// 发现所有可用角色 id（M4-T93；旧版 `catalog.list_available_characters` 口径）：
-    /// 依次扫 `assetsDir/characters`、`userDataDir/characters`、`legacyRoots`；只收
-    /// `charroots::isUsableCharacterDir` 为真的目录；旧 id 目录（shenshen）归一到
-    /// `dafeiyu`；同名只留第一个（内置在前）。
+    /// 发现所有可用角色 id：依次扫 `assetsDir/characters`、`userDataDir/characters`；
+    /// 只收 `charroots::isUsableCharacterDir` 为真的目录；同名只留第一个（内置在前）。
     static QStringList discoverCharacterIds(const QString &assetsDir,
-                                            const QString &userDataDir,
-                                            const QStringList &legacyRoots = QStringList());
+                                            const QString &userDataDir);
 
-    /// 角色显示名（旧版 `catalog.character_display_name`：manifest.json 的 `name` 字段，
-    /// 找不到返回空串，调用方再退回角色 id）。搜索顺序同 `load`：用户目录 → 旧版根 → 内置；
-    /// 活动包指向的版本目录 `manifest.json` 优先于传统 `videos/manifest.json`（B10：
-    /// `xiaoke` 的发行包清单写着「小克」，切换角色菜单不该显示 `xiaoke`）。
-    /// 菜单/托盘展示应再过 `charalias::displayName`（用户别名优先）。
+    /// 角色显示名（manifest.json 的 `name` 字段，找不到返回空串，调用方再退回角色 id）。
+    /// 搜索顺序同 `load`：用户目录 → 内置；活动包指向的版本目录 `manifest.json` 优先于
+    /// 传统 `videos/manifest.json`。菜单/托盘展示应再过 `charalias::displayName`（用户别名优先）。
     static QString manifestDisplayName(const QString &assetsDir, const QString &userDataDir,
-                                       const QString &characterId,
-                                       const QStringList &legacyRoots = QStringList());
+                                       const QString &characterId);
 
     bool isValid() const { return !m_videosDir.isEmpty(); }
     QString videosDir() const { return m_videosDir; }
