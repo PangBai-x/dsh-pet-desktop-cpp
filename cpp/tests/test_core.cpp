@@ -572,6 +572,10 @@ private slots:
     void legacyParityRound65P2K();
     // 4.4.223 帧序列首跑自动供给（身份/世代/退役/退避/白底反解/转换）
     void legacyParityRound66P2L();
+    // 4.4.225 抛掷飞行期气泡门禁 / 普通拖拽合帧 / macOS Dock 隐藏恢复提示
+    void legacyParityRound68D1();
+    void legacyParityRound68D2();
+    void legacyParityRound68D3();
 };
 
 void TestCore::initTestCase() {
@@ -2318,7 +2322,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.124"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.125"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -11037,7 +11041,9 @@ void TestCore::chatWindowPinFollowMicAndRetry() {
     pet.show();
     QSignalSpy spy(&pet, &PetWindow::moved);
     pet.move(pet.pos() + QPoint(37, 23));
-    QVERIFY(!spy.isEmpty());
+    // R68 D2：moveEvent 同帧合并为 0ms 去抖（旧版 `_schedule_position_sync`），
+    // 同步只排一次，下一事件循环以最新位置发一次 moved。
+    QTRY_VERIFY(!spy.isEmpty());
     QCOMPARE(spy.at(0).at(0).toPoint(), pet.frameGeometry().topLeft());
 }
 
@@ -17496,6 +17502,149 @@ void TestCore::legacyParityRound66P2L() {
         QCOMPARE(report.deferredBudget, 1);
         QCOMPARE(calls, 1);
     }
+}
+
+void TestCore::legacyParityRound68D1() {
+    using namespace pet;
+
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    cfg.dragPhysics = true;
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+
+    // 起飞前有气泡在屏。
+    QVERIFY(window.showBubbleNotice(QStringLiteral("飞行前提醒")));
+    QVERIFY(window.bubble()->isVisible());
+    QCOMPARE(window.bubble()->text(), QStringLiteral("飞行前提醒"));
+    QVERIFY(!window.inFlight());
+    QVERIFY(!window.bubbleSuppressed());
+
+    QSignalSpy flightSpy(&window, &PetWindow::flightChanged);
+    QVERIFY(QMetaObject::invokeMethod(&window, "startThrow", Qt::DirectConnection,
+                                      Q_ARG(double, 4000.0), Q_ARG(double, -1000.0)));
+    QCOMPARE(flightSpy.size(), 1);
+    QCOMPARE(flightSpy.takeFirst().at(0).toBool(), true);
+    QVERIFY(window.inFlight());
+    QVERIFY2(!window.bubble()->isVisible(), "起飞边沿应静默收起当前气泡");
+    QCOMPARE(window.bubble()->text(), QStringLiteral("飞行前提醒"));
+    QVERIFY2(!window.bubbleSuppressed(),
+             "飞行门禁不占 bubbleSuppressed（后者是主动识屏/联动节流位）");
+    QVERIFY2(!window.showBubbleNotice(QStringLiteral("飞行中提醒")),
+             "飞行期所有气泡入口应统一禁弹");
+    QVERIFY(!window.bubble()->isVisible());
+
+    // 隐藏边沿退出飞行 → 发 flightChanged(false)，恢复显示后气泡入口放行。
+    window.hide();
+    QCOMPARE(flightSpy.size(), 1);
+    QCOMPARE(flightSpy.takeFirst().at(0).toBool(), false);
+    QVERIFY(!window.inFlight());
+    window.show();
+    QVERIFY(window.showBubbleNotice(QStringLiteral("落地后提醒")));
+    QCOMPARE(window.bubble()->text(), QStringLiteral("落地后提醒"));
+    window.bubble()->dismiss();
+}
+
+void TestCore::legacyParityRound68D2() {
+    using namespace pet;
+
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    cfg.dragPhysics = false;
+    cfg.lockPosition = false;
+    cfg.shiftDrag = false;
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen != nullptr);
+    const QRect avail = screen->availableGeometry();
+    window.move(avail.center() - QPoint(window.width() / 2, window.height() / 2));
+
+    const QPoint pressLocal(230, 130);
+    const QPoint pressGlobal = window.mapToGlobal(pressLocal);
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(pressLocal), QPointF(pressGlobal),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &press);
+    QSignalSpy movedSpy(&window, &PetWindow::moved);
+
+    auto sendMove = [&](int dx) {
+        const QPoint g = pressGlobal + QPoint(dx, 0);
+        QMouseEvent ev(QEvent::MouseMove, QPointF(window.mapFromGlobal(g)), QPointF(g),
+                       Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &ev);
+    };
+    // 起手第一帧立即跟手并同步（不等 8ms 合帧）。
+    sendMove(20);
+    QVERIFY(!window.dragMoveCoalescing());
+    QCOMPARE(movedSpy.size(), 1);
+    const QPoint firstPos = window.pos();
+
+    // 同一显示帧内高回报率连续移动：只记最新目标，不逐事件移动窗口。
+    sendMove(40);
+    sendMove(60);
+    sendMove(80);
+    QVERIFY2(window.dragMoveCoalescing(), "普通拖拽应进入 8ms 合帧在途态");
+    QCOMPARE(window.pos(), firstPos);
+    QCOMPARE(movedSpy.size(), 1);
+    QTest::qWait(30);
+    QVERIFY(!window.dragMoveCoalescing());
+    QVERIFY2(window.pos().x() > firstPos.x(), "8ms timer 应消费最新目标");
+    const QPoint coalescedPos = window.pos();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.positionSyncPending(), 1000);
+
+    // 松手关键帧强制 flush：未到 8ms 的最后一次移动也要立即落地。
+    sendMove(100);
+    sendMove(120);
+    QVERIFY(window.dragMoveCoalescing());
+    const QPoint releaseGlobal = pressGlobal + QPoint(120, 0);
+    QMouseEvent release(QEvent::MouseButtonRelease,
+                        QPointF(window.mapFromGlobal(releaseGlobal)),
+                        QPointF(releaseGlobal), Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &release);
+    QVERIFY(!window.dragMoveCoalescing());
+    QVERIFY(!window.positionSyncPending());
+    QVERIFY2(window.pos().x() > coalescedPos.x(), "松手应 flush 最后一次合帧目标");
+
+    // moveEvent 同帧合并：同一 GUI 帧内两次 move 只排一次 0ms 同步。
+    const int beforeSync = movedSpy.size();
+    window.move(window.x() + 3, window.y());
+    window.move(window.x() + 6, window.y());
+    QVERIFY(window.positionSyncPending());
+    QCOMPARE(movedSpy.size(), beforeSync);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.positionSyncPending(), 1000);
+    QCOMPARE(movedSpy.size(), beforeSync + 1);
+    window.bubble()->dismiss();
+}
+
+void TestCore::legacyParityRound68D3() {
+    using namespace pet;
+
+    const QString hint = macwindow::dockHiddenRecoveryMessage();
+    QVERIFY(hint.contains(QStringLiteral("已隐藏 Dock 图标")));
+    QVERIFY(hint.contains(QStringLiteral("菜单栏托盘图标")));
+    QVERIFY(hint.contains(QStringLiteral("显示 Dock 图标")));
+    QVERIFY(hint.contains(QStringLiteral("显示 / 隐藏")));
+
+    // 旧版 `_hint_dock_hidden_recovery`：仅 macOS 的 显示→隐藏 边沿提示一次。
+    QVERIFY(macwindow::shouldHintDockHiddenRecovery(true, false, QStringLiteral("cocoa")));
+    QVERIFY(!macwindow::shouldHintDockHiddenRecovery(true, true, QStringLiteral("cocoa")));
+    QVERIFY(!macwindow::shouldHintDockHiddenRecovery(false, false, QStringLiteral("cocoa")));
+    QVERIFY(!macwindow::shouldHintDockHiddenRecovery(false, true, QStringLiteral("cocoa")));
+    QVERIFY(!macwindow::shouldHintDockHiddenRecovery(true, false, QString()));
+    QVERIFY(!macwindow::shouldHintDockHiddenRecovery(true, false, QStringLiteral("windows")));
+    QCOMPARE(macwindow::shouldHintDockHiddenRecovery(true, false),
+             !macwindow::cocoaPlatformName().isEmpty());
 }
 
 QTEST_MAIN(TestCore)

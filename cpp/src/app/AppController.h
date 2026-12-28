@@ -168,6 +168,9 @@ private:
     bool applySettingsFromDialog(const Config &cfg);
     /// `fromDialog` = true 时落盘失败不弹框、回滚内存配置并返回 false（见上）。
     bool applySettingsInternal(const Config &cfg, bool fromDialog);
+    /// macOS 关闭「显示 Dock 图标」后的瞬时恢复提示（气泡优先，窗不可见走托盘）；
+    /// 由 applySettings 在 true→false 边沿触发（R68 D3）。
+    void hintDockHiddenRecovery();
     /// 右键/托盘开关写回配置并全链回放（落盘 + applySettings）。
     void applySettingsFromToggle(const Config &next);
     DshConnection dshConnection() const;
@@ -344,6 +347,8 @@ private:
     bool m_settingsChildActive = false;
     QElapsedTimer m_settingsLaunchClock;     ///< 启动宽限期（子进程尚未建锁）
     bool m_resetPlacementPending = false;  ///< 重置设置后本次应用不要回写当前窗口位置/朝向
+    /// 上一次应用的「显示 Dock 图标」状态（R68 D3：只在 true→false 边沿提示恢复）
+    bool m_dockIconWasVisible = true;
     QPointer<NetworkInfoDialog> m_networkInfoDialog;  ///< 网络信息弹窗（M4-T37，非模态单例）
     QPointer<ScreenAskDialog> m_screenAsk;  ///< 截图问答浮窗（M4-T54，复用窗）
     QString m_lastChatText;  ///< 对话窗最近一次发送（「重试」按钮用）

@@ -118,6 +118,12 @@ public:
     bool alertActive() const { return m_alertActive; }
     bool isBubbleHeld() const;
     bool isSuspended() const { return m_suspended; }
+    /// 抛掷飞行态（旧版 `sprite_in_flight`）：飞行期统一禁气泡，但不占
+    /// `bubbleSuppressed()`（后者同时是主进程主动识屏 / Agent 联动的节流位）。
+    bool inFlight() const { return m_mode == Mode::Thrown; }
+    /// 普通拖拽 8ms 合帧 / moveEvent 0ms 同帧合并的在途态（R68 D2，供测试与诊断）。
+    bool dragMoveCoalescing() const;
+    bool positionSyncPending() const { return m_positionSyncPending; }
     /// 点击互动锁（M4-T81，旧版 begin_click_interaction(speech_pending=True)）：语音绑定
     /// 气泡还挂着 ``bubbleText`` 且处于暂停态时，点桌宠不产生新回应、自言自语让路。
     /// 锁跟着气泡内容走——气泡被新内容顶掉 / 收起 / 恢复倒计时即自动解锁。
@@ -261,6 +267,9 @@ signals:
     void moved(const QPoint &globalPos);
     void alertButtonClicked(int index);
     void bubbleHidden();
+    /// 抛掷起飞 / 落地边沿（旧版 `BehaviorController.on_flight_changed`）：
+    /// 起飞边沿收起当前气泡并停提醒倒计时，落地后补投队列，飞行期不弹气泡。
+    void flightChanged(bool flying);
     /// 右键菜单「网络信息」入口（M4-T37）。
     void networkInfoRequested();
     void chatRequested();
@@ -428,6 +437,14 @@ private:
     QPoint bubbleAnchorGlobal() const;
     SpeechBubble *ensureBubble();
     void dismissBubble();
+    // 普通拖拽 8ms 合帧（R68 D2，旧版 `_schedule_drag_move` / `_consume_drag_move` /
+    // `_flush_drag_move` / `_clear_drag_move`）与 moveEvent 0ms 同帧合并。
+    void scheduleDragMove(const QPoint &target);
+    void consumeDragMove();
+    void flushDragMove();
+    void clearDragMove();
+    void schedulePositionSync();
+    void syncPositionNow();
     void scheduleSelfTalk(bool afterDisplay = false);
     void cancelMovePlan();
     /// 气泡配图（M4-T11R，旧 pick_self_talk_choice 口径）：掷骰 < 配图概率时
@@ -441,7 +458,7 @@ private:
     void finishMove();
 
     double nowSeconds() const;
-    void startThrow(double vx, double vy);
+    Q_INVOKABLE void startThrow(double vx, double vy);
     /// 记一次用户交互（M4-T49）：重置闲置计时、取消省电降帧、打断动画间隔氛围步。
     void noteInteraction();
     /// 进入动画间隔：播一段待机/转向氛围步，抑制自动掷骰 until 间隔结束。
@@ -497,6 +514,11 @@ private:
     QTimer *m_selfTalkTimer = nullptr;
     QTimer *m_clickSpeechTimer = nullptr;  ///< 点击语音门禁 600s 兜底（4.4.195）
     QTimer *m_physicsTimer = nullptr;
+    QTimer *m_dragMoveCoalesceTimer = nullptr;  ///< 普通拖拽 8ms 合帧（R68 D2）
+    QPoint m_dragMovePending;
+    bool m_dragMovePendingValid = false;
+    QTimer *m_positionSyncTimer = nullptr;      ///< moveEvent 0ms 同帧合并（R68 D2）
+    bool m_positionSyncPending = false;
     QTimer *m_squashTimer = nullptr;   ///< Q 弹挤压节拍（R55，旧版 _squash_timer）
     QTimer *m_jankTimer = nullptr;     ///< 观测模式 GUI 帧间隔看门狗（R63）
     double m_jankLastSec = 0.0;

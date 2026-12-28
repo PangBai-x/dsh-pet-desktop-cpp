@@ -840,6 +840,8 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
       m_selfTalkTimer(new QTimer(this)),
       m_clickSpeechTimer(new QTimer(this)),
       m_physicsTimer(new QTimer(this)),
+      m_dragMoveCoalesceTimer(new QTimer(this)),
+      m_positionSyncTimer(new QTimer(this)),
       m_squashTimer(new QTimer(this)),
       m_probeTimer(new QTimer(this)) {
     // 无边框 + 置顶 + 工具窗（Windows 上是 WS_EX_TOOLWINDOW，不进任务栏/Alt-Tab）
@@ -878,6 +880,16 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     connect(m_clickSpeechTimer, &QTimer::timeout, this,
             [this]() { endClickSelfTalkSpeech(m_clickSpeechText); });
     m_physicsTimer->setTimerType(Qt::PreciseTimer);
+    // 普通拖拽 8ms 合帧 + moveEvent 0ms 同帧合并（R68 D2，旧版
+    // `DRAG_MOVE_COALESCE_MS` / `_position_sync_pending`）：高回报率鼠标下
+    // 只消费最新目标，同一 GUI 帧内多次 moveEvent 只同步一次气泡与监听器。
+    m_dragMoveCoalesceTimer->setSingleShot(true);
+    m_dragMoveCoalesceTimer->setInterval(8);
+    m_dragMoveCoalesceTimer->setTimerType(Qt::PreciseTimer);
+    connect(m_dragMoveCoalesceTimer, &QTimer::timeout, this, &PetWindow::consumeDragMove);
+    m_positionSyncTimer->setSingleShot(true);
+    m_positionSyncTimer->setInterval(0);
+    connect(m_positionSyncTimer, &QTimer::timeout, this, &PetWindow::syncPositionNow);
     connect(m_idleTimer, &QTimer::timeout, this, &PetWindow::onIdleRollTimeout);
     connect(m_selfTalkTimer, &QTimer::timeout, this, &PetWindow::onSelfTalkTimeout);
     connect(m_physicsTimer, &QTimer::timeout, this, &PetWindow::onPhysicsTick);
@@ -944,6 +956,10 @@ void PetWindow::shutdown() {
     if (m_clickSpeechTimer != nullptr)
         m_clickSpeechTimer->stop();
     m_physicsTimer->stop();
+    clearDragMove();
+    m_positionSyncPending = false;
+    if (m_positionSyncTimer != nullptr)
+        m_positionSyncTimer->stop();
     if (m_squashTimer != nullptr) {
         m_squashTimer->stop();
         m_squashActive = false;
@@ -1086,6 +1102,7 @@ void PetWindow::setSuspended(bool suspended) {
         m_lowFpsTimer->stop();
         m_selfTalkTimer->stop();
         m_physicsTimer->stop();
+        clearDragMove();
         if (m_probeTimer != nullptr)
             m_probeTimer->stop();
         if (m_player != nullptr)
@@ -1152,9 +1169,12 @@ void PetWindow::applyConfig(const Config &cfg) {
             m_physicsTimer->stop();
             m_dragTrail.clear();
             if (m_mode == Mode::Drag || m_mode == Mode::Thrown) {
+                const bool wasFlying = m_mode == Mode::Thrown;
                 m_mode = Mode::Idle;
                 emit positionCommitted(framePos());
                 playIdle();
+                if (wasFlying)
+                    emit flightChanged(false);
             }
         }
     }
@@ -2388,8 +2408,9 @@ SpeechBubble *PetWindow::bubble() {
 
 bool PetWindow::showBubbleNotice(const QString &text, bool hold, int durationMs,
                                  bool sticky, const QString &subtitle, const QString &accent) {
-    // 桌宠已关闭/挂起时不弹孤儿气泡（M4-T72）；设置页打开期间暂停普通气泡（M4-T77）。
-    if (m_suspended || m_bubbleSuppressed)
+    // 桌宠已关闭/挂起时不弹孤儿气泡（M4-T72）；设置页打开期间暂停普通气泡（M4-T77）；
+    // 抛掷飞行期所有气泡入口统一禁弹（旧版 `_bubble_blocked`，不占 `m_bubbleSuppressed`）。
+    if (m_suspended || m_bubbleSuppressed || inFlight())
         return false;
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty())
@@ -2427,6 +2448,60 @@ bool PetWindow::selfTalkScheduled() const {
 void PetWindow::dismissBubble() {
     if (m_bubble != nullptr)
         m_bubble->dismiss();
+}
+
+bool PetWindow::dragMoveCoalescing() const {
+    return m_dragMovePendingValid && m_dragMoveCoalesceTimer != nullptr
+           && m_dragMoveCoalesceTimer->isActive();
+}
+
+void PetWindow::scheduleDragMove(const QPoint &target) {
+    // 普通拖拽合帧（旧版 `_schedule_drag_move`）：只记最新目标，8ms PreciseTimer
+    // 到点消费，丢弃中间的过期位置。物理拖拽走 16ms m_physicsTimer，不参与。
+    m_dragMovePending = target;
+    m_dragMovePendingValid = true;
+    if (!m_dragMoveCoalesceTimer->isActive())
+        m_dragMoveCoalesceTimer->start();
+}
+
+void PetWindow::consumeDragMove() {
+    if (!m_dragMovePendingValid) {
+        m_dragMoveCoalesceTimer->stop();
+        return;
+    }
+    const QPoint target = m_dragMovePending;
+    m_dragMovePendingValid = false;
+    applyVirtualFramePos(QPointF(target));
+    if (perfstats::enabled())
+        perfstats::note(QStringLiteral("drag.move_applied"));
+}
+
+void PetWindow::flushDragMove() {
+    m_dragMoveCoalesceTimer->stop();
+    if (m_dragMovePendingValid)
+        consumeDragMove();
+}
+
+void PetWindow::clearDragMove() {
+    m_dragMoveCoalesceTimer->stop();
+    m_dragMovePendingValid = false;
+}
+
+void PetWindow::schedulePositionSync() {
+    // moveEvent 同帧合并（旧版 `_schedule_position_sync`）：同一 GUI 帧内多次
+    // moveEvent 只排一次 0ms 去抖；拖拽起手 / 松手由 syncPositionNow 立即同步。
+    if (m_positionSyncPending)
+        return;
+    m_positionSyncPending = true;
+    m_positionSyncTimer->start();
+}
+
+void PetWindow::syncPositionNow() {
+    m_positionSyncPending = false;
+    m_positionSyncTimer->stop();
+    if (m_bubble != nullptr && m_bubble->isVisible())
+        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
+    emit moved(framePos());
 }
 
 QPoint PetWindow::bubbleAnchorGlobal() const {
@@ -2665,6 +2740,7 @@ void PetWindow::interruptAutoBehavior() {
     if (m_mode == Mode::Thrown) {
         m_physicsTimer->stop();
         m_mode = Mode::Idle;
+        emit flightChanged(false);
     }
 }
 
@@ -2785,6 +2861,12 @@ void PetWindow::startThrow(double vx, double vy) {
     m_mode = Mode::Thrown;
     m_lastPhysicsNs = m_clock.nsecsElapsed();
     m_physicsTimer->start(kPhysicsTickMs);
+    // 飞行边沿（旧版 `_on_sprite_flight_changed`）：静默收起当前气泡（不按用户
+    // 关闭处理，提醒队列条目保留），并通知控制器停掉提醒倒计时；飞行期各气泡
+    // 入口由 `inFlight()` 统一挡住，落地后由控制器补投。
+    if (m_bubble != nullptr)
+        m_bubble->hideQuietly();
+    emit flightChanged(true);
     qInfo().noquote() << QStringLiteral("甩出：v=(%1,%2) px/s").arg(qRound(vx)).arg(qRound(vy));
 }
 
@@ -2794,6 +2876,8 @@ bool PetWindow::enterSlingshot(const QPoint &globalCursor) {
     // 弹弓开关（M4-T23，旧版 slingshot_enabled，默认开）：关闭时拖拽中右键不进瞄准。
     if (!m_dragging || m_slingAiming || !m_cfg.dragPhysics || !m_cfg.slingshotEnabled)
         return false;
+    flushDragMove();  // 进入瞄准前冲掉在途合帧目标（旧版 `_enter_slingshot`）
+    clearDragMove();
     m_slingAiming = true;
     m_slingAnchor = framePos();
     m_slingAnchorCursor = globalCursor;
@@ -2820,6 +2904,7 @@ void PetWindow::updateSlingshotPull(const QPoint &globalCursor) {
 void PetWindow::cancelSlingshot(bool resumeDrag) {
     if (!m_slingAiming)
         return;
+    clearDragMove();  // 防御：丢弃上一次普通拖拽遗留的未消费合帧目标
     const double progress = slingshotProgress();
     m_slingAiming = false;
     releaseKeyboard();
@@ -3121,6 +3206,7 @@ void PetWindow::onPhysicsTick() {
             m_suggestedPos = framePos();
             m_throwEggActive = false;  // 落地停稳兜底回正（旧 _stop_physics 口径）
             m_player->setSpeed(userSpeed);  // 落地复位到用户播放速率
+            emit flightChanged(false);
             emit positionCommitted(framePos());
             qInfo().noquote() << QStringLiteral("抛掷落地：%1,%2").arg(framePos().x()).arg(framePos().y());
             playIdle();
@@ -3165,6 +3251,7 @@ void PetWindow::mousePressEvent(QMouseEvent *event) {
             event->accept();
             return;
         }
+        clearDragMove();  // 丢弃上一次拖拽遗留的未消费合帧目标（旧版 _clear_drag_move）
         m_dragging = true;
         m_dragMoved = false;
         m_dragOffset = event->globalPosition().toPoint() - framePos();
@@ -3203,6 +3290,7 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
             event->accept();
             return;
         }
+        const bool firstDragFrame = !m_dragMoved;
         if (!m_dragMoved) {
             if (m_cfg.shiftDrag && !(event->modifiers() & Qt::ShiftModifier)) {
                 // SHIFT+左键才能拖动（M4-T23，旧版 shift_drag）：越过阈值时未按
@@ -3243,9 +3331,17 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
             event->accept();
             return;
         }
-        applyVirtualFramePos(QPointF(clampVirtualTarget(global - m_dragOffset)));
-        if (perfstats::enabled())
-            perfstats::note(QStringLiteral("drag.move_applied"));
+        const QPoint target = clampVirtualTarget(global - m_dragOffset);
+        if (firstDragFrame) {
+            // 拖拽开始的第一帧立即跟手并同步（R68 D2，旧版 `_position_sync_now`），
+            // 同时丢弃 moveEvent 排到的 0ms 去抖回调。
+            applyVirtualFramePos(QPointF(target));
+            syncPositionNow();
+            if (perfstats::enabled())
+                perfstats::note(QStringLiteral("drag.move_applied"));
+        } else {
+            scheduleDragMove(target);
+        }
         event->accept();
         return;
     }
@@ -3285,6 +3381,10 @@ void PetWindow::mouseReleaseEvent(QMouseEvent *event) {
         m_dragging = false;
         event->accept();
         if (m_dragMoved) {
+            // 松手关键帧（旧版 `_flush_drag_move` + `_position_sync_now`）：应用
+            // 最后一次合帧目标并立即同步气泡/监听器，不等 0ms 去抖，也不丢最后位置。
+            flushDragMove();
+            syncPositionNow();
             m_dragMoved = false;
             m_suggestedPos = framePos();
             if (m_cfg.dragPhysics) {
@@ -4044,6 +4144,9 @@ void PetWindow::showEvent(QShowEvent *event) {
 }
 
 void PetWindow::hideEvent(QHideEvent *event) {
+    clearDragMove();
+    m_positionSyncPending = false;
+    m_positionSyncTimer->stop();
     m_prewarmHidden = true;
     pausePrewarm();
     m_idleTimer->stop();
@@ -4058,8 +4161,10 @@ void PetWindow::hideEvent(QHideEvent *event) {
     }
     if (m_physicsTimer->isActive()) {
         m_physicsTimer->stop();
-        if (m_mode == Mode::Thrown)
+        if (m_mode == Mode::Thrown) {
             m_mode = Mode::Idle;
+            emit flightChanged(false);
+        }
     }
     m_dragging = false;
     m_dragMoved = false;
@@ -4071,9 +4176,7 @@ void PetWindow::hideEvent(QHideEvent *event) {
 
 void PetWindow::moveEvent(QMoveEvent *event) {
     QWidget::moveEvent(event);
-    if (m_bubble != nullptr && m_bubble->isVisible())
-        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
-    emit moved(framePos());
+    schedulePositionSync();  // 同帧多次移动只同步最后一次（R68 D2）
 }
 
 void PetWindow::closeEvent(QCloseEvent *event) {

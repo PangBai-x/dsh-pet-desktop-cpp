@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 397 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 398 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -410,6 +410,7 @@
 | R65 / 12-28 · C++（Qt 6.12）重构 M4-T135——macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | 2026-12-28 | R65 macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | v4.4.222 |
 | R66 / 12-28 · C++（Qt 6.12）重构 M4-T136——帧序列首跑自动供给（4.4.223） | 2026-12-28 | R66 帧序列首跑自动供给（4.4.223） | v4.4.223 |
 | R67 / 12-28 · C++（Qt 6.12）重构 M4-T137——实机部署验收与帧序列供给诊断日志（4.4.224） | 2026-12-28 | R67 实机部署验收与帧序列供给诊断日志（4.4.224） | v4.4.224 |
+| R68 / 12-28 · C++（Qt 6.12）重构 M4-T138——飞行期气泡门禁 / 普通拖拽 8ms 合帧 / macOS Dock 隐藏恢复提示（4.4.225） | 2026-12-28 | R68 第十三轮残余差距 D1–D3 收尾（4.4.225） | v4.4.225 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3297,6 +3298,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **隔离环境首次供给实测**：用部署 exe + 复制的部署 `assets`（仅 `videos/`，无 `frameseq`）+ 临时 `--data-dir` + `DSH_PET_LEGACY_CONFIG_DIR` 指向空目录（避免命中本机 Roaming 旧版角色包），预置 `{"character":"dafeiyu","pet_active":true}` 启动：5s 排期、5s 检查开始，约 24s 发布首个世代 `frameseq/idle/待机呼吸休闲.gdeb965d05a85/`（`meta.json`：241 帧 / `unblend-white-v6` / 源 sha256 `deb965d05a85…` / 磁盘 241 个 `f_*.webp`），确认后台 worker + 真实解码编码 + 发布链路在部署产物上可用。另验证：未隔离旧版目录时，按 `CharacterLibrary` 既有搜索顺序优先加载 `%APPDATA%/dsh-pet-standalone/characters/dafeiyu/2.0.0-base-640x360`（帧序列角色包），供给按预期跳过该 packaged 树（包本身已是帧序列，无需再转）。
 - **诊断日志**：`AppController` 补「帧序列供给已排期（5s 后检查）」「帧序列供给开始检查：videos → frameseq」「帧序列供给跳过：当前素材不是传统 videos 树」「范围内已有可用世代，本轮无事可做」四条 qInfo，避免供给静默跳过无法排障；不改变供给决策。
 - **验证**：全量构建通过；十二套 QtTest **335 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS / OK**；ruff 与台账检查通过。仍未打包安装包 / 未发 Release；macOS/Linux 真机与安装包在 Program Files 只读权限场景仍待验收。
+
+### ▌R68 · 第十三轮残余差距 D1–D3 收尾（4.4.225）
+
+**R68 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T138——飞行期气泡门禁 / 普通拖拽 8ms 合帧 / macOS Dock 隐藏恢复提示（4.4.225）**。用户口径「按顺序做吧」（承接第六轮只读差集排查：128 默认配置键 / 13 功能模块 / 38 菜单动作 / 5 热键均已覆盖，无未移植整块功能，仅余 D1–D3 三项可落地差异；排除已退役与 Python 架构专属项）：
+
+- **D1 抛掷飞行期气泡门禁**：`PetWindow::inFlight()` 与 `flightChanged(bool)` 信号对齐旧版 `_on_sprite_flight_changed` / `_bubble_blocked`；`startThrow()` 起飞边沿以 `hideQuietly()` 静默收起当前气泡（不按用户关闭丢提醒队列条目）并 `emit flightChanged(true)`，`showBubbleNotice()` 统一挡 `inFlight()` 而不占 `bubbleSuppressed()`（后者仍是主动识屏/Agent 联动节流位）；落地/隐藏/打断等全部 Thrown 退出点 `emit flightChanged(false)`；`AppController` 停 `m_alertDismissTimer` 并在 `pumpAlerts()` 入口加飞行门禁，落地补投，避免飞行期提醒超时推进丢失。
+- **D2 普通拖拽 8ms 合帧 + moveEvent 同帧合并**：`PetWindow` 新增 8ms PreciseTimer `m_dragMoveCoalesceTimer`（`scheduleDragMove`/`consumeDragMove`/`flushDragMove`/`clearDragMove`）与 0ms 单次 `m_positionSyncTimer`（`schedulePositionSync`/`syncPositionNow`），对齐旧版 `DRAG_MOVE_COALESCE_MS=8` 与 `_schedule_position_sync`；起手第一帧立即跟手并同步、松手/进入弹弓前强制 flush、按下/隐藏/挂起/shutdown 清理；`moveEvent` 同帧多次移动只同步一次气泡与 `moved` 信号（既有 `chatWindowPinFollowMicAndRetry` 断言同步改为 `QTRY_VERIFY`）。物理拖拽仍走 16ms `m_physicsTimer`，语义不变。
+- **D3 macOS 关闭 Dock 图标恢复提示**：`core/MacWindowSpec` 新增 `dockHiddenRecoveryMessage()` 与 `shouldHintDockHiddenRecovery(wasVisible, nowVisible, platformName)`（仅 cocoa 且 true→false 边沿）；`AppController` 记 `m_dockIconWasVisible`，在 `applySettings()` 的 DockIcon 切换后按边沿触发 `hintDockHiddenRecovery()`（气泡优先、窗不可见走托盘消息 7000ms），覆盖设置窗保存、独立设置进程热重载与外部手改配置；启动不误报。
+- **测试与验证**：`test_core` 新增 `legacyParityRound68D1`（起飞收气泡且保留文本、飞行期禁弹、不占节流位、落地放行）、`legacyParityRound68D2`（连续移动只消费最新目标、松手 flush、moveEvent 同帧合并）、`legacyParityRound68D3`（文案与 cocoa 边沿判据）；全量构建通过；十二套 QtTest **338 passed / 0 failed / 4 skipped**（187/9/12/12/14/20/12/15/27/9/11/10）；部署目录真实平台 `whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.225、`cpp/CMakeLists.txt` 0.15.125 与 `test_core` 版本断言同步。D3 真机 macOS 弹窗观感仍待目标机验收，未伪造结论；M4-T105（C17）登记的真机验收项仍维持未验收。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

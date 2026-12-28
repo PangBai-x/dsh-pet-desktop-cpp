@@ -274,6 +274,7 @@ bool AppController::start() {
     // 时，HKCU Run 残留的命令会让每次开机弹终端报「找不到文件夹」。
     // macOS Dock 图标（M4-T53，旧版 show_dock_icon）：启动即套用激活策略。
     DockIcon::setVisible(m_config.config().showDockIcon);
+    m_dockIconWasVisible = m_config.config().showDockIcon;  // R68 D3：启动不误报恢复提示
 
     if (const int removed = AutoStart::cleanupStaleEntries(); removed > 0) {
         qInfo().noquote() << "开机自启：已清理失效项" << removed << "条";
@@ -1125,6 +1126,15 @@ bool AppController::start() {
         m_alertDismissTimer.stop();
         m_alertQueue.dismissCurrent();
         pumpAlerts();
+    });
+    connect(m_window, &PetWindow::flightChanged, this, [this](bool flying) {
+        if (flying) {
+            // 飞行期（旧版 `_on_sprite_flight_changed`）：停限时提醒倒计时，
+            // 队列条目保留（起飞边沿已静默收气泡），落地由 pumpAlerts 补投。
+            m_alertDismissTimer.stop();
+        } else {
+            pumpAlerts();
+        }
     });
     m_alertDismissTimer.setSingleShot(true);
     connect(&m_alertDismissTimer, &QTimer::timeout, this, [this]() {
@@ -3229,6 +3239,13 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
     m_config.config() = next;
     // macOS Dock 图标（M4-T53）：设置保存即时切换 NSApplication 激活策略。
     DockIcon::setVisible(next.showDockIcon);
+    // R68 D3（旧版 `_hint_dock_hidden_recovery`）：仅 macOS 在 true→false 边沿
+    // 给一次恢复提示（气泡优先，窗不可见时走托盘），覆盖设置窗保存与外部热重载。
+    if (macwindow::shouldHintDockHiddenRecovery(m_dockIconWasVisible, next.showDockIcon,
+                                                macwindow::cocoaPlatformName())) {
+        hintDockHiddenRecovery();
+    }
+    m_dockIconWasVisible = next.showDockIcon;
     if (!m_config.save()) {
         qWarning().noquote() << "保存设置失败：" << m_config.lastError();
         if (fromDialog) {
@@ -3324,6 +3341,18 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
     applyHotkeys();
     refreshChatConnection();
     return true;
+}
+
+void AppController::hintDockHiddenRecovery() {
+    const QString message = macwindow::dockHiddenRecoveryMessage();
+    if (m_window != nullptr && m_window->isVisible()) {
+        showBubbleFor(message, 7000);
+        return;
+    }
+    if (m_tray != nullptr) {
+        m_tray->showMessage(QStringLiteral("桌宠设置"), message,
+                            QSystemTrayIcon::Information, 7000);
+    }
 }
 
 void AppController::onProactiveItems(const QList<ProactiveItem> &items) {
@@ -4195,8 +4224,8 @@ void AppController::resolveInteractionAlerts(const QString &source, const QStrin
 }
 
 void AppController::pumpAlerts() {
-    if (m_window == nullptr)
-        return;
+    if (m_window == nullptr || m_window->inFlight())
+        return;  // 抛掷飞行期禁气泡且不推进队列，落地由 flightChanged(false) 补投
     // 免打扰门（4.4.195，旧版 window_alerts.pump_alerts）：免打扰开始之前已入队的
     // 普通提醒一并转存暂存队列，结束（到期/提前/退出全屏）后统一汇报；审批/提问
     // 等状态类留在队列里照常推进。正在屏上展示的那条不动（旧版 pump 在 current

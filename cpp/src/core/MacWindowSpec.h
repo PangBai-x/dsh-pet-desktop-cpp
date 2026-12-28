@@ -35,4 +35,13 @@ struct DockReactivateGate {
     bool onApplicationState(bool active);
 };
 
+/// 旧版 `pet/app.py::_dock_hidden_recovery_message`：macOS 关闭「显示 Dock 图标」
+/// 后的瞬时恢复提示文案（气泡优先，窗不可见时走托盘消息，7000ms）。
+QString dockHiddenRecoveryMessage();
+
+/// 旧版 `_hint_dock_hidden_recovery` 的边沿判据：仅 macOS（cocoa）且从显示变为
+/// 隐藏时提示一次；`platformName` 可注入便于跨平台单测，默认取真实 cocoa 平台名。
+bool shouldHintDockHiddenRecovery(bool wasVisible, bool nowVisible,
+                                  const QString &platformName = cocoaPlatformName());
+
 }  // namespace pet::macwindow
