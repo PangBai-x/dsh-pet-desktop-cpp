@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 393 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 394 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -406,6 +406,7 @@
 | R61 / 12-28 · C++（Qt 6.12）重构 M4-T131——流式回复打字机（4.4.218） | 2026-12-28 | R61 流式回复打字机（4.4.218） | v4.4.218 |
 | R62 / 12-28 · C++（Qt 6.12）重构 M4-T132——多屏错峰走廊与贴边（4.4.219） | 2026-12-28 | R62 多屏错峰走廊与贴边（4.4.219） | v4.4.219 |
 | R63 / 12-28 · C++（Qt 6.12）重构 M4-T133——性能诊断与卡顿监控（4.4.220） | 2026-12-28 | R63 性能诊断与卡顿监控（4.4.220） | v4.4.220 |
+| R64 / 12-28 · C++（Qt 6.12）重构 M4-T134——AC / 电池分档 tick governor（4.4.221） | 2026-12-28 | R64 AC / 电池分档 tick governor（4.4.221） | v4.4.221 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3256,6 +3257,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **内存取证（`core/MemDebug`）**：默认关闭，`DSPET_MEM_DEBUG` 真值解析（`1/true/yes/on` 忽略大小写与空白）；`bump` 计数、`registerCollector` 采集器（单条异常吞掉不影响其余）、`noteReader` 弱探针（不延长业务对象寿命，死条目自动清理）、`formatLine` 输出 `[MEM] t=<秒>s key=value ...`（键排序）、`setEnabled` 启动 60s ticker（下限 5s，关闭停线程）；快照附带进程 `working_set_bytes` / `private_bytes`（C++ 代替旧版 `py_blocks`）；内置媒体采集器（`registerMediaCollectors`）暴露 `cache_frames/cache_bytes/cache_pinned/cache_max_bytes` 与 `clips/readers/q_frames/q_bytes/reader_q/reader_alive`，`ClipPlayer` 计数 `frames_dec` / `frames_cons`。
 - **GUI 卡顿现场采样（`core/GuiStallSampler`）**：仅 perfstats 观测模式启用；后台 50ms 采样环形 240 条，`attach/detach` 幂等绑定主窗并在销毁时自清；C++ 不跨线程抓取 GUI 栈（不安全），改记录 GUI 活动面包屑（`paintEvent` / `onClipFrame` / `onPhysicsTick` / `onSquashTick` / `event-loop`）+ 后台心跳样本；`dumpGapLines` 按 `now-gap-0.05s` 过滤窗口并把连续相同摘要压成一条，jank 看门狗（4ms 精确定时）超过 50ms 记 `jank.50_100ms`，超过 100ms 记 `jank.100ms+`、落 `GUI 卡顿 ... state=... anim=... physics=...` 日志并 dump 冻结现场。
 - **测试与验证**：`test_core` 新增 `legacyParityRound63P2I`（PerfStats 开关/快照/JSON/日志/环境/并发、MemDebug 开关/异常采集器/弱 reader 探针、GuiStallSampler 环形裁剪/窗口过滤/压缩/线程启停、预测预热计数、ClipPlayer+MediaCache 打点与内存采集器、PetWindow 观测模式看门狗/采样器挂接/paint+rebuild 打点/50ms 档）；全量构建通过；十二套 QtTest **332 passed / 0 failed / 4 skipped**（181/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.220、`cpp/CMakeLists.txt` 0.15.120 与 `test_core` 版本断言同步。
+
+### ▌R64 · AC / 电池分档 tick governor（4.4.221）
+
+**R64 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T134——AC / 电池分档 tick governor（4.4.221）**。用户口径「逐个开始做吧」（承接 R55–R63，第十二轮只读差集排查 P2 项「AC / 电池分档 tick governor」；对齐旧版 `pet/tick_governor.py` 与 `tests/test_tick_governor.py` / `tests/test_tick_power_aware.py`）：
+
+- **四档闲置降档状态机（`core/TickGovernor`）**：T0 ACTIVE / T1 IDLE_ANIM / T2 IDLE_STILL / T3 OCCLUDED，固定档间隔 42/250/1000ms；升档立即（清静默计时）、降档需连续静默 `DOWNGRADE_HOLD_MS=800ms` 滞回；动能尾巴 `ACTIVE_HOLD_MS=400ms` 内保持 T0（`notifyKinetic` / `kineticTail`）；`evaluate(anyMotion, animating, visible)` 按运动/近期活动→可见动画→静止→遮挡判定；时钟可注入。
+- **电源感知**：`readSystemAcLineStatus` 走 Windows `GetSystemPowerStatus`（非 Windows 或查询失败返回 nullopt）；`acLineStatusToAc` 按旧版 `ACLineStatus != 0` 口径（0=电池，1=AC，255/未知/查询失败/探针异常一律按 AC）；`TickGovernor::onAcPower` 懒查询并缓存 `POWER_CACHE_TTL_S=5s`。
+- **间隔语义**：`tickIntervalMs` 对齐 V-6 公式（rr<75 或无读数→16ms，170Hz→6ms，90Hz→11ms，按刷新率取整封顶 16ms）；`fullSpeedForTier` 仅 T0 恒满速、AC 下 T1 也满速（PreciseTimer + 刷新率间隔）；`effectiveIntervalMs` 电池 T1 保持 42ms、T2/T3 不受电源影响。C++ 单窗拓扑没有 overlay 统一 tick 驱动，因此本模块按纯核心 + 可注入电源/时钟移植，供后续 tick 消费者复用，不改现有 `ClipPlayer` / `physics` 定时器节奏。
+- **测试与验证**：`test_core` 新增 `legacyParityRound64P2J`（电源映射/异常按 AC/5s 缓存、四档升降档/动能尾巴/遮挡/滞回重置、T0 间隔公式、AC 提 T1 与电池 42ms、电源翻面 TTL 复评）；全量构建通过；十二套 QtTest **333 passed / 0 failed / 4 skipped**（182/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.221、`cpp/CMakeLists.txt` 0.15.121 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

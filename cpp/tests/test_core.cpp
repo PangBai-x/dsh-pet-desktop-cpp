@@ -107,6 +107,7 @@
 #include "core/GuiStallSampler.h"
 #include "core/MemDebug.h"
 #include "core/PerfStats.h"
+#include "core/TickGovernor.h"
 #include "core/WebmClip.h"
 #include "core/MediaCache.h"
 #include "core/PredictivePrewarm.h"
@@ -563,6 +564,8 @@ private slots:
     void legacyParityRound62P2H();
     // 4.4.220 性能诊断：perfstats / mem_debug / GUI 卡顿现场采样
     void legacyParityRound63P2I();
+    // 4.4.221 AC/电池分档 tick governor
+    void legacyParityRound64P2J();
 };
 
 void TestCore::initTestCase() {
@@ -2309,7 +2312,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.120"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.121"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -16940,6 +16943,146 @@ void TestCore::legacyParityRound63P2I() {
     }
     perfstats::disable();
     perfstats::reset();
+}
+
+
+
+void TestCore::legacyParityRound64P2J() {
+    using namespace pet;
+    using namespace pet::tickgov;
+
+    // ── 1) 电源读数映射 / 异常按 AC / 5s 缓存 ──
+    QVERIFY(acLineStatusToAc(1));
+    QVERIFY(!acLineStatusToAc(0));
+    QVERIFY(acLineStatusToAc(255));
+    QVERIFY(acLineStatusToAc(std::nullopt));
+
+    TickGovernor throwing([]() { return 1000.0; },
+                          []() -> bool { throw 1; });
+    QVERIFY(throwing.onAcPower());
+
+    double now = 1000.0;
+    int probeCalls = 0;
+    TickGovernor cached(
+        [&now]() { return now; },
+        [&probeCalls]() {
+            ++probeCalls;
+            return false;
+        });
+    QVERIFY(!cached.onAcPower());
+    QVERIFY(!cached.onAcPower());
+    QCOMPARE(probeCalls, 1);
+    now += kPowerCacheTtlSec - 0.1;
+    QVERIFY(!cached.onAcPower());
+    QCOMPARE(probeCalls, 1);
+    now += 0.2;
+    QVERIFY(!cached.onAcPower());
+    QCOMPARE(probeCalls, 2);
+
+    // ── 2) 四档状态机：立即升档 / 800ms 降档滞回 / 动能尾巴 / 遮挡 ──
+    {
+        now = 1000.0;
+        TickGovernor g([&now]() { return now; });
+        QCOMPARE(g.evaluate(true, false, true), kTierActive);
+        QCOMPARE(g.evaluate(false, false, true), kTierActive);
+        now += 0.7;
+        QCOMPARE(g.evaluate(false, false, true), kTierActive);
+        now += 0.2;
+        QCOMPARE(g.evaluate(false, false, true), kTierIdleStill);
+    }
+    {
+        now = 1000.0;
+        TickGovernor g([&now]() { return now; });
+        QCOMPARE(g.evaluate(false, true, true), kTierActive);  // 启动降档计时
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, true, true), kTierIdleAnim);
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, true, true), kTierIdleAnim);
+    }
+    {
+        now = 1000.0;
+        TickGovernor g([&now]() { return now; });
+        g.evaluate(false, false, true);
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, false, true), kTierIdleStill);
+        g.notifyKinetic();
+        QCOMPARE(g.evaluate(false, false, true), kTierActive);
+    }
+    {
+        now = 1000.0;
+        TickGovernor g([&now]() { return now; });
+        g.notifyKinetic();
+        QVERIFY(g.kineticTail());
+        now += kActiveHoldMs / 1000.0 - 0.05;
+        QCOMPARE(g.evaluate(false, false, true), kTierActive);
+        now += 0.1;
+        QVERIFY(!g.kineticTail());
+        QCOMPARE(g.evaluate(false, false, true), kTierActive);
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, false, true), kTierIdleStill);
+    }
+    {
+        now = 1000.0;
+        TickGovernor g([&now]() { return now; });
+        QCOMPARE(g.evaluate(false, false, false), kTierActive);
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, false, false), kTierOccluded);
+    }
+    {
+        now = 1000.0;
+        TickGovernor g([&now]() { return now; });
+        g.evaluate(false, false, true);
+        now += 0.5;
+        g.notifyKinetic();
+        g.evaluate(false, false, true);
+        now += 0.5;
+        QCOMPARE(g.evaluate(false, false, true), kTierActive);
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, false, true), kTierIdleStill);
+    }
+
+    // ── 3) T0 间隔公式 + 电源感知只提 T1 ──
+    QCOMPARE(tickIntervalMs(170.0), 6);
+    QCOMPARE(tickIntervalMs(90.0), 11);
+    QCOMPARE(tickIntervalMs(60.0), 16);
+    QCOMPARE(tickIntervalMs(0.0), 16);
+    QVERIFY(fullSpeedForTier(kTierActive, false));
+    QVERIFY(fullSpeedForTier(kTierIdleAnim, true));
+    QVERIFY(!fullSpeedForTier(kTierIdleAnim, false));
+    QVERIFY(!fullSpeedForTier(kTierIdleStill, true));
+    QVERIFY(!fullSpeedForTier(kTierOccluded, true));
+    QCOMPARE(effectiveIntervalMs(kTierActive, 170.0, false), 6);
+    QCOMPARE(effectiveIntervalMs(kTierIdleAnim, 170.0, true), 6);
+    QCOMPARE(effectiveIntervalMs(kTierIdleAnim, 170.0, false), 42);
+    QCOMPARE(effectiveIntervalMs(kTierIdleStill, 170.0, true), 250);
+    QCOMPARE(effectiveIntervalMs(kTierOccluded, 170.0, true), 1000);
+
+    // ── 4) 档位不变时电源翻面：下次复评按 5s TTL 切 T1 间隔 ──
+    {
+        now = 1000.0;
+        bool ac = false;
+        TickGovernor g([&now]() { return now; }, [&ac]() { return ac; });
+        g.evaluate(false, true, true);  // 启动 T1 降档计时
+        now += 0.9;
+        QCOMPARE(g.evaluate(false, true, true), kTierIdleAnim);
+        QVERIFY(!g.onAcPower());
+        QCOMPARE(effectiveIntervalMs(g.tier(), 170.0, g.onAcPower()), 42);
+
+        ac = true;
+        now += kPowerCacheTtlSec + 0.1;
+        QCOMPARE(g.evaluate(false, true, true), kTierIdleAnim);
+        QVERIFY(g.onAcPower());
+        QCOMPARE(effectiveIntervalMs(g.tier(), 170.0, g.onAcPower()), 6);
+
+        ac = false;
+        now += kPowerCacheTtlSec + 0.1;
+        QCOMPARE(g.evaluate(false, true, true), kTierIdleAnim);
+        QVERIFY(!g.onAcPower());
+        QCOMPARE(effectiveIntervalMs(g.tier(), 170.0, g.onAcPower()), 42);
+    }
+
+    // 平台探针调用不崩（真值依赖测试机，仅验证安全返回）。
+    (void)readPowerStatus();
 }
 
 QTEST_MAIN(TestCore)
