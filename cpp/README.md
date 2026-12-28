@@ -298,8 +298,8 @@ cd F:\code\鲸鱼娘\vendor\dsh-pet-indesktop\cpp
 # 单测（QtTest 直接在控制台打印在 Windows 不稳定，建议 -o 写文件看结果）
 $env:QT_QPA_PLATFORM = "offscreen"
 $env:PATH = "F:\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
-.\build\Release\pet_cpp_tests.exe -o C:\Users\13307\AppData\Local\Temp\petcpp_test.txt,txt
-Get-Content C:\Users\13307\AppData\Local\Temp\petcpp_test.txt
+.\build\Release\pet_cpp_tests.exe -o "$env:TEMP\petcpp_test.txt,txt"
+Get-Content "$env:TEMP\petcpp_test.txt"
 
 # 自检（离屏）
 .\build\Release\whale-pet-cpp.exe --self-test

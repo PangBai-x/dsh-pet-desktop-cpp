@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 402 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 403 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -415,6 +415,7 @@
 | R70 / 12-28 · C++（Qt 6.12）重构 M4-T140——README 主线口径切换 / AGENTS 主线声明 / 注释措辞修正（4.4.227） | 2026-12-28 | R70 文档表述去上游化（4.4.227） | v4.4.227 |
 | R71 / 12-28 · C++（Qt 6.12）重构 M4-T141——来源表述改为「基于原作作品用 C++ 重构」与作者账号去掉原作者链接（4.4.228） | 2026-12-28 | R71 来源表述改为基于原作作品用 C++ 重构与作者账号收口（4.4.228） | v4.4.228 |
 | R72 / 12-28 · C++（Qt 6.12）重构 M4-T142——统一产品版本号并从 4.5.0 开始（4.5.0） | 2026-12-28 | R72 统一产品版本号并从 4.5.0 开始（4.5.0） | — |
+| R72 / 12-28 · 两仓整体排查（4.5.0 线首轮）——版本/许可口径校准、NOTICE 署名与测试修正、用户名路径脱敏 | 2026-12-28 | R72 统一产品版本号并从 4.5.0 开始（4.5.0） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3354,6 +3355,14 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **同步文件**：`pet/__init__.py` `4.5.0`、`cpp/CMakeLists.txt` `VERSION 4.5.0`、`packaging/dsh-pet.iss` 默认 `MyAppVersion "4.5.0"`、`cpp/tests/test_core.cpp` `x-pet-client-version: 4.5.0` 断言；`UPSTREAM.md` 与 `AGENTS.md` 的版本方案说明更新为 `v4.5.N`；`pet/modern_settings_dialog.py` 注释同步；`cpp/README.md` 现状与路线表新增 M4-T142 行；`docs/fork-deltas.md` 重新生成。
 - **验证**：全量构建通过；十二套 QtTest **340 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS**；Python 更新器/打包版本测试 123 passed；`ruff check pet tests` 通过；`scripts/ledger_index.py --check` 通过。未打包安装包、未发 Release。
 
+**R72 / 2026-12-28 追加：两仓整体排查（4.5.0 线首轮）——版本/许可口径校准、NOTICE 署名与测试修正、用户名路径脱敏**。用户口径「整体检查两个项目，看有没有不对照和残留」。
+
+- **文档口径**：`UPSTREAM.md` 的 origin 地址修正为 `https://github.com/PangBai-x/dsh-pet-indesktop`（原缺 `-x`）；「基座」与许可证段的历史表述改为「2026-12-22 重置为以单条 AGPL 初始提交为根继续演进，旧历史仅本地 `backup/pre-agpl-history` 备份分支」。`AGENTS.md` 状态快照校准为 `4.5.0`（原误写 `v4.4.104`）、本地 C++ 安装包改为当前命名 `cpp/build/package/whale-pet-cpp-<ver>-setup.exe`（最新本地构建 `0.15.94` 120.9 MB / 2026-12-26，未发布；4.5.0 未打包）、全量 pytest 基线更新为 **7515 passed / 0 failed / 15 skipped**（collected 7530，2026-12-28 并行重跑 312.2 s）、docs 阅读纪律计数 299 → **329 份**（17MB）。
+- **NOTICE 署名仓库名**：`NOTICE` 三处把仓库名误写为 `PangBai-dsh-pet-indesktop`，修正为 `PangBai-x/dsh-pet-indesktop`（§7(b) 署名要求与版权行一致）。
+- **测试修正（补 T141 遗留）**：`tests/test_packaging_keyring_notices.py` 仍断言旧节标题 `## 0. Upstream Project` 与旧大写 `MerZlin`，与 T141 改写后的 `THIRD_PARTY_NOTICES.md`（`## 0. Original Work — dsh-pet-indesktop（MIT）`）和 `UPSTREAM.md`（`Copyright (c) 2026 Merzlin`）不一致——上轮全量首次暴露 2 failed（T141 当时只跑了 C++ / 设置 subsets）；按新文案更新断言（标题、`dsh-pet-indesktop`、`Merzlin`），`test_packaging_keyring_notices.py` 19 passed。
+- **用户名路径脱敏**：`cpp/README.md`（2 处 → `$env:TEMP\...`）、`docs/CPP-REWRITE-AGENT-HANDOVER.md`（3 处 → `<临时目录>/...`）、`docs/PR-REPORT-CPP-REWRITE-M4-T8-4.4.96-2026-12-23.md`（1 处 → `%APPDATA%/...`）里的本机用户名路径改为通用写法；全树跟踪文件复扫无 `13307` 残留。
+- **主仓侧同轮（记主仓 `docs/pet-suite-changes.md`）**：`AGENTS.md` / `docs/DEVELOPMENT.md` / `README.md` / `pet-suite/package/README.md` / `docs/Linux部署教程.txt` 的插件版本（0.2.6 → 0.3.0）、直链、npm 404 复核、版本规则 `v4.5.N`、许可与历史重置口径校准；插件 `npm run build && npm test` 691/691。
+- **验证**：`ruff check pet tests scripts` 净；全量并行 `scripts/run_parallel_suite.py` 372 文件 / 7530 用例 **7515 passed / 0 failed / 15 skipped / 0 errors**（318.3 s）；`tests/test_packaging_keyring_notices.py` 19 passed；`scripts/ledger_index.py --check` 一致（72 轮 / 403 段）。版本保持 `4.5.0`，未打包、未发 Release。
 ## ▌语音与视觉（桌宠 + 插件）
 
 

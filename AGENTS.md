@@ -246,20 +246,21 @@ permission rather than treating errno 1 as a product failure.
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
   grow a changelog here): version `v4.5.0` (`pet/__init__.py` `__version__`);
-  full pytest baseline **7495 passed / 0 failed / 15 skipped** (collected 7510,
-  full parallel rerun on 4.4.96, 2026-12-23, 158.1 s; 4.4.97 only bumps
-  version markers, cpp-only packaging additions rerun cpp suites + self-test);
-  **v4.4.104 is NOT published as a software Release** (old releases
+  full pytest baseline **7515 passed / 0 failed / 15 skipped** (collected 7530,
+  full parallel rerun on 4.5.0, 2026-12-28, 8 concurrency ≈318 s);
+  **4.5.0 is NOT published as a software Release** (old releases
   v4.4.61–v4.4.77 were withdrawn on 2026-12-22; only the `assets-v1` asset
   release remains; product name `dsh-pet-standalone`, data dir keeps the old
-  name; M4-T9-1 builds a local C++ installer `whale-pet-cpp-0.12.0-setup.exe`
-  78.5 MB via cpp/scripts/package_windows.py, not published);
+  name; C++ installer built locally via cpp/scripts/package_windows.py →
+  `cpp/build/package/whale-pet-cpp-<ver>-setup.exe` — latest local build
+  `0.15.94` 120.9 MB on 2026-12-26, not published; 4.5.0 not packaged yet);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
   C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T142 unified product/C++ version 4.5.0; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   original-work MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
-  `THIRD_PARTY_NOTICES.md` §0; repository history was reset to a single AGPL
-  initial commit and the old tags / Releases were deleted (user confirmed all
+  `THIRD_PARTY_NOTICES.md` §0; repository history was reset on 2026-12-22 to a
+  single AGPL initial commit as root (main continues from it) and the old tags /
+  Releases were deleted (user confirmed all
   earlier downloads were internal tests only; local backup branch
   `backup/pre-agpl-history` kept, not pushed); `update.json` static fallback
   removed until the next real Release; character assets (CC BY-NC-SA family)
@@ -536,7 +537,7 @@ exact breakpoint there; see `docs/agents/handoff.md`.
 
 ## Context pointers
 
-> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 299 份文件（17MB，绝大多数是上游编年史
+> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 329 份文件（17MB，绝大多数是上游编年史
 > （PR 报告 / RELEASE 说明 / 截图），**不在自动注入链，但整读会很贵**——遵守三条：
 > ① `docs/INDEX.md`（约 238KB）只当检索目录用：`grep -n` 定位条目后只读目标文件，**不整读**；
 > ② 指向 `PR-REPORT-*` / `RELEASE-*` / `ISSUE-*` 的「when changing」条目：只读**结论段或

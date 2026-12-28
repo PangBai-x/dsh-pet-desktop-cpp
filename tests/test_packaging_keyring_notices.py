@@ -319,9 +319,9 @@ def test_project_license_is_agpl_and_notice_keeps_the_upstream_mit_grant():
 def test_third_party_notices_keeps_upstream_mit_section_zero():
     """THIRD_PARTY_NOTICES 第 0 节保留上游 MIT 版权与许可全文。"""
     text = NOTICES.read_text(encoding="utf-8")
-    assert "## 0. Upstream Project" in text
-    section0 = text.split("## 0. Upstream Project", 1)[1].split("## 1. DeepSeek", 1)[0]
-    assert "MerZlin/dsh-pet-indesktop" in section0
+    assert "## 0. Original Work — dsh-pet-indesktop（MIT）" in text
+    section0 = text.split("## 0. Original Work — dsh-pet-indesktop（MIT）", 1)[1].split("## 1. DeepSeek", 1)[0]
+    assert "dsh-pet-indesktop" in section0
     assert "Copyright (c) 2026 Merzlin" in section0
     assert MIT_GRANT in section0
 
@@ -332,4 +332,4 @@ def test_readme_and_upstream_doc_state_the_agpl_switch():
     assert "v4.4.82" in readme
     upstream = (REPO / "UPSTREAM.md").read_text(encoding="utf-8")
     assert "AGPL-3.0-or-later" in upstream
-    assert "MIT" in upstream and "MerZlin" in upstream
+    assert "MIT" in upstream and "Merzlin" in upstream

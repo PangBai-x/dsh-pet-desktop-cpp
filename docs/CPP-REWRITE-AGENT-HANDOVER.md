@@ -163,9 +163,9 @@ cd /f/code/鲸鱼娘/vendor/dsh-pet-indesktop/cpp
 
 # 两套 Qt Test（强烈建议 -o file,txt，Windows 控制台输出不稳定）
 export QT_QPA_PLATFORM=offscreen PATH="/f/Qt/6.12.1/msvc2022_64/bin:$PATH"
-./build/Release/pet_cpp_tests.exe -o "C:/Users/13307/AppData/Local/Temp/pet_cpp_tests.txt,txt"
-./build/Release/pet_cpp_voice_tests.exe -o "C:/Users/13307/AppData/Local/Temp/pet_cpp_voice_tests.txt,txt"
-./build/Release/pet_cpp_m3c2_tests.exe -o "C:/Users/13307/AppData/Local/Temp/pet_cpp_m3c2_tests.txt,txt"
+./build/Release/pet_cpp_tests.exe -o "<临时目录>/pet_cpp_tests.txt,txt"
+./build/Release/pet_cpp_voice_tests.exe -o "<临时目录>/pet_cpp_voice_tests.txt,txt"
+./build/Release/pet_cpp_m3c2_tests.exe -o "<临时目录>/pet_cpp_m3c2_tests.txt,txt"
 
 # 源码离屏自检 / 部署目录真实平台自检
 ./build/Release/whale-pet-cpp.exe --data-dir "<临时目录>" --assets-dir "F:/code/鲸鱼娘/vendor/dsh-pet-indesktop/assets" --self-test

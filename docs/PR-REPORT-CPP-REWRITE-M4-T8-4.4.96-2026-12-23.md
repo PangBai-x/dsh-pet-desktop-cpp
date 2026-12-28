@@ -64,7 +64,7 @@ T8 落地：**首次启动（`cpp-config.json` 尚不存在）一次性导入旧
 
 | # | 项 | 结果 |
 |---|---|---|
-| 1 | 真实旧配置端到端导入 | 部署版 `whale-pet-cpp.exe 0.11.0` + `--data-dir <临时目录>`（真实 `%APPDATA%` 基目录）启动：日志「**已从旧版配置导入：C:/Users/13307/AppData/Roaming/dsh-pet-standalone/config.json \| 可导入键 35 项 / 忽略 69 项**」→ 落盘 `cpp-config.json` 50 键；验证 `chat.dsh = {base_url: http://192.168.1.170:3001, enabled: true, entry: pet-ai}`（DSH= 启用）、五个热键原样（`Ctrl+Alt+A` / `Ctrl+1/2/3`、look_screen 空）、`voice_chime_enabled=true`、`festival_reminder_count=2`、`divination_state.hint_date` 带入；`chat_memory` 等键零残留；旧文件只读未动 |
+| 1 | 真实旧配置端到端导入 | 部署版 `whale-pet-cpp.exe 0.11.0` + `--data-dir <临时目录>`（真实 `%APPDATA%` 基目录）启动：日志「**已从旧版配置导入：%APPDATA%/dsh-pet-standalone/config.json \| 可导入键 35 项 / 忽略 69 项**」→ 落盘 `cpp-config.json` 50 键；验证 `chat.dsh = {base_url: http://192.168.1.170:3001, enabled: true, entry: pet-ai}`（DSH= 启用）、五个热键原样（`Ctrl+Alt+A` / `Ctrl+1/2/3`、look_screen 空）、`voice_chime_enabled=true`、`festival_reminder_count=2`、`divination_state.hint_date` 带入；`chat_memory` 等键零残留；旧文件只读未动 |
 | 2 | 真实用户数据目录不触发 | 本机 `%APPDATA%/dsh-pet-cpp/cpp-config.json` 已存在（真实运行过的老数据目录）→ 永不导入、配置不被覆盖（用例 1 与 `configFileExists` 判定覆盖该路径） |
 | 3 | 部署目录自检 | `--self-test` **99 PASS / exit 0**（真实平台，0.11.0，新增 8 项导入检查） |
 | 4 | 源码离屏自检 | `--self-test` **99 PASS / exit 0** |

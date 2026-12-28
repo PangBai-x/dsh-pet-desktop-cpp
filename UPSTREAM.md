@@ -6,11 +6,11 @@
 ## Remote 布局（本仓库根，工作区里在 `vendor/dsh-pet-indesktop/`）
 
 ```
-origin    = https://github.com/PangBai-dsh-pet-indesktop  ← 我们自己的仓库（2026-12-16 起已公开）；只往这里推，只推 main、不推标签
+origin    = https://github.com/PangBai-x/dsh-pet-indesktop  ← 我们自己的仓库（2026-12-16 起已公开）；只往这里推，只推 main、不推标签
 upstream  = 原作仓库（本地仅作历史溯源；只 fetch 做对比，永不 merge、永不 push）
 ```
 
-- 基座：原作 `v4.4.0` 标签（`59c8bda3`）+ 1 个 `update.json` 元数据提交（`34d810b1`）；此后的提交都记在本仓 `docs/fork-deltas-archive.md`（归档卷）。
+- 基座：原作 `v4.4.0` 标签（`59c8bda3`）+ 1 个 `update.json` 元数据提交（`34d810b1`）是 fork 起点；仓库历史已于 2026-12-22 重置为以单条 AGPL 初始提交为根继续演进，旧历史仅保留在本机 `backup/pre-agpl-history` 备份分支（不推送），完整变更流水见本仓 `docs/fork-deltas-archive.md`（归档卷）。
 - **不推标签（发版 tag 例外）**：本地有 18 个历史 `v*` 标签；另有 `assets-v1` / `desktop-pet` 两个非版本标签（旧自建发布标签 `v4.4.61` / `v4.4.65` / `v4.4.72` / `v4.4.77` 已随旧 Release 删除）。三条 `build-*.yml` 见到 `v*` 标签就会自动构建并发布 Release——所以只有**发版**时才主动推自建 tag，平时一律只推 `main`。
 - **永不执行 `git merge upstream/main`**。原作有新修复时：`git fetch upstream` → `git diff upstream/main -- <我们动过的路径>` → 手动摘取需要的补丁。
 - **`upstream` 的 push 地址已置为不可用**（`git remote set-url --push upstream DISABLED_never_push_upstream`，2026-12-14），误推会直接被 git 拒。这是**本地 `.git/config` 设置，不入库、不随 clone 传播**——新 clone 或 GitHub Desktop 缓存的那份要自己设一次；纪律本身仍是「永不 push upstream」。
@@ -28,7 +28,7 @@ upstream  = 原作仓库（本地仅作历史溯源；只 fetch 做对比，永�
 `THIRD_PARTY_NOTICES.md` 第 0 节（MIT 硬要求，不得删改）。本项目的衍生部分自
 **v4.4.82** 起改按 **AGPL-3.0-or-later** 发布（仓根 `LICENSE` + `NOTICE`），
 与主仓 `dsh-pet-suite` 一致。v4.4.77 及更早的旧 Release 与旧 tag 已删除，
-仓库历史已于 2026-12-22 重置为单条 AGPL 初始提交（用户确认旧版均为自建测试
+仓库历史已于 2026-12-22 重置为以单条 AGPL 初始提交为根继续演进（用户确认旧版均为自建测试
 下载）；原作 MIT 声明仍原样保留。第三方素材与组件（如角色动画素材 CC BY-NC-SA 类、xiaoke 素材包
 CC BY-NC-SA 4.0）保留各自许可，不在 AGPL 授权范围内；详见 `THIRD_PARTY_NOTICES.md`。
 发布物须随包携带 `LICENSE` / `NOTICE` / `THIRD_PARTY_NOTICES.md` 并注明基于原作作品用 C++ 重构及当前仓库地址。

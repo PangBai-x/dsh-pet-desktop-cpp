@@ -17,8 +17,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 Additional attribution terms (GNU AGPL-3.0 section 7(b)):
 Any redistribution or derivative work must retain this NOTICE, the original
 copyright notices (including the MIT notice below), and a clear
-attribution to "PangBai-dsh-pet-indesktop"
-(https://github.com/PangBai-dsh-pet-indesktop) in its documentation or
+attribution to "PangBai-x/dsh-pet-indesktop"
+(https://github.com/PangBai-x/dsh-pet-indesktop) in its documentation or
 about/credits section. This attribution requirement does not restrict the
 rights granted by the AGPL beyond preserving notices and attributions.
 
@@ -28,7 +28,7 @@ The original work is licensed under the MIT License, Copyright (c) 2026
 Merzlin. The original copyright notice and permission notice are reproduced
 in full below and in THIRD_PARTY_NOTICES.md (section 0); they continue to
 apply to the original-work portions of this repository. Modifications and
-additions made by PangBai-dsh-pet-indesktop are licensed under
+additions made by PangBai-x/dsh-pet-indesktop are licensed under
 AGPL-3.0-or-later from v4.4.82 onward.
 
 --------------------------------------------------------------------
