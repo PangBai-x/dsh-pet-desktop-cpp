@@ -27,4 +27,12 @@ unsigned long nextCollectionBehavior(unsigned long current);
 /// 真实 cocoa 平台名；offscreen/minimal 下必须与 NSView 指针隔离，避免 ObjC SIGSEGV。
 QString cocoaPlatformName();
 
+/// macOS 隐藏后点击 Dock 图标激活应用时的一次性恢复闸（旧版
+/// `_arm_dock_reactivate_restore` / `_restore_on_dock_reactivate`）：
+/// 只在 armed 且应用变为 active 时消费一次；非 active 状态不消费。
+struct DockReactivateGate {
+    bool armed = false;
+    bool onApplicationState(bool active);
+};
+
 }  // namespace pet::macwindow

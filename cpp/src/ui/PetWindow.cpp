@@ -2,6 +2,7 @@
 #include "core/CharacterAlias.h"
 #include "core/MenuLayout.h"
 
+#include <QApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
@@ -846,6 +847,10 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool |
                    Qt::WindowDoesNotAcceptFocus | macwindow::noShadowFlag());
     macwindow::prepareToolWindow(this);
+    if (auto *app = qobject_cast<QApplication *>(QCoreApplication::instance())) {
+        connect(app, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) { onApplicationStateChanged(state); });
+    }
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAcceptDrops(true);
@@ -1159,7 +1164,11 @@ void PetWindow::applyConfig(const Config &cfg) {
         setWindowFlag(Qt::WindowStaysOnTopHint, cfg.onTop);
         if (isVisible())
             show();  // setWindowFlag 会隐窗，恢复显示
-        macwindow::applyNativeWindowHints(winId(), cfg.onTop);
+        macwindow::scheduleNativeWindowHints(this, cfg.onTop);
+        if (cfg.onTop)
+            raise();
+    } else if (cfg.onTop) {
+        macwindow::applyNativeWindowHints(winId(), true);
     }
     // 跨屏边界（M4-T27）与捕获排除（旧键 hide_from_capture）随配置即时生效。
     m_allowCrossScreen = cfg.allowCrossScreen;
@@ -3964,12 +3973,36 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
         });
     });
 
+    // R65：菜单关闭/应用切回后重放 macOS 原生置顶层级（旧版 aboutToHide →
+    // singleShot(0, _restore_on_top_after_context_menu)）。
+    connect(&menu, &QMenu::aboutToHide, this, [this]() {
+        QTimer::singleShot(0, this, [this]() { restoreOnTopAfterContextMenu(); });
+    });
     // 菜单打开期间持有低优先级预热让路闸门（旧版 _context_menu_open）。
     m_contextMenuOpen = true;
     mediacache::beginInteraction();
     menu.exec(transitionStart);
     mediacache::endInteraction();
     m_contextMenuOpen = false;
+}
+
+void PetWindow::armDockReactivateRestore() {
+    m_dockReactivateGate.armed = true;
+}
+
+void PetWindow::onApplicationStateChanged(Qt::ApplicationState state) {
+    if (m_dockReactivateGate.onApplicationState(state == Qt::ApplicationActive)) {
+        if (!isVisible())
+            show();
+    }
+    QTimer::singleShot(0, this, [this]() { restoreOnTopAfterContextMenu(); });
+}
+
+void PetWindow::restoreOnTopAfterContextMenu() {
+    if (!m_cfg.onTop)
+        return;
+    macwindow::prepareToolWindow(this);
+    macwindow::scheduleNativeWindowHints(this, true);
 }
 
 void PetWindow::showEvent(QShowEvent *event) {
@@ -3997,9 +4030,10 @@ void PetWindow::showEvent(QShowEvent *event) {
     }
     if (m_cfg.hideFromCapture)
         applyCaptureExclusion();  // 原生句柄重建后重放（M4-T27）
-    // macOS 原生窗口层级 / 失活不隐藏 / 全 Spaces：原生窗重建后重放（M4-T73）。
-    macwindow::applyNativeWindowHints(
-        winId(), (windowFlags() & Qt::WindowStaysOnTopHint) != Qt::WindowFlags{});
+    // macOS 原生窗口层级 / 失活不隐藏 / 全 Spaces：原生窗重建后重放（M4-T73/R65
+    // 延迟 0/40/160ms 再重放，覆盖 Qt/Cocoa 重建与排序）。
+    macwindow::scheduleNativeWindowHints(
+        this, (windowFlags() & Qt::WindowStaysOnTopHint) != Qt::WindowFlags{});
     if (m_cfg.edgeProbeEnabled && m_probeTimer != nullptr && !m_probeTimer->isActive())
         m_probeTimer->start();  // 边缘探头（M4-T28）
     if (m_idleLowFpsEnabled && !m_lowFpsTimer->isActive())

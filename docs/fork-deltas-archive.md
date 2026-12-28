@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 394 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 395 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -407,6 +407,7 @@
 | R62 / 12-28 · C++（Qt 6.12）重构 M4-T132——多屏错峰走廊与贴边（4.4.219） | 2026-12-28 | R62 多屏错峰走廊与贴边（4.4.219） | v4.4.219 |
 | R63 / 12-28 · C++（Qt 6.12）重构 M4-T133——性能诊断与卡顿监控（4.4.220） | 2026-12-28 | R63 性能诊断与卡顿监控（4.4.220） | v4.4.220 |
 | R64 / 12-28 · C++（Qt 6.12）重构 M4-T134——AC / 电池分档 tick governor（4.4.221） | 2026-12-28 | R64 AC / 电池分档 tick governor（4.4.221） | v4.4.221 |
+| R65 / 12-28 · C++（Qt 6.12）重构 M4-T135——macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | 2026-12-28 | R65 macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | v4.4.222 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3266,6 +3267,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **电源感知**：`readSystemAcLineStatus` 走 Windows `GetSystemPowerStatus`（非 Windows 或查询失败返回 nullopt）；`acLineStatusToAc` 按旧版 `ACLineStatus != 0` 口径（0=电池，1=AC，255/未知/查询失败/探针异常一律按 AC）；`TickGovernor::onAcPower` 懒查询并缓存 `POWER_CACHE_TTL_S=5s`。
 - **间隔语义**：`tickIntervalMs` 对齐 V-6 公式（rr<75 或无读数→16ms，170Hz→6ms，90Hz→11ms，按刷新率取整封顶 16ms）；`fullSpeedForTier` 仅 T0 恒满速、AC 下 T1 也满速（PreciseTimer + 刷新率间隔）；`effectiveIntervalMs` 电池 T1 保持 42ms、T2/T3 不受电源影响。C++ 单窗拓扑没有 overlay 统一 tick 驱动，因此本模块按纯核心 + 可注入电源/时钟移植，供后续 tick 消费者复用，不改现有 `ClipPlayer` / `physics` 定时器节奏。
 - **测试与验证**：`test_core` 新增 `legacyParityRound64P2J`（电源映射/异常按 AC/5s 缓存、四档升降档/动能尾巴/遮挡/滞回重置、T0 间隔公式、AC 提 T1 与电池 42ms、电源翻面 TTL 复评）；全量构建通过；十二套 QtTest **333 passed / 0 failed / 4 skipped**（182/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.221、`cpp/CMakeLists.txt` 0.15.121 与 `test_core` 版本断言同步。
+
+### ▌R65 · macOS Dock 重新激活恢复与置顶层级重放（4.4.222）
+
+**R65 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T135——macOS Dock 重新激活恢复与置顶层级重放（4.4.222）**。用户口径「逐个开始做吧」（承接 R55–R64，第十二轮只读差集排查 P2 项「macOS Dock reactivate / topmost 细节」；对齐旧版 `pet/window.py` 的 `_schedule_macos_window_level` / `_restore_on_top_after_context_menu` / `_on_application_state_changed` / `_arm_dock_reactivate_restore` / `_restore_on_dock_reactivate` 与 `_show_context_menu` 的 aboutToHide 重放）：
+
+- **延迟层级重放**：`macwindow::scheduleNativeWindowHints(QWidget *, bool onTop)`（`platform/WindowBehavior.h`；macOS 实现立即应用一次并再在 0/40/160ms 后重新解析 `winId()` 重放 `setLevel/orderFrontRegardless/setHidesOnDeactivate:NO/setCollectionBehavior:CanJoinAllSpaces`，覆盖 Qt/Cocoa 原生窗重建与排序；非 cocoa no-op，避免 offscreen/minimal ObjC SIGSEGV）；`PetWindow` 的 `applyConfig` 置顶切换与 `showEvent` 改用 `scheduleNativeWindowHints`，置顶开启时同步 `raise()`。
+- **菜单/应用激活后置顶恢复**：`restoreOnTopAfterContextMenu()` 仅在 `onTop` 时保持 `WA_MacAlwaysShowToolWindow` 并重放层级；`showContextMenu` 接 `QMenu::aboutToHide` → `singleShot(0)` 恢复；构造期连接 `QGuiApplication::applicationStateChanged`，任何状态变化后同样 `singleShot(0)` 恢复（对齐旧版 `_on_application_state_changed`）。
+- **Dock 重新激活一次性恢复**：`macwindow::DockReactivateGate` 纯状态（仅 armed + 应用 active 时消费一次，其余状态不消费）；`PetWindow::armDockReactivateRestore` 在用户主动隐藏路径（`AppController::toggleWindow`，仅 macOS 编译分支）置位；应用变为 active 时自动 `show()` 恢复隐藏桌宠，二次激活不再触发（旧版 `_arm_dock_reactivate_restore` / `_restore_on_dock_reactivate`）。Dock 右键菜单「显示桌宠」仍为动态解析当前主窗的独立恢复路径。
+- **测试与验证**：`test_core` 新增 `legacyParityRound65P2K`（Dock 闸门非 active 不消费/active 一次性消费、延迟层级重放 offscreen 安全 no-op、PetWindow 隐藏 arm 后应用激活恢复及二次激活不恢复）；全量构建通过；十二套 QtTest **334 passed / 0 failed / 4 skipped**（183/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.222、`cpp/CMakeLists.txt` 0.15.122 与 `test_core` 版本断言同步。macOS 原生行为仍需真机验收（本机 Windows 仅能验证纯逻辑与 offscreen 安全路径）。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

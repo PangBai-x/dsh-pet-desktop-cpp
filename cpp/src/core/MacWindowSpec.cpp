@@ -26,4 +26,11 @@ QString cocoaPlatformName() {
 #endif
 }
 
+bool DockReactivateGate::onApplicationState(bool active) {
+    if (!armed || !active)
+        return false;
+    armed = false;
+    return true;
+}
+
 }  // namespace pet::macwindow

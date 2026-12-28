@@ -108,6 +108,7 @@
 #include "core/MemDebug.h"
 #include "core/PerfStats.h"
 #include "core/TickGovernor.h"
+#include "platform/WindowBehavior.h"
 #include "core/WebmClip.h"
 #include "core/MediaCache.h"
 #include "core/PredictivePrewarm.h"
@@ -566,6 +567,8 @@ private slots:
     void legacyParityRound63P2I();
     // 4.4.221 AC/电池分档 tick governor
     void legacyParityRound64P2J();
+    // 4.4.222 macOS Dock 重新激活恢复 / 置顶层级重放
+    void legacyParityRound65P2K();
 };
 
 void TestCore::initTestCase() {
@@ -2312,7 +2315,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.121"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.122"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -17083,6 +17086,60 @@ void TestCore::legacyParityRound64P2J() {
 
     // 平台探针调用不崩（真值依赖测试机，仅验证安全返回）。
     (void)readPowerStatus();
+}
+
+
+
+void TestCore::legacyParityRound65P2K() {
+    using namespace pet;
+
+    // 1) Dock 重新激活一次性恢复闸：非 active 不消费，active 消费一次。
+    macwindow::DockReactivateGate gate;
+    QVERIFY(!gate.onApplicationState(true));
+    gate.armed = true;
+    QVERIFY(!gate.onApplicationState(false));
+    QVERIFY(gate.armed);
+    QVERIFY(gate.onApplicationState(true));
+    QVERIFY(!gate.armed);
+    QVERIFY(!gate.onApplicationState(true));
+
+    // 2) 延迟层级重放接口在非 cocoa/offscreen 下安全 no-op。
+    {
+        QWidget dummy;
+        macwindow::scheduleNativeWindowHints(&dummy, true);
+        macwindow::scheduleNativeWindowHints(&dummy, false);
+        macwindow::scheduleNativeWindowHints(nullptr, true);
+    }
+
+    // 3) PetWindow：隐藏后 arm，应用激活一次性恢复；二次激活不再恢复。
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    {
+        PetWindow window(assets);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.isVisible());
+        window.hide();
+        QVERIFY(!window.isVisible());
+        window.armDockReactivateRestore();
+        QVERIFY(window.dockReactivateArmed());
+
+        emit qApp->applicationStateChanged(Qt::ApplicationInactive);
+        QVERIFY(window.dockReactivateArmed());
+        QVERIFY(!window.isVisible());
+
+        emit qApp->applicationStateChanged(Qt::ApplicationActive);
+        QVERIFY(!window.dockReactivateArmed());
+        QVERIFY(window.isVisible());
+
+        window.hide();
+        QVERIFY(!window.isVisible());
+        emit qApp->applicationStateChanged(Qt::ApplicationActive);
+        QVERIFY(!window.dockReactivateArmed());
+        QVERIFY(!window.isVisible());
+
+        window.close();
+    }
 }
 
 QTEST_MAIN(TestCore)

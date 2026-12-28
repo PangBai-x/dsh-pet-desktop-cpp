@@ -5,5 +5,6 @@ namespace pet::macwindow {
 
 void prepareToolWindow(QWidget *) {}
 void applyNativeWindowHints(WId, bool) {}
+void scheduleNativeWindowHints(QWidget *, bool) {}
 
 }  // namespace pet::macwindow

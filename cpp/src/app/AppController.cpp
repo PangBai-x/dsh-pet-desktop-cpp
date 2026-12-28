@@ -1779,6 +1779,9 @@ void AppController::toggleWindow() {
         return;
     if (m_window->isVisible()) {
         m_window->hide();
+#if defined(Q_OS_MACOS)
+        m_window->armDockReactivateRestore();
+#endif
         if (m_tray != nullptr) {
             m_tray->showMessage(
                 QStringLiteral("桌宠已隐藏"),

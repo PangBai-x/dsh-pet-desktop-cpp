@@ -8,6 +8,7 @@
 #include "core/MacWindowSpec.h"
 
 #include <QGuiApplication>
+#include <QTimer>
 
 #include <dlfcn.h>
 
@@ -36,7 +37,9 @@ void prepareToolWindow(QWidget *window) {
     window->setAttribute(Qt::WA_MacAlwaysShowToolWindow, true);
 }
 
-void applyNativeWindowHints(WId viewId, bool onTop) {
+namespace {
+
+void applyNativeWindowHintsImpl(WId viewId, bool onTop) {
     if (!cocoaReady(viewId))
         return;
     void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY);
@@ -64,6 +67,24 @@ void applyNativeWindowHints(WId viewId, bool onTop) {
                 nextCollectionBehavior(current));
     }
     dlclose(objc);
+}
+
+}  // namespace
+
+void applyNativeWindowHints(WId viewId, bool onTop) {
+    applyNativeWindowHintsImpl(viewId, onTop);
+}
+
+void scheduleNativeWindowHints(QWidget *window, bool onTop) {
+    if (window == nullptr || QGuiApplication::platformName() != cocoaPlatformName() ||
+        cocoaPlatformName().isEmpty())
+        return;
+    applyNativeWindowHintsImpl(window->winId(), onTop);
+    for (int delay : {0, 40, 160}) {
+        QTimer::singleShot(delay, window, [window, onTop]() {
+            applyNativeWindowHintsImpl(window->winId(), onTop);
+        });
+    }
 }
 
 }  // namespace pet::macwindow

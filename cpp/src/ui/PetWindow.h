@@ -16,6 +16,7 @@
 #include "core/CharacterLibrary.h"
 #include "core/Config.h"
 #include "core/EdgeProbe.h"
+#include "core/MacWindowSpec.h"
 #include "core/Physics.h"
 #include "core/PredictivePrewarm.h"
 #include "ui/UiTheme.h"
@@ -100,6 +101,10 @@ public:
     QPoint framePos() const { return contentRect().topLeft(); }
     /// 锁屏/挂起降档（M4-T59）：停播放节拍与后台计时，解锁/恢复再唤醒。
     void setSuspended(bool suspended);
+    /// R65：macOS 用户主动隐藏后，点击 Dock 图标激活应用时一次性恢复桌宠
+    /// （旧版 `_arm_dock_reactivate_restore`；调用方仅在 macOS 隐藏路径调用）。
+    void armDockReactivateRestore();
+    bool dockReactivateArmed() const { return m_dockReactivateGate.armed; }
     /// Agent 联动动作链（M4-T75，旧版 request_link_anim / request_link_idle）。
     void setLinkBusy(bool busy);
     void requestLinkAnim(const QString &name);
@@ -331,6 +336,7 @@ private slots:
     void onSelfTalkTimeout();
     void onPhysicsTick();
     void onJankCheck();
+    void onApplicationStateChanged(Qt::ApplicationState state);
 
 private:
     struct MovePlan {
@@ -454,6 +460,7 @@ private:
     /// 启动弹弓回弹挤压（旧版 `_start_slingshot_rebound`）：力度=拉拽进度。
     void startSlingshotRebound(double progress);
     void onSquashTick();
+    void restoreOnTopAfterContextMenu();
     /// 当前帧局部坐标的绘制矩形（含 Q 弹挤压；瞄准中为原帧矩形）。
     QRectF drawRectLocal() const;
     // 扔蛋彩蛋（M4-T10-4，旧 `pet/throw_egg.py`）：弹弓发射后飞行中整帧旋转
@@ -532,6 +539,7 @@ private:
     bool m_captureApplied = false;  ///< 捕获排除当前是否已写进原生窗口
     bool m_allowCrossScreen = false;  ///< 允许跨屏（M4-T27，旧键 allow_cross_screen）
     QList<QRect> m_screenRectsOverride;  ///< 测试注入多屏可用区（R62；空 = 真实 QScreen）
+    macwindow::DockReactivateGate m_dockReactivateGate;  ///< R65 Dock 激活一次性恢复闸
     edgeprobe::EdgeProbeState m_edgeProbe;
     QTimer *m_probeTimer = nullptr;
     bool m_probeWindowActive = false;   ///< 窗口已放大为旋转外接正方形
