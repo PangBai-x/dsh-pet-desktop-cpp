@@ -14,6 +14,7 @@
 #include "core/WriterLiveness.h"
 
 #include "core/AgentLink.h"
+#include "core/AgentEventProtocol.h"
 #include "core/AgentLinkMonitors.h"
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -64,6 +65,8 @@ private slots:
     void linkAnimRotationAndFailPick();
     void alertQueuePriorityAndResolve();
     void activityThrottleAndLabels();
+    void agentEventBoundedPayload();
+    void thinkingTextCompat();
 };
 
 void TestAgentLink::stateMapping() {
@@ -1126,6 +1129,204 @@ void TestAgentLink::activityThrottleAndLabels() {
     QVERIFY(throttle.allow(QStringLiteral("claude"), QStringLiteral("正在读文件"), 70000));
     throttle.clear();
     QVERIFY(throttle.allow(QStringLiteral("dsh"), QStringLiteral("正在读文件"), 70000));
+}
+
+void TestAgentLink::agentEventBoundedPayload() {
+    using namespace pet::agentevent;
+    // 语义键保护 + 内容长字符串截到 2000 字符
+    const QJsonObject content{
+        {QStringLiteral("ok"), QStringLiteral("error")},
+        {QStringLiteral("content"), QString(5000, QLatin1Char('x'))},
+        {QStringLiteral("output"), QString(20000, QLatin1Char('y'))},
+        {QStringLiteral("failure"), QJsonObject{{QStringLiteral("code"), QStringLiteral("429")},
+                                                {QStringLiteral("message"), QString(9000, QLatin1Char('m'))}}},
+    };
+    const auto boundedOpt = boundedData(content);
+    QVERIFY(boundedOpt.has_value());
+    const QJsonObject bounded = *boundedOpt;
+    QCOMPARE(bounded.value(QStringLiteral("ok")).toString(), QStringLiteral("error"));
+    QCOMPARE(bounded.value(QStringLiteral("content")).toString().size(), kMaxStringChars);
+    QCOMPARE(bounded.value(QStringLiteral("output")).toString().size(), kMaxStringChars);
+    // 语义容器整棵保护：failure.message 不被截断
+    const QJsonObject failure = bounded.value(QStringLiteral("failure")).toObject();
+    QCOMPARE(failure.value(QStringLiteral("code")).toString(), QStringLiteral("429"));
+    QCOMPARE(failure.value(QStringLiteral("message")).toString().size(), 9000);
+    QVERIFY(QJsonDocument(bounded).toJson(QJsonDocument::Compact).size() <= kMaxDataBytes);
+
+    // 总量超限：内容侧几何压缩直到 <=16KB
+    QJsonObject many;
+    for (int i = 0; i < 40; ++i)
+        many.insert(QStringLiteral("out%1").arg(i, 2, 10, QLatin1Char('0')),
+                    QString(1500, QLatin1Char('a')));
+    many.insert(QStringLiteral("sessionId"), QStringLiteral("s-1"));
+    const auto shrunk = boundedData(many);
+    QVERIFY(shrunk.has_value());
+    QVERIFY(QJsonDocument(*shrunk).toJson(QJsonDocument::Compact).size() <= kMaxDataBytes);
+    QCOMPARE(shrunk->value(QStringLiteral("sessionId")).toString(), QStringLiteral("s-1"));
+
+    // 内容数组条目限额（默认 128；MIN 8）
+    QJsonObject arrayPayload;
+    QJsonArray items;
+    for (int i = 0; i < 300; ++i)
+        items.append(QStringLiteral("i%1").arg(i));
+    arrayPayload.insert(QStringLiteral("items"), items);
+    const auto arrayBounded = boundedData(arrayPayload);
+    QVERIFY(arrayBounded.has_value());
+    QCOMPARE(arrayBounded->value(QStringLiteral("items")).toArray().size(), kDefaultItemLimit);
+
+    // 语义键本身超预算 → 明确拒收，不输出剪坏的语义值
+    const QJsonObject semanticOverflow{
+        {QStringLiteral("ok"), QStringLiteral("error")},
+        {QStringLiteral("errorMessage"), QString(20000, QLatin1Char('e'))},
+    };
+    QVERIFY(!boundedData(semanticOverflow).has_value());
+
+    // 内容侧深度超过 5 → 占位符；语义侧不替换
+    QJsonObject deep{{QStringLiteral("v"), QStringLiteral("leaf")}};
+    for (int i = 0; i < 7; ++i)
+        deep = QJsonObject{{QStringLiteral("n"), deep}};
+    const QJsonObject depthPayload{{QStringLiteral("deep"), deep},
+                                   {QStringLiteral("ok"), QStringLiteral("error")}};
+    const auto depthBounded = boundedData(depthPayload);
+    QVERIFY(depthBounded.has_value());
+    QVERIFY(QJsonDocument(*depthBounded).toJson(QJsonDocument::Compact).contains("[truncated]"));
+    QCOMPARE(depthBounded->value(QStringLiteral("ok")).toString(), QStringLiteral("error"));
+
+    // boundedRecord：信封字段原样保留，payload 裁剪后平铺回原结构
+    QJsonObject record{
+        {QStringLiteral("event"), QStringLiteral("tool/call")},
+        {QStringLiteral("sessionId"), QStringLiteral("sess-9")},
+        {QStringLiteral("ts"), 1700000000.0},
+        {QStringLiteral("output"), QString(9000, QLatin1Char('z'))},
+        {QStringLiteral("data"), QJsonObject{{QStringLiteral("ok"), QStringLiteral("error")},
+                                             {QStringLiteral("content"), QString(9000, QLatin1Char('c'))}}},
+    };
+    const auto boundedRecordOpt = boundedRecord(record);
+    QVERIFY(boundedRecordOpt.has_value());
+    QCOMPARE(boundedRecordOpt->value(QStringLiteral("event")).toString(),
+             QStringLiteral("tool/call"));
+    QCOMPARE(boundedRecordOpt->value(QStringLiteral("sessionId")).toString(),
+             QStringLiteral("sess-9"));
+    QCOMPARE(boundedRecordOpt->value(QStringLiteral("output")).toString().size(), kMaxStringChars);
+    const QJsonObject boundedDataObj = boundedRecordOpt->value(QStringLiteral("data")).toObject();
+    QCOMPARE(boundedDataObj.value(QStringLiteral("ok")).toString(), QStringLiteral("error"));
+    QCOMPARE(boundedDataObj.value(QStringLiteral("content")).toString().size(), kMaxStringChars);
+    QVERIFY(!boundedRecord(semanticOverflow).has_value());
+
+    // 监视器出口接入：recordObserved 收取裁剪后的 record；语义溢出跳过语义侧但状态机照常
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString dataDir = temp.path() + QStringLiteral("/data");
+    QVERIFY(QDir().mkpath(dataDir));
+    const QString customFile = temp.filePath(QStringLiteral("myai.jsonl"));
+    {
+        QFile file(customFile);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{}\n");
+    }
+    AgentEventMonitor monitor(dataDir);
+    monitor.applyConfig(QJsonObject{
+        {QStringLiteral("custom_agents"),
+         QJsonArray{QJsonObject{{QStringLiteral("key"), QStringLiteral("myai")},
+                                {QStringLiteral("name"), QStringLiteral("My AI")},
+                                {QStringLiteral("path"), customFile}}}}});
+    QSignalSpy recordSpy(&monitor, &AgentEventMonitor::recordObserved);
+    QSignalSpy stateSpy(&monitor, &AgentEventMonitor::stateChanged);
+    monitor.start();
+    auto appendLine = [&customFile](const QString &line) {
+        QFile file(customFile);
+        QVERIFY(file.open(QIODevice::Append));
+        file.write(line.toUtf8());
+        file.write("\n");
+        file.close();
+    };
+    appendLine(QStringLiteral(
+        "{\"event\":\"Stop\",\"sessionId\":\"s1\",\"ok\":\"error\",\"text\":\"%1\"}")
+                   .arg(QString(6000, QLatin1Char('t'))));
+    monitor.pollNow();
+    QCOMPARE(recordSpy.count(), 1);
+    QCOMPARE(stateSpy.count(), 1);
+    const QJsonObject observed =
+        qvariant_cast<QJsonObject>(recordSpy.at(0).at(1));
+    QCOMPARE(observed.value(QStringLiteral("sessionId")).toString(), QStringLiteral("s1"));
+    QCOMPARE(observed.value(QStringLiteral("ok")).toString(), QStringLiteral("error"));
+    QCOMPARE(observed.value(QStringLiteral("text")).toString().size(), kMaxStringChars);
+
+    // 语义字段超预算：语义侧拒收（recordObserved 不增），状态仍推进到 attention
+    appendLine(QStringLiteral("{\"event\":\"Stop\",\"errorMessage\":\"%1\"}")
+                   .arg(QString(20000, QLatin1Char('e'))));
+    monitor.pollNow();
+    QCOMPARE(recordSpy.count(), 1);
+    QCOMPARE(stateSpy.count(), 2);
+    QCOMPARE(stateSpy.at(1).at(2).toString(), QStringLiteral("attention"));
+    monitor.stop();
+}
+
+void TestAgentLink::thinkingTextCompat() {
+    using namespace pet::persona;
+    // 内置默认：legacy 预设（thinking 首条 "{name} 正在思考。"）
+    {
+        PhrasePicker picker;
+        QCOMPARE(thinkingText(QJsonObject{}, QStringLiteral("dsh"), QStringLiteral("DSH"),
+                              QStringLiteral("legacy"), QJsonObject{}, picker),
+                 QStringLiteral("DSH 正在思考。"));
+    }
+    // custom 模式未配置 thinking → 旧版默认：dsh 专属 / 其它「深度烧烤」
+    {
+        PhrasePicker picker;
+        QCOMPARE(thinkingText(QJsonObject{}, QStringLiteral("dsh"), QStringLiteral("DSH"),
+                              QStringLiteral("custom"), QJsonObject{}, picker),
+                 QStringLiteral("大肥鱼正在深度思考……"));
+        PhrasePicker picker2;
+        QCOMPARE(thinkingText(QJsonObject{}, QStringLiteral("claude"), QStringLiteral("Claude"),
+                              QStringLiteral("custom"), QJsonObject{}, picker2),
+                 QStringLiteral("Claude 正在深度烧烤……"));
+    }
+    // 旧配置：per-Agent thinking_texts 优先于全局 thinking_text，并替换 {name}
+    const QJsonObject legacyLink{
+        {QStringLiteral("thinking_text"), QStringLiteral("全局 {name} 思考中…")},
+        {QStringLiteral("thinking_texts"),
+         QJsonObject{{QStringLiteral("dsh"), QStringLiteral("专属 {name} 深度想")}}},
+    };
+    {
+        PhrasePicker picker;
+        QCOMPARE(thinkingText(legacyLink, QStringLiteral("dsh"), QStringLiteral("DSH"),
+                              QStringLiteral("legacy"), QJsonObject{}, picker),
+                 QStringLiteral("专属 DSH 深度想"));
+        PhrasePicker picker2;
+        QCOMPARE(thinkingText(legacyLink, QStringLiteral("claude"), QStringLiteral("Claude"),
+                              QStringLiteral("legacy"), QJsonObject{}, picker2),
+                 QStringLiteral("全局 Claude 思考中…"));
+    }
+    // per-Agent 为空/空白 → 回落全局 thinking_text
+    const QJsonObject blankAgent{
+        {QStringLiteral("thinking_text"), QStringLiteral("全局 {name}")},
+        {QStringLiteral("thinking_texts"), QJsonObject{{QStringLiteral("dsh"), QStringLiteral("  ")}}},
+    };
+    {
+        PhrasePicker picker;
+        QCOMPARE(thinkingText(blankAgent, QStringLiteral("dsh"), QStringLiteral("DSH"),
+                              QStringLiteral("custom"), QJsonObject{}, picker),
+                 QStringLiteral("全局 DSH"));
+    }
+    // custom 统一预设的 thinking 优先于旧 agent_link.thinking_text
+    const QJsonObject phrases{
+        {QStringLiteral("global"),
+         QJsonObject{{QStringLiteral("thinking"), QJsonArray{QStringLiteral("预设 {name} 在想")}}}},
+        {QStringLiteral("agents"), QJsonObject{}},
+    };
+    {
+        PhrasePicker picker;
+        QCOMPARE(thinkingText(QJsonObject{{QStringLiteral("thinking_text"), QStringLiteral("旧文案")}},
+                              QStringLiteral("dsh"), QStringLiteral("DSH"), QStringLiteral("custom"),
+                              phrases, picker),
+                 QStringLiteral("预设 DSH 在想"));
+    }
+    // 旧键在配置清洗后仍保留（运行期才读）
+    const QJsonObject cleaned = cleanAgentLink(legacyLink);
+    QCOMPARE(cleaned.value(QStringLiteral("thinking_text")).toString(),
+             QStringLiteral("全局 {name} 思考中…"));
+    QVERIFY(cleaned.value(QStringLiteral("thinking_texts")).isObject());
 }
 
 QTEST_MAIN(TestAgentLink)

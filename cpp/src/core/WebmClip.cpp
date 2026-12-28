@@ -1,4 +1,5 @@
 #include "core/WebmClip.h"
+#include "core/MediaCache.h"
 #include "core/SessionGuard.h"
 
 #include <QDebug>
@@ -120,6 +121,15 @@ bool WebmClip::open(const QString &path, QString *error) {
             static_cast<long long>(std::llround(m_info.durationSeconds * m_info.fps));
         if (estimated >= 1)
             m_info.frameCount = static_cast<int>(qMin<long long>(estimated, INT_MAX));
+    }
+    // 跨运行元信息缓存（M4-T139）：命中即复用上次（本进程或其它实例）精确结果；
+    // 未命中则按容器信息落盘（key 含 mtime+size，素材更新自动失效）。
+    mediacache::MediaMeta cachedMeta;
+    if (mediacache::lookupMediaMeta(path, &cachedMeta)) {
+        m_info.frameCount = cachedMeta.frames;
+        m_info.durationSeconds = cachedMeta.duration;
+    } else if (m_info.frameCount > 0 && m_info.durationSeconds > 0.0) {
+        mediacache::storeMediaMeta(path, m_info.frameCount, m_info.durationSeconds);
     }
 
     m_frame = av_frame_alloc();

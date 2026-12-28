@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 0.15.125
+    VERSION 0.15.126
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -214,6 +214,8 @@ add_library(pet_cpp_core STATIC
     src/core/QuietMode.h
     src/core/AgentLink.cpp
     src/core/AgentLink.h
+    src/core/AgentEventProtocol.cpp
+    src/core/AgentEventProtocol.h
     src/core/AgentLinkMonitors.cpp
     src/core/AgentLinkMonitors.h
     src/core/SettingsIO.cpp

@@ -37,6 +37,29 @@ qint64 bytesUsed();
 int maxMb();
 bool sharedDecodeEnabled();
 
+// ---------------------------------------------------------------- 媒体元信息缓存（M4-T139）
+// 移植旧版 `pet/webm_clip.py` 的 `_META_CACHE`（进程内 512KB LRU）+ 跨运行
+// 磁盘缓存 `%TEMP%/dsh-pet-media-meta-cache.json`（key=`路径|mtime_ns|size`，
+// 值=`{frames,duration}`；首次加载全表清扫源文件已删条目、最多 20000 条、
+// 锁文件有界等待 1s、写前重读合并、原子替换）。多开实例共享同一份缓存，
+// 避免每个实例重复探测同一段素材的帧数/时长。
+struct MediaMeta {
+    int frames = 0;
+    double duration = 0.0;
+};
+
+bool lookupMediaMeta(const QString &path, MediaMeta *out = nullptr);
+void storeMediaMeta(const QString &path, int frames, double duration);
+/// 缓存 key（测试与诊断用）：`<path>|<mtime_ns>|<size>`；stat 失败退回裸路径。
+QString mediaMetaCacheKey(const QString &path);
+QString mediaMetaCachePath();
+/// 覆盖磁盘缓存文件路径（测试隔离；空串恢复 `%TEMP%/dsh-pet-media-meta-cache.json`）。
+void setMediaMetaCachePath(const QString &path);
+/// 清空进程内状态（模拟重启后仅靠磁盘缓存命中；不删除磁盘文件、不改路径配置）。
+void resetMediaMetaCacheForTests();
+/// 当前进程内磁盘缓存快照的条目数（诊断/测试用）。
+int mediaMetaCacheEntryCount();
+
 /// R63 内存取证采集（默认关闭不调用）：首帧缓存条数/字节/常驻数与预算。
 QVariantMap memDebugSnapshot();
 void registerMemDebugCollector();

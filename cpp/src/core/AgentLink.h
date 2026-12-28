@@ -26,8 +26,18 @@
 
 #include "core/AgentLinkDshState.h"
 #include "core/AgentLinkMonitors.h"
+#include "core/PersonaPhrases.h"
 
 namespace pet::agentlink {
+
+/// 旧版 `_thinking_text`（M4-T140）：Agent 进入 thinking 状态时的气泡文案。
+/// 优先级：custom 模式统一预设（agents/global 的 `thinking`）→ 旧配置
+/// `agent_link.thinking_texts[agentKey]` → `agent_link.thinking_text`（做
+/// `{name}` 替换）→ 内置默认（dsh「大肥鱼正在深度思考……」/ 其它
+/// 「{name} 正在深度烧烤……」），最后交给 `phraseForMode` 做内置风格渲染。
+QString thinkingText(const QJsonObject &agentLink, const QString &agentKey,
+                     const QString &agentName, const QString &dialogueMode,
+                     const QJsonObject &dialoguePhrases, persona::PhrasePicker &picker);
 
 struct CustomAgent {
     QString key;

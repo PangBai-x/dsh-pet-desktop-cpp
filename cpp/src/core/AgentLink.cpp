@@ -1,6 +1,8 @@
 #include "core/AgentLink.h"
+#include "core/AgentEventProtocol.h"
 #include "core/WriterLiveness.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -118,6 +120,63 @@ QJsonObject cleanAgentLink(const QJsonValue &raw)
     return out;
 }
 
+QString thinkingText(const QJsonObject &agentLink, const QString &agentKey,
+                     const QString &agentName, const QString &dialogueMode,
+                     const QJsonObject &dialoguePhrases, persona::PhrasePicker &picker)
+{
+    const QString name = agentName.trimmed().isEmpty() ? agentKey : agentName.trimmed();
+    const QString mode = persona::cleanMode(dialogueMode);
+    // 1) 统一预设（custom 模式且配置了双层 agents/global 时优先）
+    if (mode == QLatin1String("custom")
+        && (dialoguePhrases.contains(QStringLiteral("global"))
+            || dialoguePhrases.contains(QStringLiteral("agents")))) {
+        const QJsonValue raw =
+            persona::phraseForAgent(dialoguePhrases, agentKey, QStringLiteral("thinking"));
+        bool has = false;
+        if (raw.isString()) {
+            has = !raw.toString().trimmed().isEmpty();
+        } else if (raw.isArray()) {
+            for (const QJsonValue &item : raw.toArray()) {
+                if (item.isString() && !item.toString().trimmed().isEmpty()) {
+                    has = true;
+                    break;
+                }
+            }
+        }
+        if (has) {
+            QHash<QString, QString> values;
+            values.insert(QStringLiteral("name"), name);
+            const QString custom = picker.customForAgent(
+                dialoguePhrases, agentKey, QStringLiteral("thinking"), QString(), values);
+            if (!custom.trimmed().isEmpty())
+                return custom;
+        }
+    }
+    // 2) 旧 per-Agent / 全局自定义（agent_link.thinking_texts / thinking_text）
+    QString custom = agentLink.value(QStringLiteral("thinking_texts"))
+                         .toObject()
+                         .value(agentKey)
+                         .toString()
+                         .trimmed();
+    if (custom.isEmpty())
+        custom = agentLink.value(QStringLiteral("thinking_text")).toString().trimmed();
+    if (!custom.isEmpty()) {
+        custom.replace(QStringLiteral("{name}"), name);
+        return custom;
+    }
+    // 3) 内置默认（dsh 专属 / 其它「深度烧烤」），再交 phraseForMode 走内置风格
+    const QString fallback =
+        agentKey == QLatin1String("dsh")
+            ? QStringLiteral("大肥鱼正在深度思考……")
+            : QStringLiteral("%1 正在深度烧烤……").arg(name);
+    QHash<QString, QString> values;
+    values.insert(QStringLiteral("name"), name);
+    values.insert(QStringLiteral("agent"), name);
+    values.insert(QStringLiteral("agentName"), name);
+    return persona::phraseForMode(picker, mode, dialoguePhrases, QStringLiteral("thinking"),
+                                  fallback, values, {}, agentKey);
+}
+
 bool agentLinkFlag(const QJsonObject &agentLink, const QString &key)
 {
     return agentLink.value(key).toBool(false);
@@ -216,7 +275,14 @@ AgentEventMonitor::AgentEventMonitor(const QString &dataDir, QObject *parent)
             });
     connect(&m_builtins, &BuiltinAgentMonitors::recordObserved,
             this, [this](const QString &key, const QJsonObject &record) {
-                emit recordObserved(key, record, QString());
+                const auto bounded = agentevent::boundedRecord(record);
+                if (!bounded.has_value()) {
+                    qWarning().noquote()
+                        << QStringLiteral("Agent 事件语义载荷超出上限，已拒收语义侧：%1")
+                               .arg(key);
+                    return;
+                }
+                emit recordObserved(key, *bounded, QString());
             });
 }
 
@@ -480,7 +546,16 @@ void AgentEventMonitor::readFile(Watch &watch, const QString &filePath, FileCurs
 void AgentEventMonitor::handleRecord(const Watch &watch, const QString &owner,
                                      const QJsonObject &record)
 {
-    emit recordObserved(watch.agentKey, record, owner);
+    // 有界裁剪（M4-T139）：语义消费侧只收 16KB 内的内容裁剪记录；语义字段本身
+    // 超预算则明确拒收（不输出剪坏的语义值），状态机仍按原始记录推进。
+    const auto bounded = agentevent::boundedRecord(record);
+    if (bounded.has_value()) {
+        emit recordObserved(watch.agentKey, *bounded, owner);
+    } else {
+        qWarning().noquote()
+            << QStringLiteral("Agent 事件语义载荷超出上限，已拒收语义侧：%1")
+                   .arg(watch.agentKey);
+    }
     if (watch.agentKey == QLatin1String("dsh")) {
         QString tool = record.value(QStringLiteral("tool")).toString().trimmed();
         if (tool.isEmpty()) {

@@ -71,6 +71,7 @@
 #include <limits>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "core/PosixAudio.h"
 #include "core/PosixHotkeys.h"
@@ -2322,7 +2323,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.125"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.126"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -13240,6 +13241,125 @@ void TestCore::mediaCacheAndPerfTuningConfig() {
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
     QVERIFY(frames.count() >= 1);
     mediacache::configure(true, 8);
+
+    // 4) 媒体元信息跨运行磁盘缓存（M4-T139）：进程内 LRU + 磁盘 key(mtime+size) +
+    //    写前重读合并 + 多线程并发 + 源文件已删条目清扫 + 20000 条上限 + WebmClip 接入。
+    {
+        QTemporaryDir metaTemp;
+        QVERIFY(metaTemp.isValid());
+        const QString metaFile = metaTemp.filePath(QStringLiteral("meta.json"));
+        mediacache::setMediaMetaCachePath(metaFile);
+        mediacache::resetMediaMetaCacheForTests();
+        const QString fileA = metaTemp.filePath(QStringLiteral("a.webm"));
+        const QString fileB = metaTemp.filePath(QStringLiteral("b.webm"));
+        {
+            QFile fa(fileA);
+            QVERIFY(fa.open(QIODevice::WriteOnly));
+            fa.write("fake-a");
+        }
+        {
+            QFile fb(fileB);
+            QVERIFY(fb.open(QIODevice::WriteOnly));
+            fb.write("fake-b");
+        }
+        auto readMetaFile = [&metaFile]() -> QJsonObject {
+            QFile file(metaFile);
+            if (!file.open(QIODevice::ReadOnly))
+                return {};
+            return QJsonDocument::fromJson(file.readAll()).object();
+        };
+        mediacache::MediaMeta meta;
+        QVERIFY(!mediacache::lookupMediaMeta(fileA, &meta));
+        mediacache::storeMediaMeta(fileA, 24, 1.0);
+        QVERIFY(mediacache::lookupMediaMeta(fileA, &meta));
+        QCOMPARE(meta.frames, 24);
+        QCOMPARE(meta.duration, 1.0);
+        QVERIFY(QFile::exists(metaFile));
+        QVERIFY(QFile::exists(metaFile + QStringLiteral(".lock")));
+        QCOMPARE(readMetaFile().size(), 1);
+
+        // 模拟重启：清空进程内状态，仅靠磁盘缓存命中
+        mediacache::resetMediaMetaCacheForTests();
+        QVERIFY(mediacache::lookupMediaMeta(fileA, &meta));
+        QCOMPARE(meta.frames, 24);
+
+        // 后写进程带着旧快照写入：写前重读合并，不得覆盖先写条目
+        mediacache::storeMediaMeta(fileB, 48, 2.0);
+        QJsonObject stored = readMetaFile();
+        QCOMPARE(stored.size(), 2);
+        QVERIFY(stored.contains(mediacache::mediaMetaCacheKey(fileA)));
+        QVERIFY(stored.contains(mediacache::mediaMetaCacheKey(fileB)));
+
+        // 并发写入（多线程 + 文件锁）不互相覆盖
+        {
+            std::vector<std::thread> workers;
+            for (int i = 0; i < 4; ++i) {
+                const QString f = metaTemp.filePath(QStringLiteral("t%1.webm").arg(i));
+                QFile wf(f);
+                QVERIFY(wf.open(QIODevice::WriteOnly));
+                wf.write("fake-t");
+                wf.close();
+                workers.emplace_back([f]() { pet::mediacache::storeMediaMeta(f, 10, 0.5); });
+            }
+            for (auto &worker : workers)
+                worker.join();
+        }
+        stored = readMetaFile();
+        QCOMPARE(stored.size(), 6);
+
+        // 源文件已删除的条目：加载边界清扫，下次落盘从磁盘带走
+        const QString deadPath = metaTemp.filePath(QStringLiteral("gone.webm"));
+        const QString deadKey = deadPath + QStringLiteral("|1700000000000000000|7");
+        QJsonObject withDead = stored;
+        withDead.insert(deadKey, QJsonObject{{QStringLiteral("frames"), 12},
+                                             {QStringLiteral("duration"), 0.5}});
+        {
+            QFile wf(metaFile);
+            QVERIFY(wf.open(QIODevice::WriteOnly));
+            wf.write(QJsonDocument(withDead).toJson(QJsonDocument::Compact));
+        }
+        mediacache::resetMediaMetaCacheForTests();
+        QVERIFY(mediacache::lookupMediaMeta(fileA, &meta));  // 触发加载 + 死条目体检
+        mediacache::storeMediaMeta(fileB, 48, 2.0);          // 落盘带走死条目
+        stored = readMetaFile();
+        QVERIFY(!stored.contains(deadKey));
+        QVERIFY(stored.contains(mediacache::mediaMetaCacheKey(fileA)));
+
+        // 20000 条硬上限（历史超限文件加载即裁）
+        {
+            QJsonObject over;
+            const QString livePrefix =
+                fileA + QStringLiteral("|1700000000000000000|");
+            for (int i = 0; i < 20005; ++i) {
+                over.insert(livePrefix + QString::number(i),
+                            QJsonObject{{QStringLiteral("frames"), 24},
+                                        {QStringLiteral("duration"), 1.0}});
+            }
+            QFile wf(metaFile);
+            QVERIFY(wf.open(QIODevice::WriteOnly));
+            wf.write(QJsonDocument(over).toJson(QJsonDocument::Compact));
+        }
+        mediacache::resetMediaMetaCacheForTests();
+        QCOMPARE(mediacache::mediaMetaCacheEntryCount(), 20000);
+
+        // WebmClip 接入：真实片段探测写入缓存；模拟重启后磁盘命中且元信息一致
+        const QString realMetaFile = metaTemp.filePath(QStringLiteral("real.json"));
+        mediacache::setMediaMetaCachePath(realMetaFile);
+        mediacache::resetMediaMetaCacheForTests();
+        media::ClipInfo probed;
+        QString probeErr;
+        QVERIFY2(ClipPlayer::probe(idle, &probed, nullptr, &probeErr), qPrintable(probeErr));
+        QVERIFY(probed.frameCount > 0);
+        QVERIFY(QFile::exists(realMetaFile));
+        mediacache::resetMediaMetaCacheForTests();
+        mediacache::MediaMeta realMeta;
+        QVERIFY(mediacache::lookupMediaMeta(idle, &realMeta));
+        QCOMPARE(realMeta.frames, probed.frameCount);
+        QVERIFY(qAbs(realMeta.duration - probed.durationSeconds) < 1e-6);
+
+        mediacache::setMediaMetaCachePath(QString());
+        mediacache::resetMediaMetaCacheForTests();
+    }
 }
 
 void TestCore::legacyStartupHelpersIconLimitsAndEnv() {

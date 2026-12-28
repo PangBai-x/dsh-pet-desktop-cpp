@@ -3041,9 +3041,13 @@ void AppController::onAgentStateChanged(const QString &agentKey, const QString &
         values.insert(QStringLiteral("tool"), tool);
         values.insert(QStringLiteral("toolName"), tool);
     }
-    const QString text = persona::phraseForMode(
-        m_personaPicker, m_config.config().dialogueMode, m_config.config().dialoguePhrases, key,
-        fallback, values, {}, agentKey);
+    const Config &cfg = m_config.config();
+    const QString text =
+        state == QLatin1String("thinking")
+            ? agentlink::thinkingText(cfg.agentLink, agentKey, displayName, cfg.dialogueMode,
+                                      cfg.dialoguePhrases, m_personaPicker)
+            : persona::phraseForMode(m_personaPicker, cfg.dialogueMode, cfg.dialoguePhrases, key,
+                                     fallback, values, {}, agentKey);
     if (text.trimmed().isEmpty())
         return;
     qInfo().noquote() << QStringLiteral("Agent 联动：%1 [%2] %3 → %4")

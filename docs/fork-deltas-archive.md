@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 398 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 399 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -411,6 +411,7 @@
 | R66 / 12-28 · C++（Qt 6.12）重构 M4-T136——帧序列首跑自动供给（4.4.223） | 2026-12-28 | R66 帧序列首跑自动供给（4.4.223） | v4.4.223 |
 | R67 / 12-28 · C++（Qt 6.12）重构 M4-T137——实机部署验收与帧序列供给诊断日志（4.4.224） | 2026-12-28 | R67 实机部署验收与帧序列供给诊断日志（4.4.224） | v4.4.224 |
 | R68 / 12-28 · C++（Qt 6.12）重构 M4-T138——飞行期气泡门禁 / 普通拖拽 8ms 合帧 / macOS Dock 隐藏恢复提示（4.4.225） | 2026-12-28 | R68 第十三轮残余差距 D1–D3 收尾（4.4.225） | v4.4.225 |
+| R69 / 12-28 · C++（Qt 6.12）重构 M4-T139——事件载荷有界裁剪 / 媒体元信息跨运行磁盘缓存 / `agent_link.thinking_text(s)` 兼容（4.4.226） | 2026-12-28 | R69 第十四轮残余差距 3 项收尾（4.4.226） | v4.4.226 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3307,6 +3308,17 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **D2 普通拖拽 8ms 合帧 + moveEvent 同帧合并**：`PetWindow` 新增 8ms PreciseTimer `m_dragMoveCoalesceTimer`（`scheduleDragMove`/`consumeDragMove`/`flushDragMove`/`clearDragMove`）与 0ms 单次 `m_positionSyncTimer`（`schedulePositionSync`/`syncPositionNow`），对齐旧版 `DRAG_MOVE_COALESCE_MS=8` 与 `_schedule_position_sync`；起手第一帧立即跟手并同步、松手/进入弹弓前强制 flush、按下/隐藏/挂起/shutdown 清理；`moveEvent` 同帧多次移动只同步一次气泡与 `moved` 信号（既有 `chatWindowPinFollowMicAndRetry` 断言同步改为 `QTRY_VERIFY`）。物理拖拽仍走 16ms `m_physicsTimer`，语义不变。
 - **D3 macOS 关闭 Dock 图标恢复提示**：`core/MacWindowSpec` 新增 `dockHiddenRecoveryMessage()` 与 `shouldHintDockHiddenRecovery(wasVisible, nowVisible, platformName)`（仅 cocoa 且 true→false 边沿）；`AppController` 记 `m_dockIconWasVisible`，在 `applySettings()` 的 DockIcon 切换后按边沿触发 `hintDockHiddenRecovery()`（气泡优先、窗不可见走托盘消息 7000ms），覆盖设置窗保存、独立设置进程热重载与外部手改配置；启动不误报。
 - **测试与验证**：`test_core` 新增 `legacyParityRound68D1`（起飞收气泡且保留文本、飞行期禁弹、不占节流位、落地放行）、`legacyParityRound68D2`（连续移动只消费最新目标、松手 flush、moveEvent 同帧合并）、`legacyParityRound68D3`（文案与 cocoa 边沿判据）；全量构建通过；十二套 QtTest **338 passed / 0 failed / 4 skipped**（187/9/12/12/14/20/12/15/27/9/11/10）；部署目录真实平台 `whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.225、`cpp/CMakeLists.txt` 0.15.125 与 `test_core` 版本断言同步。D3 真机 macOS 弹窗观感仍待目标机验收，未伪造结论；M4-T105（C17）登记的真机验收项仍维持未验收。
+
+---
+
+### ▌R69 · 第十四轮残余差距 3 项收尾（4.4.226）
+
+**R69 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T139——事件载荷有界裁剪 / 媒体元信息跨运行磁盘缓存 / `agent_link.thinking_text(s)` 兼容（4.4.226）**。用户口径「做吧」（承接第十四轮只读差集排查：无整块用户功能缺失，仅剩 3 项底层差异）：
+
+- **事件载荷有界裁剪**：新增 `core/AgentEventProtocol`（移植旧版 `pet/agent_event_protocol.py` 的 `bounded_data` / `_bounded` / `SEMANTIC_KEYS`）：`kMaxDataBytes=16KiB`、`kMaxStringChars=2000`、`kMinContentStringChars=64`、条目下限 `8` / 默认上限 `128`、内容深度上限 `5` / 语义深度上限 `12`；内容侧长字符串按码点截断、容器条目配额只数非语义项、内容键截到 120 字符、超深子树换 `[truncated]`；语义键（判决/错误码与消息/身份 ID/工具枚举）永不截断删除，语义字段自身超预算返回 `nullopt` 明确拒收。`boundedRecord` 保留信封字段（schema/ts/source/agent*/project*/session*/turn/step/event/type/callId/requestId），其余字段作为 payload 裁剪后平铺回原结构。接入 `AgentEventMonitor::handleRecord` 与 `BuiltinAgentMonitors::recordObserved` 转发出口：语义消费侧只收裁剪记录，溢出拒收并 `qWarning`，状态机仍按原始记录推进（对齐旧版 raw 转发不受语义拒收影响）。
+- **媒体元信息跨运行磁盘缓存**：`MediaCache` 新增元信息缓存 API（`lookupMediaMeta`/`storeMediaMeta`/`mediaMetaCacheKey`/路径覆盖与测试重置）：进程内 512KB LRU + `%TEMP%/dsh-pet-media-meta-cache.json`（key=`路径|mtime_ns|size`，值=`{frames,duration}`）；首次加载裁剪到 20000 条并按父目录一次性列名单清扫源文件已删条目；锁文件 `.lock` 1s 有界等待（Windows `LockFileEx` / POSIX `flock`，失败退化纯重读合并）、写前重读磁盘合并、`QSaveFile` 原子替换；Windows mtime 走 `GetFileAttributesExW` FILETIME（100ns 纳秒口径），POSIX 走 `stat`。`WebmClip::open` 命中缓存复用 frames/duration，未命中按容器元信息落盘。
+- **`agent_link.thinking_text(s)` 兼容**：`agentlink::thinkingText` 对齐旧版 `_thinking_text` 优先级——custom 模式双层统一预设 `thinking` → `agent_link.thinking_texts[agentKey]` → `agent_link.thinking_text`（做 `{name}` 替换）→ 内置默认（dsh「大肥鱼正在深度思考……」/ 其它「{name} 正在深度烧烤……」）→ `phraseForMode` 内置风格渲染；`AppController::onAgentStateChanged` 的 thinking 分支改用该助手，其余状态维持 `phraseForMode`。
+- **测试与验证**：`test_agent_link` 新增 `agentEventBoundedPayload`（内容截断/几何压缩/数组限额/语义超限拒收/深度占位/信封保留/监视器出口接入与状态机照常）与 `thinkingTextCompat`（预设优先/合法旧自定义 `{name}`/空白回落/默认文案/清洗保留旧键）；`test_core` 的 `mediaCacheAndPerfTuningConfig` 增补元信息缓存块（跨重启命中/写前合并/多线程并发/死条目清扫/20000 上限/`WebmClip` 真实片段接入）；全量构建通过；十二套 QtTest **340 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS**；Windows 安装包 `whale-pet-cpp-0.15.126-setup.exe`（115.5 MB）已生成、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
