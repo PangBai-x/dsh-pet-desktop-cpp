@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 391 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 392 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -404,6 +404,7 @@
 | R59 / 12-27 · C++（Qt 6.12）重构 M4-T129——DSH 桥接增强 PATH 发现（4.4.216） | 2026-12-27 | R59 DSH 桥接增强 PATH 发现（4.4.216） | v4.4.216 |
 | R60 / 12-27 · C++（Qt 6.12）重构 M4-T130——预测预热 / 后台预热管线对齐（4.4.217） | 2026-12-27 | R60 预测预热 / 后台预热管线对齐（4.4.217） | v4.4.217 |
 | R61 / 12-28 · C++（Qt 6.12）重构 M4-T131——流式回复打字机（4.4.218） | 2026-12-28 | R61 流式回复打字机（4.4.218） | v4.4.218 |
+| R62 / 12-28 · C++（Qt 6.12）重构 M4-T132——多屏错峰走廊与贴边（4.4.219） | 2026-12-28 | R62 多屏错峰走廊与贴边（4.4.219） | v4.4.219 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3236,6 +3237,14 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **权威全文对齐与收尾**：`finishAssistantReply(reason, finalText = {})` 接收提供方权威全文（`AppController` 传 `m_replyText`），与已显示正文做公共前缀对齐：final 以当前正文开头只补尾巴，不一致则截回公共前缀重打，避免重复；缓冲排空后才执行最终渲染（强制冲刷节流）、复制/朗读动作行、`lastAssistantText`/朗读按钮与回合结束提示；`cancelled` 丢弃未排空缓冲、保留已显示正文并立即收尾；`done()` 在模型已完成但缓冲未排空时先按完成路径收尾；`showError` / `clearTranscript` / `appendNotice` / `appendUserMessage` / `appendAssistantMessage` 停表清缓冲，防迟到 tick 串写。
 - **慢 Markdown 渲染节流**：流式正文单次渲染 >8ms 时合并到 50–250ms 单次定时器（旧版 `MessageBubble::_render_timer` 口径），完成/错误/清空时立刻冲刷或复位。
 - **测试与验证**：既有流式测试改按异步排空轮询；`test_core` 新增 `legacyParityRound61P2G`（delta 非瞬时全文、finish 延后收尾、最终全文对齐/公共前缀重打/只补尾巴、emoji 码点不劈开、cancelled 丢弃缓冲、error/clear 不留迟到 tick、完成态朗读与 Markdown 渲染）；全量构建通过；十二套 QtTest **330 passed / 0 failed / 4 skipped**（179/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.218、`cpp/CMakeLists.txt` 0.15.118 与 `test_core` 版本断言同步。
+
+### ▌R62 · 多屏错峰走廊与贴边（4.4.219）
+
+**R62 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T132——多屏错峰走廊与贴边（4.4.219）**。用户口径「做吧 / 继续」（承接 R55–R61，第十二轮只读差集排查 P2 项「多屏错峰走廊与贴边」；对齐旧版 `pet/window_placement.py` 的 `DesktopArea` / `desktop_area` / `band_bounds` / `snap_to_nearest_screen`、`pet/pet_sprite.py` 的 `_rect_covered` / 多矩形域 `set_pos` / `_snap_into_screen_if_needed`、`pet/sprite_physics.py` 的 `_effective_bounds`，以及 `docs/PR-REPORT-CROSS-SCREEN-CORRIDOR-2026-10-22.md`）：
+
+- **纯几何核心（`core/WindowPlacement`）**：新增 `DesktopArea` / `desktopArea`（有效屏 >=2 才启用，任一块非法退回单屏）、`unitedRect`、`bandBounds`（与身体 x 带相交的屏决定上下界、与 y 带相交的屏决定左右界，互不相交兜底并集包围矩形）、`rectCoveredByScreens`（`QRegion(body).subtracted(union)` 逐点覆盖判定）、`nearestScreenIndex`、`snapToNearestScreen`（身体被并集完整覆盖返回空；否则按中心最近屏把身体完整收入，身体比屏大贴屏左上，`static_cast<int>` 对齐旧版向零截断）、`clampFrameToScreens`（常规域：身体被并集覆盖则原地不动，跨并排屏缝合法、落错位空洞夹进最近屏；走廊域：仅钳进并集外接矩形，允许拖拽/抛掷穿过空洞）、`throwAreaForBody`（左右恒并集外接、上下随当前身体 x 带 `bandBounds`）。
+- **`PetWindow` 多屏落位接入**：`availableScreenRects` / `currentScreenRect` / `screenRects` / `corridorMotion` 统一屏列表（关闭 `allow_cross_screen` 只取当前屏）；`applyVirtualFramePos` / `clampVirtualTarget` / `clampDragTarget` 多屏走新几何（拖拽/抛掷走廊域、常规移动覆盖域），单屏保留既有身体贴边与 `drawDelta` 补偿；`snapBodyToNearestScreen` 接入四个收口点（拖拽松手、抛掷落地静止、弹弓取消回锚点），`isAtGround` 改按身体框对最近屏底边判定；`playBounds` 改用并集包围矩形；`startThrow` / `onPhysicsTick` 每 tick 按当前身体位置 `refreshThrowBounds`（错位异高屏地板跟当前屏带）；新增 `setScreenRectsForTest` 供离屏多屏注入。
+- **测试与验证**：`test_core` 新增 `legacyParityRound62P2H`（桌面快照/包围矩形/屏幕带、覆盖判定与吸附、常规域 vs 走廊域、错位/异高双屏布局、真实 `PetWindow` 拖拽穿空洞后松手吸附进最近副屏）；全量构建通过；十二套 QtTest **331 passed / 0 failed / 4 skipped**（180/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.219、`cpp/CMakeLists.txt` 0.15.119 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

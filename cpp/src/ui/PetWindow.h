@@ -201,6 +201,8 @@ public:
     QString facingName() const { return m_facing; }
     /// 当前显示大小倍率 / 窗口像素尺寸（M4-T23，旧版 scale 口径）。
     double petScale() const { return m_scale; }
+    /// 测试注入多屏可用区（离屏一般只有单屏）；空列表恢复真实 QScreen 枚举。
+    void setScreenRectsForTest(const QList<QRect> &screens);
     /// 闲置省电降帧是否生效（M4-T49，测试观察用）。
     bool lowFpsActive() const { return m_lowFpsActive; }
     /// 动画间隔氛围步是否进行中（M4-T49，测试观察用）。
@@ -343,8 +345,18 @@ private:
 
     QPoint defaultCornerPos() const;
     bool isOnSomeScreen(const QPoint &topLeft) const;
+    /// 当前可参与落位的屏可用区：关跨屏 = 当前所在屏；开跨屏 = 所有有效屏。
+    QList<QRect> availableScreenRects() const;
+    QList<QRect> screenRects() const;
+    QRect currentScreenRect() const;
     /// 活动边界（M4-T27）：默认当前屏可用区；allow_cross_screen 时为所有屏并集。
     QRect playBounds() const;
+    bool corridorMotion() const;
+    /// 跨屏落点吸附（R62，旧版 `_snap_into_screen_if_needed`）：落空洞时收进最近屏。
+    bool snapBodyToNearestScreen();
+    /// 重算抛掷边界（R62，旧版 ThrowPhysicsController._effective_bounds）：
+    /// 左右并集外接 + 上下按身体当前 x 所在屏幕带（错位异高屏地板跟屏走）。
+    void refreshThrowBounds(const QPointF &throwFramePos);
     /// 虚拟窗口位置（实际位置 + 贴边绘制偏移）与按身体框贴边的落位。
     QPoint virtualFramePos() const;
     QPoint clampVirtualTarget(const QPoint &virtualTopLeft) const;
@@ -516,6 +528,7 @@ private:
     bool m_clickThroughApplied = false;  ///< Qt::WindowTransparentForInput 当前生效态
     bool m_captureApplied = false;  ///< 捕获排除当前是否已写进原生窗口
     bool m_allowCrossScreen = false;  ///< 允许跨屏（M4-T27，旧键 allow_cross_screen）
+    QList<QRect> m_screenRectsOverride;  ///< 测试注入多屏可用区（R62；空 = 真实 QScreen）
     edgeprobe::EdgeProbeState m_edgeProbe;
     QTimer *m_probeTimer = nullptr;
     bool m_probeWindowActive = false;   ///< 窗口已放大为旋转外接正方形

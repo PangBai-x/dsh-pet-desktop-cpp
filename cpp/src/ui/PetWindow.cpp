@@ -38,6 +38,7 @@
 #include <QWidgetAction>
 
 #include <cmath>
+#include <limits>
 #include <functional>
 
 #include "core/AgentLink.h"
@@ -443,20 +444,98 @@ void PetWindow::setDrawDelta(const QPoint &delta) {
     emit moved(framePos());
 }
 
+void PetWindow::setScreenRectsForTest(const QList<QRect> &screens) {
+    m_screenRectsOverride.clear();
+    for (const QRect &rect : screens) {
+        if (rect.width() > 0 && rect.height() > 0)
+            m_screenRectsOverride.append(rect);
+    }
+}
+
+QList<QRect> PetWindow::availableScreenRects() const {
+    if (!m_screenRectsOverride.isEmpty())
+        return m_screenRectsOverride;
+    QList<QRect> out;
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (const QScreen *screen : screens) {
+        if (screen == nullptr)
+            continue;
+        const QRect rect = screen->availableGeometry();
+        if (rect.width() > 0 && rect.height() > 0)
+            out.append(rect);
+    }
+    if (out.isEmpty()) {
+        const QScreen *primary = QGuiApplication::primaryScreen();
+        if (primary != nullptr) {
+            const QRect rect = primary->availableGeometry();
+            if (rect.width() > 0 && rect.height() > 0)
+                out.append(rect);
+        }
+    }
+    return out;
+}
+
+QRect PetWindow::currentScreenRect() const {
+    const QList<QRect> screens = availableScreenRects();
+    if (screens.isEmpty())
+        return QRect();
+    const QPoint center = frameGeometry().center();
+    for (const QRect &rect : screens) {
+        if (rect.contains(center))
+            return rect;
+    }
+    int best = 0;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < screens.size(); ++i) {
+        const QRect &rect = screens.at(i);
+        const double dx = qMax(qMax(double(rect.left()) - center.x(), 0.0),
+                               double(center.x()) - rect.right());
+        const double dy = qMax(qMax(double(rect.top()) - center.y(), 0.0),
+                               double(center.y()) - rect.bottom());
+        const double distance = dx * dx + dy * dy;
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    return screens.at(best);
+}
+
+QList<QRect> PetWindow::screenRects() const {
+    const QList<QRect> all = availableScreenRects();
+    if (all.isEmpty())
+        return {};
+    if (!m_allowCrossScreen) {
+        const QRect current = currentScreenRect();
+        return current.isValid() ? QList<QRect>{current} : QList<QRect>{};
+    }
+    return all;
+}
+
+bool PetWindow::corridorMotion() const {
+    return m_dragging || m_mode == Mode::Drag || m_mode == Mode::Thrown;
+}
+
 void PetWindow::applyVirtualFramePos(const QPointF &virtualTopLeft,
                                      const QRect &bodyBounds) {
-    const QRect avail = playBounds();
+    const QList<QRect> screens = screenRects();
     const QPoint baseOffset = frameBaseOffsetLocal();
     const QPointF virtualWindowTopLeft = virtualTopLeft - QPointF(baseOffset);
-    if (m_allowCrossScreen && bodyBounds.isNull()) {
-        // 跨屏模式沿用窗口自由落位（旧版 allow_cross_screen 多屏通路），不做
-        // 单屏身体贴边补偿；清掉偏移避免沿用上一屏的 delta。
+    // R62：多屏过缝通行（旧版 overlay/corridor 语义）——拖拽/抛掷期间活动域放宽
+    // 到各屏并集外接矩形（可经过空洞）；常规移动身体逐点须被并集覆盖，落空洞
+    // 则夹进最近屏（`PetWindow` 单窗直接移动；无需 drawDelta，跨屏窗可跨屏显示）。
+    if (m_allowCrossScreen && bodyBounds.isNull() && screens.size() >= 2) {
+        const QPoint frame = placement::clampFrameToScreens(
+            virtualTopLeft, bodyLocalRect(), screens, corridorMotion());
+        const QPoint windowTopLeft = frame - baseOffset;
         setDrawDelta(QPoint());
-        const QPoint p(qRound(virtualWindowTopLeft.x()), qRound(virtualWindowTopLeft.y()));
-        if (p != pos())
-            move(p);
+        if (windowTopLeft != pos())
+            move(windowTopLeft);
         return;
     }
+    const QRect avail = bodyBounds.isNull()
+                            ? (screens.isEmpty() ? QRect() : screens.first())
+                            : currentScreenRect();
     if (avail.isEmpty()) {
         setDrawDelta(QPoint());
         const QPoint p(qRound(virtualWindowTopLeft.x()), qRound(virtualWindowTopLeft.y()));
@@ -472,43 +551,67 @@ void PetWindow::applyVirtualFramePos(const QPointF &virtualTopLeft,
 }
 
 QPoint PetWindow::clampVirtualTarget(const QPoint &virtualTopLeft) const {
-    if (m_allowCrossScreen)
-        return virtualTopLeft;
-    const QRect avail = playBounds();
-    if (avail.isEmpty())
+    const QList<QRect> screens = screenRects();
+    if (m_allowCrossScreen && screens.size() >= 2) {
+        return placement::clampFrameToScreens(QPointF(virtualTopLeft), bodyLocalRect(),
+                                              screens, corridorMotion());
+    }
+    if (screens.isEmpty())
         return virtualTopLeft;
     const QPoint baseOffset = frameBaseOffsetLocal();
     const placement::BodyPlacement placed = placement::placeByBody(
-        QPointF(virtualTopLeft) - QPointF(baseOffset), size(), bodyWindowLocalRect(), avail);
+        QPointF(virtualTopLeft) - QPointF(baseOffset), size(), bodyWindowLocalRect(),
+        screens.first());
     return placed.windowTopLeft + placed.drawDelta + baseOffset;
 }
 
+bool PetWindow::snapBodyToNearestScreen() {
+    if (!m_allowCrossScreen)
+        return false;
+    const QList<QRect> screens = screenRects();
+    if (screens.size() < 2)
+        return false;
+    const QRect body = bodyRectOnScreen();
+    const auto snapped = placement::snapToNearestScreen(body, screens);
+    if (!snapped.has_value())
+        return false;
+    const QRect bodyLocal = bodyLocalRect();
+    const QPoint frame(snapped->x() - bodyLocal.x(), snapped->y() - bodyLocal.y());
+    applyVirtualFramePos(QPointF(frame));
+    return true;
+}
+
 bool PetWindow::isAtGround() const {
-    const QRect avail = playBounds();
-    if (avail.isNull())
+    const QList<QRect> screens = screenRects();
+    if (screens.isEmpty())
         return true;
-    return y() + height() >= avail.bottom() - 1;
+    const QRect body = bodyRectOnScreen();
+    QRect target = screens.first();
+    if (screens.size() > 1) {
+        const int index = placement::nearestScreenIndex(body, screens);
+        if (index >= 0)
+            target = screens.at(index);
+    }
+    return body.bottom() >= target.bottom() - 1;
 }
 
 QRect PetWindow::playBounds() const {
-    // 允许跨屏（M4-T27，旧键 allow_cross_screen）：所有屏可用区的外接矩形；
+    // 允许跨屏（M4-T27，旧键 allow_cross_screen）：所有屏可用区的并集包围矩形；
     // 关闭时只看当前所在一屏（旧版默认：桌宠留在启动那块屏）。
-    if (m_allowCrossScreen) {
-        QRect united;
-        for (const QScreen *s : QGuiApplication::screens()) {
-            const QRect r = s->availableGeometry();
-            united = united.isNull() ? r : united.united(r);
-        }
-        if (!united.isNull())
-            return united;
-    }
-    const QScreen *screen = QGuiApplication::screenAt(frameGeometry().center());
-    if (screen == nullptr)
-        screen = QGuiApplication::primaryScreen();
-    return screen != nullptr ? screen->availableGeometry() : QRect();
+    const QList<QRect> screens = screenRects();
+    if (screens.isEmpty())
+        return QRect();
+    if (m_allowCrossScreen)
+        return placement::unitedRect(screens);
+    return screens.first();
 }
 
 QPoint PetWindow::clampDragTarget(const QPoint &topLeft) const {
+    const QList<QRect> screens = screenRects();
+    if (m_allowCrossScreen && screens.size() >= 2) {
+        return placement::clampFrameToScreens(QPointF(topLeft), bodyLocalRect(), screens,
+                                              true);
+    }
     return clampVirtualTarget(topLeft);
 }
 
@@ -1054,8 +1157,8 @@ QPoint PetWindow::defaultCornerPos() const {
 
 bool PetWindow::isOnSomeScreen(const QPoint &topLeft) const {
     const QPoint center = topLeft + QPoint(width() / 2, height() / 2);
-    for (const QScreen *screen : QGuiApplication::screens()) {
-        if (screen->availableGeometry().contains(center))
+    for (const QRect &rect : availableScreenRects()) {
+        if (rect.contains(center))
             return true;
     }
     return false;
@@ -2562,20 +2665,37 @@ void PetWindow::startAnimationGap() {
     }
 }
 
+void PetWindow::refreshThrowBounds(const QPointF &throwFramePos) {
+    const QRect body = bodyLocalRect();
+    const QList<QRect> screens = screenRects();
+    QRect area;
+    if (m_allowCrossScreen && screens.size() >= 2) {
+        const QRect bodyRect(static_cast<int>(throwFramePos.x()) + body.x(),
+                             static_cast<int>(throwFramePos.y()) + body.y(),
+                             qMax(1, body.width()), qMax(1, body.height()));
+        area = placement::throwAreaForBody(screens, bodyRect);
+    } else if (!screens.isEmpty()) {
+        area = screens.first();
+    }
+    if (area.isNull() || area.width() <= 0 || area.height() <= 0) {
+        const QPoint virtualPos(qRound(throwFramePos.x()), qRound(throwFramePos.y()));
+        area = QRect(virtualPos.x() - 2000, virtualPos.y() - 2000, width() + 4000,
+                     height() + 4000);
+    }
+    // 抛掷边界 = 虚拟帧坐标下身体框贴到活动区四边（旧版 throw_bounds 口径）。
+    m_throwBounds.left = area.left() - body.x();
+    m_throwBounds.top = area.top() - body.y();
+    m_throwBounds.right = qMax(m_throwBounds.left,
+                               double(area.left() + area.width() - body.x() - body.width()));
+    m_throwBounds.bottom = qMax(m_throwBounds.top,
+                                double(area.top() + area.height() - body.y() - body.height()));
+}
+
 void PetWindow::startThrow(double vx, double vy) {
     if (m_edgeProbe.onThrow(nowSeconds()))
         applyProbePose();  // 抛掷取消探头并 arm 5s 重进倒计时（M4-T28）
     const QPoint virtualPos = framePos();
-    QRect avail = playBounds();
-    if (avail.isNull())
-        avail = QRect(virtualPos.x() - 2000, virtualPos.y() - 2000, width() + 4000,
-                      height() + 4000);
-    const QRect body = bodyLocalRect();
-    // 抛掷边界 = 虚拟窗口坐标下身体框贴到工作区四边（旧版 throw_bounds 口径）。
-    m_throwBounds.left = avail.left() - body.x();
-    m_throwBounds.top = avail.top() - body.y();
-    m_throwBounds.right = avail.right() + 1 - body.x() - body.width();
-    m_throwBounds.bottom = avail.bottom() + 1 - body.y() - body.height();
+    refreshThrowBounds(QPointF(virtualPos));
     m_throwPx = virtualPos.x();
     m_throwPy = virtualPos.y();
     m_throwVx = vx;
@@ -2642,6 +2762,7 @@ void PetWindow::cancelSlingshot(bool resumeDrag) {
         m_physicsTimer->stop();
         m_dragTrail.clear();
         applyVirtualFramePos(m_slingAnchor);
+        snapBodyToNearestScreen();  // R62：旧版弹弓取消强制 NORMAL 前先吸附
         m_mode = Mode::Idle;
         m_suggestedPos = framePos();
         emit positionCommitted(framePos());
@@ -2831,6 +2952,8 @@ void PetWindow::onPhysicsTick() {
     }
 
     if (m_mode == Mode::Thrown) {
+        // R62：每 tick 按当前身体所在屏幕带刷新上下界（左右恒并集外接，过缝通行）。
+        refreshThrowBounds(QPointF(m_throwPx, m_throwPy));
         physics::ThrowState state;
         state.px = m_throwPx;
         state.py = m_throwPy;
@@ -2880,6 +3003,7 @@ void PetWindow::onPhysicsTick() {
                 m_throwEggActive = false;
         }
         if (physics::isAtRest(state, m_throwBounds.bottom)) {
+            snapBodyToNearestScreen();  // R62：落地静止前收进最近屏，不留在空洞
             m_physicsTimer->stop();
             m_mode = Mode::Idle;
             m_suggestedPos = framePos();
@@ -3063,6 +3187,7 @@ void PetWindow::mouseReleaseEvent(QMouseEvent *event) {
                     startThrow(0.0, 0.0);
                     return;
                 }
+                snapBodyToNearestScreen();  // R62：原地放下在空洞时收进最近屏
                 m_mode = Mode::Idle;
                 emit positionCommitted(framePos());
                 playIdle();
@@ -3072,6 +3197,7 @@ void PetWindow::mouseReleaseEvent(QMouseEvent *event) {
                 startThrow(0.0, 0.0);
                 return;
             }
+            snapBodyToNearestScreen();  // R62：原地放下在空洞时收进最近屏
             m_mode = Mode::Idle;
             emit positionCommitted(framePos());
             playIdle();

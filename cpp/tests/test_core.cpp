@@ -556,6 +556,8 @@ private slots:
     void legacyParityRound60P2F();
     // 4.4.218 流式回复打字机
     void legacyParityRound61P2G();
+    // 4.4.219 多屏错峰走廊与贴边
+    void legacyParityRound62P2H();
 };
 
 void TestCore::initTestCase() {
@@ -2302,7 +2304,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.118"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.119"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -16465,6 +16467,155 @@ void TestCore::legacyParityRound61P2G() {
         QVERIFY(!bubbles.isEmpty());
         QVERIFY(bubbles.last()->text().contains(QStringLiteral("font-weight:700")));
     }
+}
+
+
+
+void TestCore::legacyParityRound62P2H() {
+    using namespace pet;
+
+    // ── 1) 多屏快照 / 包围矩形 / 屏幕带（旧版 window_placement.DesktopArea）──
+    const QRect main(0, 0, 2560, 1392);
+    const QRect second(-1920, 0, 1920, 1032);
+    QVERIFY(!placement::desktopArea({main}).has_value());
+    QVERIFY(!placement::desktopArea({main, QRect()}).has_value());
+    const auto area = placement::desktopArea({main, second});
+    QVERIFY(area.has_value());
+    QCOMPARE(area->bounds, QRect(-1920, 0, 4480, 1392));
+    QCOMPARE(placement::unitedRect({main, second}), area->bounds);
+    QCOMPARE(placement::bandBounds(*area, QRect(200, 1100, 320, 180)), main);
+    QCOMPARE(placement::bandBounds(*area, QRect(-1000, 700, 320, 180)),
+             QRect(-1920, 0, 4480, 1032));
+    QCOMPARE(placement::bandBounds(*area, QRect(-100, 1200, 320, 180)), main);
+    QCOMPARE(placement::throwAreaForBody({main, second}, QRect(200, 1100, 320, 180)),
+             QRect(-1920, 0, 4480, 1392));
+    QCOMPARE(placement::throwAreaForBody({main, second}, QRect(-1000, 700, 320, 180)),
+             QRect(-1920, 0, 4480, 1032));
+    QCOMPARE(placement::throwAreaForBody({main}, QRect(0, 0, 100, 100)), main);
+
+    // ── 2) 覆盖判定 / 落点吸附（旧版 snap_to_nearest_screen）──
+    QVERIFY(!placement::snapToNearestScreen(QRect(100, 100, 320, 180), {main, second})
+                 .has_value());
+    const QRect top(0, 0, 1920, 1080);
+    const QRect bottom(0, 1080, 1920, 1080);
+    // 身体横跨上下拼接缝（中心在上屏）→ 已被并集完整覆盖，不吸附。
+    QVERIFY(!placement::snapToNearestScreen(QRect(800, 990, 320, 180), {top, bottom})
+                 .has_value());
+    // 身体中心在主屏内但左半悬在空洞上（k3 A2）→ 必须吸附并完整收进一块屏。
+    const auto half = placement::snapToNearestScreen(QRect(-100, 1200, 320, 180),
+                                                     {main, second});
+    QVERIFY(half.has_value());
+    const QRect halfBody(half->x(), half->y(), 320, 180);
+    QVERIFY(main.contains(halfBody) || second.contains(halfBody));
+    // 空洞里的身体收进最近的副屏。
+    const auto snapped = placement::snapToNearestScreen(QRect(-1000, 1200, 320, 180),
+                                                        {main, second});
+    QVERIFY(snapped.has_value());
+    QVERIFY(second.contains(QRect(snapped->x(), snapped->y(), 320, 180)));
+    // 身体比屏大：贴最近屏左上（不崩）。
+    const QRect bigBody(-5000, 5000, 4000, 3000);
+    const auto big = placement::snapToNearestScreen(bigBody, {main, second});
+    QVERIFY(big.has_value());
+    const int nearest = placement::nearestScreenIndex(bigBody, {main, second});
+    const QRect nearestRect = nearest == 0 ? main : second;
+    QCOMPARE(big->x(), nearestRect.left());
+    QCOMPARE(big->y(), nearestRect.top());
+
+    // ── 3) 多屏落位：常规域（并集覆盖 / 空洞吸附）与走廊域（过缝通行）──
+    const QRect bodyLocal(153, 43, 155, 194);
+    QCOMPARE(placement::clampFrameToScreens(QPointF(100, 100), bodyLocal, {main, second},
+                                            false),
+             QPoint(100, 100));
+    // 并列双屏缝上身体横跨两屏合法（不钉回一侧）。
+    const QList<QRect> tiled{QRect(0, 0, 1920, 1040), QRect(1920, 0, 1920, 1040)};
+    QCOMPARE(placement::clampFrameToScreens(QPointF(1800, 100), bodyLocal, tiled, false),
+             QPoint(1800, 100));
+    // 常规移动落进错位空洞 → 夹回某块屏内。
+    const QPoint normalHole =
+        placement::clampFrameToScreens(QPointF(-900, 1100), bodyLocal, {main, second},
+                                       false);
+    const QRect normalBody(normalHole.x() + bodyLocal.x(),
+                           normalHole.y() + bodyLocal.y(), bodyLocal.width(),
+                           bodyLocal.height());
+    QVERIFY(main.contains(normalBody) || second.contains(normalBody));
+    // 走廊域允许拖拽/抛掷经过空洞；仍受并集外接矩形约束。
+    QCOMPARE(placement::clampFrameToScreens(QPointF(-900, 1100), bodyLocal, {main, second},
+                                            true),
+             QPoint(-900, 1100));
+    const QPoint corridorOut =
+        placement::clampFrameToScreens(QPointF(-5000, 5000), bodyLocal, {main, second},
+                                       true);
+    const QRect corridorBody(corridorOut.x() + bodyLocal.x(),
+                             corridorOut.y() + bodyLocal.y(), bodyLocal.width(),
+                             bodyLocal.height());
+    QVERIFY(corridorBody.left() >= area->bounds.left());
+    QVERIFY(corridorBody.top() >= area->bounds.top());
+    QVERIFY(corridorBody.right() <= area->bounds.right());
+    QVERIFY(corridorBody.bottom() <= area->bounds.bottom());
+
+    // ── 4) PetWindow 真实拖拽集成：走廊穿越空洞 → 松手吸附到最近屏 ──
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    PetWindow window(assets);
+    Config cfg = Config::defaults();
+    cfg.clickSoundEnabled = false;
+    cfg.selfTalkEnabled = false;
+    cfg.dragPhysics = false;
+    cfg.dropGravity = false;
+    cfg.edgeProbeEnabled = false;
+    cfg.allowCrossScreen = true;
+    window.applyConfig(cfg);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+    window.setScreenRectsForTest({main, second});
+    window.move(QPoint(100, 1100));
+    QCoreApplication::processEvents();
+
+    auto bodyRect = [&window]() {
+        QRect box = window.library().bodyBox();
+        const int bx = qRound(box.x() * window.petScale());
+        const int by = qRound(box.y() * window.petScale());
+        const int bw = qRound(box.width() * window.petScale());
+        const int bh = qRound(box.height() * window.petScale());
+        const QPoint frame = window.framePos();
+        return QRect(frame.x() + bx, frame.y() + by, bw, bh);
+    };
+    QVERIFY(window.library().bodyBox().isValid());
+    const QPoint local = bodyRect().center() - window.pos();
+    const QPoint pressGlobal = window.mapToGlobal(local);
+    {
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(pressGlobal),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &press);
+    }
+    const QPoint holeGlobal(-900, 1250);
+    {
+        QMouseEvent move(QEvent::MouseMove, QPointF(window.mapFromGlobal(holeGlobal)),
+                         QPointF(holeGlobal), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &move);
+    }
+    QCoreApplication::processEvents();
+    const QRect draggedBody = bodyRect();
+    QVERIFY2(draggedBody.center().x() < 0 && draggedBody.center().y() > 1031,
+             "拖拽中应允许穿过错位屏间空洞（走廊域）");
+    {
+        QMouseEvent release(QEvent::MouseButtonRelease,
+                            QPointF(window.mapFromGlobal(holeGlobal)),
+                            QPointF(holeGlobal), Qt::LeftButton, Qt::NoButton,
+                            Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &release);
+    }
+    QCoreApplication::processEvents();
+    QCOMPARE(window.mode(), PetWindow::Mode::Idle);
+    const QRect snappedBody = bodyRect();
+    QVERIFY2(second.contains(snappedBody),
+             qPrintable(QStringLiteral("松手后应吸附进最近副屏：body=(%1,%2,%3,%4)")
+                            .arg(snappedBody.x())
+                            .arg(snappedBody.y())
+                            .arg(snappedBody.width())
+                            .arg(snappedBody.height())));
+    window.close();
 }
 
 QTEST_MAIN(TestCore)
