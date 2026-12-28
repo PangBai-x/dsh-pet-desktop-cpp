@@ -1720,6 +1720,7 @@ void AppController::scheduleFrameseqProvision()
         || frameseqprov::provisionDisabled() || m_window == nullptr)
         return;
     m_frameseqScheduled = true;
+    qInfo() << "帧序列供给已排期（5s 后检查）";
     QTimer::singleShot(frameseqprov::kProvisionDelayMs, this, [this]() {
         m_frameseqScheduled = false;
         startFrameseqProvision();
@@ -1745,10 +1746,13 @@ void AppController::startFrameseqProvision()
     const QString videosDir = QDir::cleanPath(m_window->library().videosDir());
     if (videosDir.isEmpty()
         || QFileInfo(videosDir).fileName().compare(QStringLiteral("videos"),
-                                                   Qt::CaseInsensitive) != 0)
+                                                   Qt::CaseInsensitive) != 0) {
+        qInfo().noquote() << "帧序列供给跳过：当前素材不是传统 videos 树：" << videosDir;
         return;
+    }
     const QString frameseqRoot =
         QDir::cleanPath(QDir(videosDir).filePath(QStringLiteral("../frameseq")));
+    qInfo().noquote() << "帧序列供给开始检查：" << videosDir << "->" << frameseqRoot;
     auto *worker = new frameseqprov::FrameseqProvisionWorker(
         videosDir, frameseqRoot, this);
     m_frameseqWorker = worker;
@@ -1789,6 +1793,8 @@ void AppController::onFrameseqProvisionFinished(
             m_frameseqLockRetry = 0;
             if (m_window != nullptr)
                 m_window->rescanFrameseq();
+        } else if (report.idle) {
+            qInfo() << "帧序列供给：范围内已有可用世代，本轮无事可做";
         } else if (report.locked) {
             qInfo() << "帧序列供给：另一实例持锁或同进程先到，按有界退让重试";
             m_frameseqLockRetry += 1;

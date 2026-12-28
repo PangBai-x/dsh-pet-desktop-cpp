@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 396 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 397 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -409,6 +409,7 @@
 | R64 / 12-28 · C++（Qt 6.12）重构 M4-T134——AC / 电池分档 tick governor（4.4.221） | 2026-12-28 | R64 AC / 电池分档 tick governor（4.4.221） | v4.4.221 |
 | R65 / 12-28 · C++（Qt 6.12）重构 M4-T135——macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | 2026-12-28 | R65 macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | v4.4.222 |
 | R66 / 12-28 · C++（Qt 6.12）重构 M4-T136——帧序列首跑自动供给（4.4.223） | 2026-12-28 | R66 帧序列首跑自动供给（4.4.223） | v4.4.223 |
+| R67 / 12-28 · C++（Qt 6.12）重构 M4-T137——实机部署验收与帧序列供给诊断日志（4.4.224） | 2026-12-28 | R67 实机部署验收与帧序列供给诊断日志（4.4.224） | v4.4.224 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3287,6 +3288,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **白底反解 v6 与转换**：`unblendRgba`（`a<21`/`a>=250` 不动、alpha 原位）、`lumaBand`、`erodeAlpha`（3×3 最小值、边缘复制）、`floorFaintAlpha`（`a==1` 清 0 且 RGB 置 0）、`neighborColorMap`（5 轮归一化扩散，按 Pillow `ImagingHorizontalBoxBlur(radius=1)` 固定点 `((sum*5592405 + (1<<23)) >> 24)` 双通道分隔盒滤波逐位复刻）、`pullWhiteContamination`（收色带包围盒外扩 5px 裁剪、只改 RGB 不动 alpha）。`convertClip` 在 C++ 进程内用现有 `WebmClip`（FFmpeg `libvpx-vp9`）解码 + Qt `qwebp` 无损编码（`QImageWriter` quality=100），不再依赖外部 `ffmpeg.exe` / Pillow；逐帧 `f_%04d.webp.part` → 原子改名；解码中途报错/取消/会话结束/单帧失败/源身份变化整段作废；`WebmClip` 新增 `hadError()` 区分 EOF 与真实解码错误。
 - **接线**：`AppController` 在桌宠启动/生成 5s 后后台起 `FrameseqProvisionWorker`（QThread；`run` 内仅用线程内解码器），退出/会话结束/关宠取消并有界等待；完成后若 report 非 idle 调用 `PetWindow::rescanFrameseq()` → `CharacterLibrary::rescanFrameseq()` 清空旧 `sequencePath` 后重采世代并保护在用目录；切换角色先取消旧任务、完成后自动按新角色排期；`PET_FRAMESEQ=0` 整体禁用。打包仍**不随包 frameseq（~1.5 GB）**，改为安装后首跑自动生成。
 - **实测与差异口径**：`test_core` 新增 `legacyParityRound66P2L`（env 开关/锁退让/身份戳/哈希、completeMeta/currentGeneration/任意深度 scan/plan 供给序、退役标记/宽限清洗/在用保护/回朝作废、退避表/迁移配额/磁盘余量、白底反解公式/两端阈值/收色/微缩/底板清理、真实素材 `convertClip` 2 帧解码编码+幂等+取消闸门、`provisionOnce` 转换/预算/退避/锁/空闲/迁移配额）；真实 118 帧素材整段转换实测 11.0s（~93ms/帧），解码像素与旧版 Python `unblend_v3` 对同一 raw 帧逐像素可见像素 0 差异。与旧版编码层的已知差异：Qt qwebp 写无损档时 libwebp `exact` 未开（alpha=0 隐藏 RGB 可能被置 0，可见 RGBA 与 alpha 均无损；旧版 `exact=1` 保留隐藏 RGB），且旧版用外部 ffmpeg 分两段写盘而 C++ 解码后内存直通反解+编码；世代采纳只看 meta 契约，故与旧版产物互通。真实安装包首跑（Program Files 只读权限/磁盘预算/两进程抢锁）仍需真机验收。
+
+### ▌R67 · 实机部署验收与帧序列供给诊断日志（4.4.224）
+
+**R67 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T137——实机部署验收与帧序列供给诊断日志（4.4.224）**。用户口径「继续」；承接 R66（Windows 真机部署目录 + 隔离环境首次自动供给实测），不打包安装包、不发 Release：
+
+- **部署目录与真实 Windows 平台自检**：更新 `cpp/build/deploy/whale-pet-cpp.exe`（与 `Release` 同哈希）；不带 `QT_QPA_PLATFORM=offscreen` 运行 `--self-test --assets-dir deploy/assets --data-dir <临时目录>`，开启 `PET_PERF_STATS=1` / `PET_PERF_STATS_FILE` / `DSPET_MEM_DEBUG=1`：**124 PASS / OK**，`perf.json` 正常自动落盘（`prewarm.ff_ms` 7 次、`webm.first_frame` 8 次、`jank.100ms+` 2 次；自检内启动阶段记录 351ms / 270ms 两次 GUI 卡顿告警，非产品长时运行结论）；内存取证启用日志正常（60s ticker 未到周期）；退出日志正常关闭。
+- **隔离环境首次供给实测**：用部署 exe + 复制的部署 `assets`（仅 `videos/`，无 `frameseq`）+ 临时 `--data-dir` + `DSH_PET_LEGACY_CONFIG_DIR` 指向空目录（避免命中本机 Roaming 旧版角色包），预置 `{"character":"dafeiyu","pet_active":true}` 启动：5s 排期、5s 检查开始，约 24s 发布首个世代 `frameseq/idle/待机呼吸休闲.gdeb965d05a85/`（`meta.json`：241 帧 / `unblend-white-v6` / 源 sha256 `deb965d05a85…` / 磁盘 241 个 `f_*.webp`），确认后台 worker + 真实解码编码 + 发布链路在部署产物上可用。另验证：未隔离旧版目录时，按 `CharacterLibrary` 既有搜索顺序优先加载 `%APPDATA%/dsh-pet-standalone/characters/dafeiyu/2.0.0-base-640x360`（帧序列角色包），供给按预期跳过该 packaged 树（包本身已是帧序列，无需再转）。
+- **诊断日志**：`AppController` 补「帧序列供给已排期（5s 后检查）」「帧序列供给开始检查：videos → frameseq」「帧序列供给跳过：当前素材不是传统 videos 树」「范围内已有可用世代，本轮无事可做」四条 qInfo，避免供给静默跳过无法排障；不改变供给决策。
+- **验证**：全量构建通过；十二套 QtTest **335 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS / OK**；ruff 与台账检查通过。仍未打包安装包 / 未发 Release；macOS/Linux 真机与安装包在 Program Files 只读权限场景仍待验收。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
