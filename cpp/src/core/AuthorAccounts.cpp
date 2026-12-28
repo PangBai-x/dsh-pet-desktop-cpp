@@ -3,7 +3,7 @@
 namespace pet::authors {
 
 QList<Account> accounts() {
-    // 4.4.61：账号换成机主自己的；上游只保留原作者的 GitHub 并明确标注「原作者」。
+    // 4.4.61：账号为当前维护者；仅保留原作者 GitHub 一行并标注「原作者」（来源署名，MIT 许可）。
     // 第二个 BiliBili 按机主口径留空——不占一行。抖音按机主要求不做链接。
     return {
         {QStringLiteral("BiliBili"), QStringLiteral("@367752855"),

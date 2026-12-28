@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 399 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 400 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -412,6 +412,7 @@
 | R67 / 12-28 · C++（Qt 6.12）重构 M4-T137——实机部署验收与帧序列供给诊断日志（4.4.224） | 2026-12-28 | R67 实机部署验收与帧序列供给诊断日志（4.4.224） | v4.4.224 |
 | R68 / 12-28 · C++（Qt 6.12）重构 M4-T138——飞行期气泡门禁 / 普通拖拽 8ms 合帧 / macOS Dock 隐藏恢复提示（4.4.225） | 2026-12-28 | R68 第十三轮残余差距 D1–D3 收尾（4.4.225） | v4.4.225 |
 | R69 / 12-28 · C++（Qt 6.12）重构 M4-T139——事件载荷有界裁剪 / 媒体元信息跨运行磁盘缓存 / `agent_link.thinking_text(s)` 兼容（4.4.226） | 2026-12-28 | R69 第十四轮残余差距 3 项收尾（4.4.226） | v4.4.226 |
+| R70 / 12-28 · C++（Qt 6.12）重构 M4-T140——README 主线口径切换 / AGENTS 主线声明 / 注释措辞修正（4.4.227） | 2026-12-28 | R70 文档表述去上游化（4.4.227） | v4.4.227 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3319,6 +3320,19 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **媒体元信息跨运行磁盘缓存**：`MediaCache` 新增元信息缓存 API（`lookupMediaMeta`/`storeMediaMeta`/`mediaMetaCacheKey`/路径覆盖与测试重置）：进程内 512KB LRU + `%TEMP%/dsh-pet-media-meta-cache.json`（key=`路径|mtime_ns|size`，值=`{frames,duration}`）；首次加载裁剪到 20000 条并按父目录一次性列名单清扫源文件已删条目；锁文件 `.lock` 1s 有界等待（Windows `LockFileEx` / POSIX `flock`，失败退化纯重读合并）、写前重读磁盘合并、`QSaveFile` 原子替换；Windows mtime 走 `GetFileAttributesExW` FILETIME（100ns 纳秒口径），POSIX 走 `stat`。`WebmClip::open` 命中缓存复用 frames/duration，未命中按容器元信息落盘。
 - **`agent_link.thinking_text(s)` 兼容**：`agentlink::thinkingText` 对齐旧版 `_thinking_text` 优先级——custom 模式双层统一预设 `thinking` → `agent_link.thinking_texts[agentKey]` → `agent_link.thinking_text`（做 `{name}` 替换）→ 内置默认（dsh「大肥鱼正在深度思考……」/ 其它「{name} 正在深度烧烤……」）→ `phraseForMode` 内置风格渲染；`AppController::onAgentStateChanged` 的 thinking 分支改用该助手，其余状态维持 `phraseForMode`。
 - **测试与验证**：`test_agent_link` 新增 `agentEventBoundedPayload`（内容截断/几何压缩/数组限额/语义超限拒收/深度占位/信封保留/监视器出口接入与状态机照常）与 `thinkingTextCompat`（预设优先/合法旧自定义 `{name}`/空白回落/默认文案/清洗保留旧键）；`test_core` 的 `mediaCacheAndPerfTuningConfig` 增补元信息缓存块（跨重启命中/写前合并/多线程并发/死条目清扫/20000 上限/`WebmClip` 真实片段接入）；全量构建通过；十二套 QtTest **340 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS**；Windows 安装包 `whale-pet-cpp-0.15.126-setup.exe`（115.5 MB）已生成、未发 Release。
+
+---
+
+### ▌R70 · 文档表述去上游化（4.4.227）
+
+**R70 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T140——README 主线口径切换 / AGENTS 主线声明 / 注释措辞修正（4.4.227）**。用户口径「做吧」（承接「桌宠已是自研实现，用不用再提上游」的盘点结论：代码归属已是 C++ 主线、仓库仍保留上游 MIT 署名与旧版源码，按第 1–4 条做轻量表述整理，不碰许可、署名与历史）：
+
+- **根 `README.md`**：顶部简介改为「C++ / Qt 6.12 为当前主线（源码/构建/打包见 `cpp/README.md`），仓库同时保留旧版 Python + PySide6 实现（`pet/`、`tests/`）作对照参考」；原第 16–302 行的 39 条 fork / 版本历史说明整体原样迁到文末新增「历史版本说明」节（目录补锚点）；「下载与版本选择」加注说明该节为旧版 Python 发行物的历史说明。
+- **`AGENTS.md`**：顶部加「Current mainline = `cpp/`」段并明确下文 Python 工程说明只在改动 `pet/` 时适用；`Fork ledger, upstream policy & status snapshot` 节改名 `Ledger, source attribution & status snapshot`，`UPSTREAM.md` 条目改为来源与署名说明（MIT 版权文本保留于 `NOTICE` / `THIRD_PARTY_NOTICES.md`）、remote 说明改为 `upstream` 仅本地溯源；状态快照版本升 `v4.4.227`、`M4-T140` 并追加本轮 next 条目。
+- **`cpp/README.md`**：开头「旧版并存、验收后再替换旧版」改为「C++ 实现为当前发布主线，旧 Python 版保留作对照」；M4-T8 行「上游 webm-chat」改「旧版 webm-chat 变体」；约束行「涉及 fork 行为的改动」改「涉及行为 / 兼容性的改动」；现状行与路线表新增 M4-T140 行。
+- **注释措辞**：`AuthorAccounts.cpp`「上游只保留原作者的 GitHub」改「仅保留原作者 GitHub 一行并标注『原作者』（来源署名，MIT 许可）」；`AuthorAccounts.h` 与 `test_core.cpp` 对应注释同步（行为与作者账号数据不变）。
+- **保留不动**：`NOTICE`、`THIRD_PARTY_NOTICES.md`、`LICENSE`、`AuthorAccounts` 的 `@MerZlin（原作者）` 行、`UPSTREAM.md`、`docs/` 历史文档与全部台账；不改 `pet/`、`tests/` 历史代码里的「旧版 / 上游」注释。
+- **验证**：三处版本号同步（`pet/__init__.py` 4.4.227、`cpp/CMakeLists.txt` 0.15.127、`test_core` 版本断言）；仅文档与注释改动，无运行期代码变化（未重打包安装包）；`scripts/ledger_index.py --check` 通过。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -15,7 +15,7 @@ struct Account {
     QString note;      ///< 平台名后的标注（「原作者」），可空
 };
 
-/// 机主三行 + 上游原作者一行，顺序即展示顺序。
+/// 机主三行 + 原作者一行，顺序即展示顺序。
 QList<Account> accounts();
 
 /// 平台名（带标注）：「GitHub（原作者）」。

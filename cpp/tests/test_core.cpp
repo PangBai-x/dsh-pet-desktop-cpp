@@ -1393,7 +1393,7 @@ void TestCore::petWindowSkipsMirrorForTextClips() {
 
 void TestCore::authorAccountsAndAboutSection() {
     using namespace pet;
-    // 表口径（旧版 settings_about.AUTHOR_ACCOUNTS）：机主三行 + 上游原作者一行；抖音不做链接
+    // 表口径（旧版 settings_about.AUTHOR_ACCOUNTS）：机主三行 + 原作者一行；抖音不做链接
     const QList<authors::Account> rows = authors::accounts();
     QCOMPARE(rows.size(), 4);
     QCOMPARE(rows.at(0).platform, QStringLiteral("BiliBili"));
@@ -2323,7 +2323,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.126"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.127"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。

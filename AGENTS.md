@@ -2,7 +2,14 @@
 
 ## Project shape
 
-This is a PySide6 desktop-pet application. `python -m pet` enters through
+**Current mainline = `cpp/` (C++ / Qt 6.12 LTS, independent CMake project;
+see `cpp/README.md`).** The repository also keeps the earlier Python + PySide6
+implementation (`pet/`, `tests/`) for reference and parity work only. The
+sections below describe that Python implementation and apply when editing
+`pet/`; changes under `cpp/` follow `cpp/README.md` plus the ledger and status
+section further down.
+
+Legacy Python implementation (PySide6): `python -m pet` enters through
 `pet/__main__.py`; `PetApp` owns application-level services, `PetWindow` owns
 interactive pet behavior, and `MovieLibrary` owns animation media. Keep Qt
 objects on their owning thread and communicate across threads with queued
@@ -213,16 +220,18 @@ instead, and takes the suite with it if the launcher itself is killed. It sets
 sandbox may deny Unix socket creation; rerun QLocalServer tests with local IPC
 permission rather than treating errno 1 as a product failure.
 
-## Fork ledger, upstream policy & status snapshot
+## Ledger, source attribution & status snapshot
 
-- **`UPSTREAM.md`** (repo root) — fork origin, remote layout (`origin` = our
-  repo, only `main`, never tags; `upstream` = MerZlin upstream, fetch only,
-  never merge/push), version scheme `v4.4.N` (N = fork change counter, +1 per
-  merged functional change) and alignment rules.
-- **Fork ledger**: `docs/fork-deltas.md` (generated index: one row per round
+- **`UPSTREAM.md`** (repo root) — repository origin and attribution (the
+  project began from `MerZlin/dsh-pet-indesktop` v4.4.0; MIT copyright text
+  stays verbatim in `NOTICE` / `THIRD_PARTY_NOTICES.md`), remote layout
+  (`origin` = our repo, only `main`, never tags; local `upstream` is kept for
+  provenance lookup only — fetch, never merge/push), version scheme `v4.4.N`
+  (N = change counter, +1 per merged change) and attribution rules.
+- **Change ledger**: `docs/fork-deltas.md` (generated index: one row per round
   `R<n>`, one topic per round) + `docs/fork-deltas-archive.md` (archive —
   authoritative narrative, append-only). D numbers are frozen at D190 and are
-  never issued again. **Every fork change gets one entry**: append to the round
+  never issued again. **Every change gets one entry**: append to the round
   it belongs to at the end of that round's entries as
   `**R<n> / <date> 追加：title**` (no new entry, no new number); only a brand-new
   topic opens the next round `### ▌R<n> · title` under the matching
@@ -233,7 +242,7 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.4.226` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.4.227` (`pet/__init__.py` `__version__`);
   full pytest baseline **7495 passed / 0 failed / 15 skipped** (collected 7510,
   full parallel rerun on 4.4.96, 2026-12-23, 158.1 s; 4.4.97 only bumps
   version markers, cpp-only packaging additions rerun cpp suites + self-test);
@@ -243,7 +252,7 @@ permission rather than treating errno 1 as a product failure.
   name; M4-T9-1 builds a local C++ installer `whale-pet-cpp-0.12.0-setup.exe`
   78.5 MB via cpp/scripts/package_windows.py, not published);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T139; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T140 docs/attribution cleanup; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   upstream MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset to a single AGPL
@@ -253,6 +262,7 @@ permission rather than treating errno 1 as a product failure.
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
   next = install the next packaged build and verify on real hardware:
+  (a000000000) 4.4.227: C++ M4-T140 - docs/attribution cleanup (user: 做吧): README top rewritten around C++/Qt 6.12 as the current mainline (legacy Python + PySide6 kept as reference), historical fork/version block moved verbatim to a closing 历史版本说明 section with TOC entry, download section annotated as legacy Python artifacts; AGENTS top states cpp/ is mainline and Python notes apply only when editing pet/, section retitled Ledger, source attribution & status snapshot with UPSTREAM.md reframed as origin/attribution; cpp/README header rewritten as current mainline with M4-T140 status line and two wording fixes; AuthorAccounts .cpp/.h + test_core comments reworded (behavior unchanged); no runtime code change; see ledger R70 T140;
   (a000000000) 4.4.226: C++ M4-T139 - fourteenth-round residual gaps (user: 做吧): new core/AgentEventProtocol porting agent_event_protocol.py bounded_data (16KB data budget, 2000-char content cap, 64-char floor, 128 default items, depth 5/12, semantics-preserving key protection, reject on semantic overflow) wired into AgentEventMonitor recordObserved boundary (state machine still raw); MediaCache cross-run metadata disk cache (%TEMP%/dsh-pet-media-meta-cache.json, key path|mtime_ns|size, 512KB in-process LRU, 20000 cap, dead-source sweep, 1s bounded file lock, read-merge-write, atomic QSaveFile) wired into WebmClip::open; agent_link.thinking_texts/thinking_text compat in agentlink::thinkingText (custom preset -> per-agent/global legacy custom with {name} -> dsh 大肥鱼 / 深度烧烤 fallback) used by AppController thinking state; tests agentEventBoundedPayload + thinkingTextCompat + mediaCache metadata block; 12 QtTest 340 passed / 0 failed / 4 skipped; self-test 124 PASS; installer whale-pet-cpp-0.15.126-setup.exe (115.5 MB) built, not released; see ledger R69 T139;
   (a000000000) 4.4.225: C++ M4-T138 - thirteenth-round residual gap D1-D3 closed (user: 按顺序做吧): PetWindow flight bubble gate (inFlight + flightChanged edge, startThrow hideQuietly, showBubbleNotice blocks inFlight without occupying bubbleSuppressed, AppController stops alert dismiss timer and pumpAlerts defers until landing); normal drag 8ms PreciseTimer coalescing + moveEvent 0ms same-frame position sync (first-frame immediate follow, flush on release/slingshot, clear on press/hide/suspend/shutdown); macOS dock-hidden recovery message + cocoa true->false edge hint in AppController applySettings (bubble or tray, covers dialog save/hot reload); test_core +3 tests legacyParityRound68D1/D2/D3 and chatWindowPinFollowMicAndRetry updated for 0ms coalescing; 12 QtTest 338 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R68 T138;
   (a000000000) 4.4.224: C++ M4-T137 - deploy acceptance & provisioning diagnostics (user: 继续): updated cpp/build/deploy exe and ran real Windows-platform deploy --self-test with PET_PERF_STATS / DSPET_MEM_DEBUG: 124 PASS / OK, perf.json auto-dumped (prewarm.ff_ms 7, webm.first_frame 8, jank.100ms+ 2 startup-self-test spikes 351ms/270ms), mem-debug enable log; isolated normal launch (temp assets copy of deploy videos-only tree, temp data-dir, DSH_PET_LEGACY_CONFIG_DIR empty, pet_active=true) scheduled at 5s, started check at 5s, published first generation idle/待机呼吸休闲.gdeb965d05a85 at ~24s (241 frames, encoder unblend-white-v6, source sha256 deb965d05a85…, 241 webp frames); without legacy isolation app loads legacy packed character %APPDATA%/dsh-pet-standalone/characters/dafeiyu/2.0.0-base-640x360 first and provisioning skips non-videos packed tree as designed; added qInfo diagnostics in AppController (scheduled / start check / skip non-videos / idle) with no behavior change; 12 QtTest 335 passed / 0 failed / 4 skipped; self-test 124 PASS; no installer/Release built; see ledger R67 T137;
