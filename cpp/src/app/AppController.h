@@ -43,6 +43,10 @@ class QTimer;
 
 namespace pet {
 
+namespace frameseqprov {
+class FrameseqProvisionWorker;
+}
+
 struct DshConnection;
 class AudioIn;
 class ChatWindow;
@@ -104,6 +108,12 @@ private:
     void toggleWindow();
     void spawnPet();
     void closePet();
+    // R66 帧序列首跑自动供给（旧版 maybe_provision_frameseq / rescan_frameseq）。
+    void scheduleFrameseqProvision();
+    void startFrameseqProvision();
+    void cancelFrameseqProvision();
+    void refreshFrameseqProvision();
+    void onFrameseqProvisionFinished(frameseqprov::FrameseqProvisionWorker *worker);
     void syncPetTrayActions();
     void syncTrayChatActions();
     bool showCorruptConfigRecovery(const QString &error);
@@ -442,6 +452,10 @@ private:
     FunImageWindows *m_funWindows = nullptr;
     // live 桌宠半表达侧（M4-T10-6）：三窗轮询 + 仲裁 + 呈现（气泡 + 朗读投喂）。
     LiveRelay *m_liveRelay = nullptr;
+    frameseqprov::FrameseqProvisionWorker *m_frameseqWorker = nullptr;
+    bool m_frameseqScheduled = false;
+    bool m_frameseqRestartPending = false;
+    int m_frameseqLockRetry = 0;
     // 自动更新（M4-T10-8）：托盘手动检查 + 启动延迟自动检查（开关开时）。
     Updater *m_updater = nullptr;
     ReleaseInfo *m_pendingRelease = nullptr;

@@ -86,6 +86,7 @@
 #include "core/AnimationThumbnail.h"
 #include "core/CharacterLibrary.h"
 #include "core/CharacterPack.h"
+#include "core/FrameseqProvision.h"
 #include "core/CharacterRoots.h"
 #include "core/AuthorAccounts.h"
 #include "core/CharacterAlias.h"
@@ -569,6 +570,8 @@ private slots:
     void legacyParityRound64P2J();
     // 4.4.222 macOS Dock 重新激活恢复 / 置顶层级重放
     void legacyParityRound65P2K();
+    // 4.4.223 帧序列首跑自动供给（身份/世代/退役/退避/白底反解/转换）
+    void legacyParityRound66P2L();
 };
 
 void TestCore::initTestCase() {
@@ -2315,7 +2318,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.122"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.123"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -17139,6 +17142,359 @@ void TestCore::legacyParityRound65P2K() {
         QVERIFY(!window.isVisible());
 
         window.close();
+    }
+}
+
+
+
+void TestCore::legacyParityRound66P2L() {
+    using namespace pet;
+    using namespace pet::frameseqprov;
+
+    auto writeFile = [](const QString &path, const QByteArray &data) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return false;
+        return file.write(data) == data.size();
+    };
+
+    // ── 1) 基础口径：env 逃生门 / 锁重试退让 / 身份戳 / 哈希 ──
+    const QByteArray oldEnv = qgetenv(kEnvDisable);
+    qputenv(kEnvDisable, "0");
+    QVERIFY(provisionDisabled());
+    qputenv(kEnvDisable, "1");
+    QVERIFY(!provisionDisabled());
+    if (oldEnv.isEmpty())
+        qunsetenv(kEnvDisable);
+    else
+        qputenv(kEnvDisable, oldEnv);
+
+    QCOMPARE(lockRetryDelayMs(1), 4000);
+    QCOMPARE(lockRetryDelayMs(2), 8000);
+    QCOMPARE(lockRetryDelayMs(10), 60000);
+    QVERIFY(isHex(QStringLiteral("abcdef012345"), 12));
+    QVERIFY(!isHex(QStringLiteral("abcdef01234g"), 12));
+    QVERIFY(!isHex(QStringLiteral("abc"), 12));
+    QVERIFY(stampFromName(QStringLiteral("待机.gabcdef012345")) ==
+            QStringLiteral("abcdef012345"));
+    QVERIFY(!stampFromName(QStringLiteral("待机.gabc")).has_value());
+    QVERIFY(!stampFromName(QStringLiteral("待机.tmp")).has_value());
+    QVERIFY(!stampFromName(QStringLiteral(".gabcdef012345")).has_value());
+    QCOMPARE(stampOf(QStringLiteral("ABCDEF0123456789")), QStringLiteral("abcdef012345"));
+
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString helloPath = QDir(temp.path()).filePath(QStringLiteral("hello.bin"));
+    QVERIFY(writeFile(helloPath, QByteArray("hello")));
+    QCOMPARE(sourceSha256(helloPath),
+             QStringLiteral("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"));
+    QVERIFY(sourceSha256(QDir(temp.path()).filePath(QStringLiteral("missing.bin"))).isEmpty());
+
+    const QString videos = QDir(temp.path()).filePath(QStringLiteral("char/videos"));
+    const QString root = QDir(temp.path()).filePath(QStringLiteral("char/frameseq"));
+    const QString webmA = QDir(videos).filePath(QStringLiteral("idle/a.webm"));
+    QVERIFY(writeFile(webmA, QByteArray("idle-a-source")));
+    const QString shaA = sourceSha256(webmA);
+    QVERIFY(isHex(shaA, 64));
+    const QString baseA = clipBaseDir(webmA, videos, root);
+    QCOMPARE(QFileInfo(baseA).fileName(), QStringLiteral("a"));
+    const QString outA = clipOutDir(webmA, videos, root, shaA);
+    QCOMPARE(QFileInfo(outA).fileName(),
+             QStringLiteral("a.g") + shaA.left(12));
+
+    // ── 2) completeMeta / currentGeneration / 递归 scan / plan 供给序 ──
+    QVERIFY(QDir().mkpath(outA));
+    QJsonObject meta;
+    meta.insert(QStringLiteral("fps"), 24.0);
+    meta.insert(QStringLiteral("source"), QStringLiteral("a.webm"));
+    meta.insert(QStringLiteral("frames"), 1);
+    meta.insert(QStringLiteral("encoder"), kEncoderDesc);
+    meta.insert(QStringLiteral("unblend"), kUnblendMark);
+    meta.insert(QStringLiteral("source_sha256"), shaA);
+    QVERIFY(writeFile(QDir(outA).filePath(QStringLiteral("meta.json")),
+                      QJsonDocument(meta).toJson()));
+    QVERIFY(!isComplete(outA, shaA));  // 还没帧：帧数对不上
+    QVERIFY(!isComplete(outA));
+    QVERIFY(writeFile(QDir(outA).filePath(QStringLiteral("f_0001.webp")), QByteArray("x")));
+    QVERIFY(isComplete(outA, shaA));
+    QVERIFY(!isComplete(outA, QString(64, QLatin1Char('0'))));
+    QCOMPARE(currentGeneration(webmA, videos, root), outA);
+    // 档位不符 = 不采纳（改档迁移路径）。
+    meta.insert(QStringLiteral("encoder"), QStringLiteral("old-grade"));
+    QVERIFY(writeFile(QDir(outA).filePath(QStringLiteral("meta.json")),
+                      QJsonDocument(meta).toJson()));
+    QVERIFY(currentGeneration(webmA, videos, root).isEmpty());
+
+    const QString webmMove = QDir(videos).filePath(QStringLiteral("move/b.webm"));
+    const QString webmTurn = QDir(videos).filePath(QStringLiteral("turn/c.webm"));
+    const QString webmRandom = QDir(videos).filePath(QStringLiteral("random/d.webm"));
+    const QString webmEvent = QDir(videos).filePath(QStringLiteral("events/sub/e.webm"));
+    QVERIFY(writeFile(webmMove, QByteArray("move")));
+    QVERIFY(writeFile(webmTurn, QByteArray("turn")));
+    QVERIFY(writeFile(webmRandom, QByteArray("random")));
+    QVERIFY(writeFile(webmEvent, QByteArray("event")));
+    QCOMPARE(clipFolder(webmEvent, videos), QStringLiteral("events"));
+    const auto priority = planClips(videos, root);
+    // idle/a 因档位不符也在列；排序 idle → move → 其余热集 → events → random。
+    QCOMPARE(priority.size(), 5);
+    QCOMPARE(QFileInfo(priority.at(0).first).fileName(), QStringLiteral("a.webm"));
+    QCOMPARE(QFileInfo(priority.at(1).first).fileName(), QStringLiteral("b.webm"));
+    QCOMPARE(QFileInfo(priority.at(2).first).fileName(), QStringLiteral("c.webm"));
+    QCOMPARE(QFileInfo(priority.at(3).first).fileName(), QStringLiteral("e.webm"));
+    QCOMPARE(QFileInfo(priority.at(4).first).fileName(), QStringLiteral("d.webm"));
+
+    const QHash<QString, QStringList> gens = scanGenerations(root);
+    QVERIFY(gens.contains(baseA));
+    // 递归扫到 events/sub（任意深度），世代目录内部不再下钻。
+    const QString shaEvent = sourceSha256(webmEvent);
+    const QString eventBase = clipBaseDir(webmEvent, videos, root);
+    const QString eventGen = QDir(QFileInfo(eventBase).absolutePath())
+                                 .filePath(QFileInfo(eventBase).fileName()
+                                           + QStringLiteral(".g") + shaEvent.left(12));
+    QVERIFY(QDir().mkpath(eventGen));
+    QVERIFY(scanGenerations(root).contains(eventBase));
+
+    // ── 3) 退役标记 / 宽限清洗 / 在用保护 / 回朝作废 ──
+    const QString oldGen = QDir(QFileInfo(baseA).absolutePath())
+                               .filePath(QStringLiteral("a.g000000000000"));
+    QVERIFY(QDir().mkpath(oldGen));
+    QVERIFY(writeFile(QDir(oldGen).filePath(QStringLiteral("meta.json")), QByteArray("{}")));
+    QVERIFY(markRetired(oldGen));
+    QVERIFY(!markRetired(oldGen));  // 幂等不刷新
+    const double markerTime =
+        static_cast<double>(QFileInfo(retiredMarker(oldGen)).lastModified().toMSecsSinceEpoch())
+        / 1000.0;
+    const double later = markerTime + kRetiredGraceSec + 10.0;
+    const QStringList aged = pendingRetirements(videos, root, kRetiredGraceSec, later);
+    QVERIFY(aged.contains(oldGen));
+    protectGenerations({oldGen});
+    QVERIFY(!pendingRetirements(videos, root, kRetiredGraceSec, later).contains(oldGen));
+    clearLiveGenerations();
+    // 当前世代带退役标记（回朝）会被 stale 检出并作废，绝不误删。
+    QVERIFY(markRetired(outA));
+    QVERIFY(staleCurrentMarkers(videos, root).contains(outA));
+    QVERIFY(clearCurrentMarkers(videos, root).contains(outA));
+    QVERIFY(!QFileInfo::exists(retiredMarker(outA)));
+    // 清扫旧世代：满宽限 + 非当前 + 不在用才删。
+    markRetired(oldGen);
+    QVERIFY(sweepRetired(videos, root, kRetiredGraceSec, later).contains(oldGen));
+    QVERIFY(!QDir(oldGen).exists());
+    QVERIFY(!QFileInfo::exists(retiredMarker(oldGen)));
+
+    // ── 4) 退避表 / 进程迁移配额 / 磁盘余量 ──
+    QMap<QString, QJsonObject> backoff;
+    const QString bkey = QStringLiteral("idle/a");
+    QCOMPARE(noteFailure(backoff, bkey, QStringLiteral("boom"), 1000.0), 300.0);
+    QCOMPARE(noteFailure(backoff, bkey, QStringLiteral("boom2"), 1000.0), 600.0);
+    QCOMPARE(backoffRemaining(backoff, bkey, 1000.0), 600.0);
+    QCOMPARE(backoffRemaining(backoff, bkey, 1700.0), 0.0);
+    QVERIFY(writeBackoff(root, backoff));
+    const QMap<QString, QJsonObject> loaded = readBackoff(root);
+    QVERIFY(loaded.contains(bkey));
+    QCOMPARE(loaded.value(bkey).value(QStringLiteral("failures")).toInt(), 2);
+    QVERIFY(noteSuccess(backoff, bkey));
+    QVERIFY(!noteSuccess(backoff, bkey));
+    QVERIFY(writeBackoff(root, backoff));
+    QVERIFY(!QFileInfo::exists(QDir(root).filePath(kBackoffName)));
+
+    resetMigrationSlots();
+    QVERIFY(claimMigrationSlot(root));
+    QVERIFY(!claimMigrationSlot(root));
+    QVERIFY(claimMigrationSlot(root, 2));
+    QVERIFY(!claimMigrationSlot(root, 2));
+    const QString otherRoot = QDir(temp.path()).filePath(QStringLiteral("other-root"));
+    QVERIFY(claimMigrationSlot(otherRoot));
+    resetMigrationSlots();
+    QVERIFY(claimMigrationSlot(root));
+
+    QVERIFY(diskHeadroomBytes(webmA) >= kDiskFreeFloorBytes);
+    const auto freeBytes = diskFreeBytes(temp.path());
+    QVERIFY(freeBytes.has_value() && *freeBytes > 0);
+    QVERIFY(hasDiskHeadroom(temp.path(), webmA));
+
+    // ── 5) 白底反解 v6：反解公式 / 两端不动 / 收色 / 微缩 / 底板清理 ──
+    QImage px(3, 1, QImage::Format_RGBA8888);
+    px.setPixelColor(0, 0, QColor(128, 64, 200, 128));
+    px.setPixelColor(1, 0, QColor(128, 64, 200, 20));
+    px.setPixelColor(2, 0, QColor(128, 64, 200, 250));
+    const QImage rect = unblendRgba(px);
+    QCOMPARE(qAlpha(rect.pixel(0, 0)), 128);
+    QCOMPARE(qRed(rect.pixel(0, 0)), 1);
+    QCOMPARE(qGreen(rect.pixel(0, 0)), 0);
+    QCOMPARE(qBlue(rect.pixel(0, 0)), 145);
+    QCOMPARE(qRed(rect.pixel(1, 0)), 128);
+    QCOMPARE(qRed(rect.pixel(2, 0)), 128);
+    QCOMPARE(lumaBand(100, 150, 200), 140);
+    QCOMPARE(lumaBand(255, 255, 255), 255);
+
+    QImage faint(2, 1, QImage::Format_RGBA8888);
+    faint.setPixelColor(0, 0, QColor(10, 20, 30, 1));
+    faint.setPixelColor(1, 0, QColor(10, 20, 30, 2));
+    const QImage floored = floorFaintAlpha(faint);
+    QCOMPARE(qAlpha(floored.pixel(0, 0)), 0);
+    QCOMPARE(qRed(floored.pixel(0, 0)), 0);
+    QCOMPARE(qAlpha(floored.pixel(1, 0)), 2);
+    QCOMPARE(qRed(floored.pixel(1, 0)), 10);
+
+    QImage er(5, 5, QImage::Format_RGBA8888);
+    er.fill(QColor(10, 10, 10, 255));
+    er.setPixelColor(2, 2, QColor(10, 10, 10, 200));
+    const QImage eroded = erodeAlpha(er, 1);
+    QCOMPARE(qAlpha(eroded.pixel(2, 2)), 200);
+    QCOMPARE(qAlpha(eroded.pixel(1, 1)), 200);
+    QCOMPARE(qAlpha(eroded.pixel(0, 0)), 255);
+    QCOMPARE(qRed(eroded.pixel(2, 2)), 10);
+
+    // 收色：不透明深色邻居把半透明亮像素收暗；alpha 位不动。
+    QImage pull(7, 7, QImage::Format_RGBA8888);
+    pull.fill(QColor(255, 255, 255, 64));
+    pull.setPixelColor(3, 3, QColor(20, 20, 20, 255));
+    const QImage pulled = unblendV3(pull);
+    QCOMPARE(qRed(pulled.pixel(3, 3)), 20);  // RGB 不动，alpha 按邻域微缩
+    QCOMPARE(qAlpha(pulled.pixel(3, 3)), 64);
+    QCOMPARE(qAlpha(pulled.pixel(4, 3)), 64);
+    QVERIFY2(lumaBand(qRed(pulled.pixel(4, 3)), qGreen(pulled.pixel(4, 3)),
+                      qBlue(pulled.pixel(4, 3)))
+                 < 100,
+             "半透明亮像素应被深色邻居收暗");
+
+    // ── 6) convertClip 真实解码+编码（frameLimit=2 缩短素材；其余路径全真） ──
+    const QString realWebm = QDir(QStringLiteral(PET_CPP_REPO_ROOT))
+                                 .filePath(QStringLiteral(
+                                     "assets/characters/dafeiyu/videos/random/"
+                                     "工作状态-垂头叹气冒汗.webm"));
+    if (QFileInfo::exists(realWebm)) {
+        const QString convVideos = QDir(temp.path()).filePath(QStringLiteral("conv/videos"));
+        const QString convRoot = QDir(temp.path()).filePath(QStringLiteral("conv/frameseq"));
+        const QString convWebm = QDir(convVideos).filePath(QStringLiteral("random/small.webm"));
+        QVERIFY(QDir().mkpath(QFileInfo(convWebm).absolutePath()));
+        QVERIFY(QFile::copy(realWebm, convWebm));
+        const QString convSha = sourceSha256(convWebm);
+        const QString convOut = clipOutDir(convWebm, convVideos, convRoot, convSha);
+        ConvertOptions co;
+        co.frameLimit = 2;
+        const auto converted = convertClip(convWebm, convOut, co);
+        QVERIFY2(converted.first, qPrintable(converted.second));
+        QVERIFY(isComplete(convOut, convSha));
+        QCOMPARE(framesOnDisk(convOut), 2);
+        const QJsonObject convMeta = readMeta(convOut);
+        QCOMPARE(convMeta.value(QStringLiteral("encoder")).toString(), kEncoderDesc);
+        QCOMPARE(convMeta.value(QStringLiteral("unblend")).toString(), kUnblendMark);
+        QCOMPARE(convMeta.value(QStringLiteral("frames")).toInt(), 2);
+        QCOMPARE(currentGeneration(convWebm, convVideos, convRoot), convOut);
+        media::FrameSeqClip seq;
+        QString seqError;
+        QVERIFY2(seq.open(convOut, &seqError), qPrintable(seqError));
+        QImage frame1;
+        QImage frame2;
+        QVERIFY(seq.decodeNext(&frame1));
+        QVERIFY(seq.decodeNext(&frame2));
+        QVERIFY(!seq.decodeNext(&frame1));
+        QCOMPARE(frame1.size(), QSize(640, 360));
+        QCOMPARE(frame1.format(), QImage::Format_RGBA8888);
+        // 幂等：已有可用世代且档位相符 → 不重编码。
+        const auto again = convertClip(convWebm, convOut, co);
+        QVERIFY(!again.first && again.second.isEmpty());
+        // 取消闸门：立即取消不产出。
+        const QString cancelRoot = QDir(temp.path()).filePath(QStringLiteral("conv/frameseq-cancel"));
+        const QString cancelOut = clipOutDir(convWebm, convVideos, cancelRoot, convSha);
+        ConvertOptions cancelOpts;
+        cancelOpts.cancelled = []() { return true; };
+        const auto cancelled = convertClip(convWebm, cancelOut, cancelOpts);
+        QVERIFY(!cancelled.first && cancelled.second.isEmpty());
+        QVERIFY(!QDir(cancelOut + kTmpSuffix).exists());
+        // 已有当前世代且无事可做：供给判空闲、不重扫。
+        const ProvisionReport idleReport = provisionOnce(convVideos, convRoot);
+        QVERIFY(idleReport.idle);
+        QVERIFY(!idleReport.locked);
+    }
+
+    // ── 7) provisionOnce 预算 / 迁移配额 / 退避 / 锁 / 空闲 ──
+    {
+        const QString pv = QDir(temp.path()).filePath(QStringLiteral("prov/videos"));
+        const QString pr = QDir(temp.path()).filePath(QStringLiteral("prov/frameseq"));
+        QVERIFY(writeFile(QDir(pv).filePath(QStringLiteral("move/m.webm")),
+                          QByteArray("move-src")));
+        QVERIFY(writeFile(QDir(pv).filePath(QStringLiteral("random/r.webm")),
+                          QByteArray("random-src")));
+        resetMigrationSlots();
+        clearLiveGenerations();
+        int calls = 0;
+        ProvisionOptions po;
+        po.converter = [&calls](const QString &, const QString &,
+                                const std::function<bool()> &) {
+            ++calls;
+            return QPair<bool, QString>{true, QString()};
+        };
+        const ProvisionReport first = provisionOnce(pv, pr, po);
+        QVERIFY(!first.locked && !first.idle);
+        QCOMPARE(first.converted, 2);
+        QCOMPARE(calls, 2);
+        // 供给完成（真实 converter 未写文件时 plan 仍会列着它们；用写回退避前先清退避）。
+        writeBackoff(pr, {});
+
+        // 起手上限：roundSeconds=0 时在第一个 clip 起手前收手。
+        calls = 0;
+        ProvisionOptions budget;
+        budget.roundSeconds = 0.0;
+        budget.converter = po.converter;
+        const ProvisionReport stoppedReport = provisionOnce(pv, pr, budget);
+        QVERIFY(stoppedReport.budgetStopped);
+        QCOMPARE(stoppedReport.deferredBudget, 2);
+        QCOMPARE(calls, 0);
+
+        // 退避表：窗口内跳过，连转换器都不进。
+        QMap<QString, QJsonObject> bo;
+        noteFailure(bo, QStringLiteral("move/m"), QStringLiteral("fail"), 1000.0);
+        QVERIFY(writeBackoff(pr, bo));
+        calls = 0;
+        ProvisionOptions backoffOpts;
+        backoffOpts.wallClock = []() { return 1001.0; };
+        backoffOpts.roundSeconds = 100.0;
+        backoffOpts.converter = po.converter;
+        const ProvisionReport backoffReport = provisionOnce(pv, pr, backoffOpts);
+        QCOMPARE(backoffReport.deferredBackoff, 1);
+        QCOMPARE(backoffReport.converted, 1);
+        QCOMPARE(calls, 1);
+        writeBackoff(pr, {});
+
+        // 锁被占：另一实例正在转换 → locked，不进入转换。
+        QLockFile lock(QDir(pr).filePath(kLockName));
+        QVERIFY(lock.tryLock(0));
+        calls = 0;
+        ProvisionOptions lockOpts;
+        lockOpts.converter = po.converter;
+        const ProvisionReport lockedReport = provisionOnce(pv, pr, lockOpts);
+        QVERIFY(lockedReport.locked);
+        QCOMPARE(calls, 0);
+        lock.unlock();
+        writeBackoff(pr, {});
+    }
+    // 迁移配额：有旧无戳产物的 clip 每轮合计只迁 1 个。
+    {
+        const QString mv = QDir(temp.path()).filePath(QStringLiteral("mig/videos"));
+        const QString mr = QDir(temp.path()).filePath(QStringLiteral("mig/frameseq"));
+        QVERIFY(writeFile(QDir(mv).filePath(QStringLiteral("idle/a.webm")), QByteArray("a")));
+        QVERIFY(writeFile(QDir(mv).filePath(QStringLiteral("move/b.webm")), QByteArray("b")));
+        QVERIFY(writeFile(QDir(mr).filePath(QStringLiteral("idle/a/f_0001.webp")),
+                          QByteArray("legacy")));
+        QVERIFY(writeFile(QDir(mr).filePath(QStringLiteral("move/b/f_0001.webp")),
+                          QByteArray("legacy")));
+        resetMigrationSlots();
+        clearLiveGenerations();
+        int calls = 0;
+        ProvisionOptions po;
+        po.converter = [&calls](const QString &, const QString &,
+                                const std::function<bool()> &) {
+            ++calls;
+            return QPair<bool, QString>{true, QString()};
+        };
+        const ProvisionReport report = provisionOnce(mv, mr, po);
+        QCOMPARE(report.migrations, 1);
+        QCOMPARE(report.converted, 1);
+        QCOMPARE(report.deferredBudget, 1);
+        QCOMPARE(calls, 1);
     }
 }
 

@@ -41,6 +41,7 @@ bool WebmClip::open(const QString &path, QString *error) {
     m_info = ClipInfo{};
     m_draining = false;
     m_eof = false;
+    m_error = false;
 
     const QByteArray utf8 = path.toUtf8();
     int ret = avformat_open_input(&m_fmt, utf8.constData(), nullptr, nullptr);
@@ -159,6 +160,7 @@ void WebmClip::close() {
     m_swsFormat = -1;
     m_draining = false;
     m_eof = false;
+    m_error = false;
 }
 
 bool WebmClip::convertFrame(QImage *out) {
@@ -183,15 +185,19 @@ bool WebmClip::convertFrame(QImage *out) {
 
     m_sws = sws_getCachedContext(m_sws, w, h, pixFmt, w, h, AV_PIX_FMT_RGBA,
                                  SWS_BILINEAR, nullptr, nullptr, nullptr);
-    if (m_sws == nullptr)
+    if (m_sws == nullptr) {
+        m_error = true;
         return false;
+    }
     m_swsWidth = w;
     m_swsHeight = h;
     m_swsFormat = srcFormat;
 
     QImage image(w, h, QImage::Format_RGBA8888);
-    if (image.isNull())
+    if (image.isNull()) {
+        m_error = true;
         return false;
+    }
     uint8_t *dstData[4] = {image.bits(), nullptr, nullptr, nullptr};
     int dstLinesize[4] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
     sws_scale(m_sws, m_frame->data, m_frame->linesize, 0, h, dstData, dstLinesize);
@@ -220,6 +226,7 @@ bool WebmClip::decodeNext(QImage *out) {
         }
         if (ret != AVERROR(EAGAIN)) {
             qWarning() << "解码帧失败：" << avErrorText(ret);
+            m_error = true;
             m_eof = true;
             return false;
         }
@@ -249,6 +256,7 @@ bool WebmClip::decodeNext(QImage *out) {
                     break;
                 }
                 qWarning() << "送入解码包失败：" << avErrorText(sent);
+                m_error = true;
                 continue;
             }
             break;

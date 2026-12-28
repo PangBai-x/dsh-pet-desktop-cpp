@@ -46,6 +46,7 @@
 #include "core/EdgeTts.h"
 #include "core/Feeding.h"
 #include "core/FeatureActivation.h"
+#include "core/FrameseqProvision.h"
 #include "core/FunEntry.h"
 #include "core/FileInterpret.h"
 #include "core/HotkeySpec.h"
@@ -139,6 +140,7 @@ AppController::AppController(LaunchPaths paths, QObject *parent)
                     m_agentMonitor->stop();
                 if (m_dsh != nullptr)
                     m_dsh->cancelStream();
+                cancelFrameseqProvision();
             });
     connect(m_sessionWatcher, &session::SessionWatcher::suspendChanged, this,
             [this](bool active, const QString &reason) {
@@ -159,6 +161,15 @@ AppController::~AppController() {
     }
     if (m_screenWatcher != nullptr)
         m_screenWatcher->pause();  // 停表 + 作废在飞任务
+    cancelFrameseqProvision();
+    if (m_frameseqWorker != nullptr) {
+        m_frameseqWorker->cancel();
+        m_frameseqWorker->disconnect(this);
+        if (!m_frameseqWorker->wait(5000))
+            m_frameseqWorker->wait();
+        delete m_frameseqWorker;
+        m_frameseqWorker = nullptr;
+    }
     delete m_quickChat;
     m_quickChat = nullptr;
     delete m_window;  // 析构里先停解码线程、收气泡（shutdown）
@@ -374,6 +385,7 @@ bool AppController::start() {
     m_petSpawned = startup.spawnPet && m_config.config().petActive;
     if (m_petSpawned) {
         m_window->show();
+        scheduleFrameseqProvision();
     } else {
         m_window->setSuspended(true);
         qInfo().noquote() << startup.reason;
@@ -1455,6 +1467,7 @@ bool AppController::start() {
         if (m_edgeTts != nullptr)
             m_edgeTts->cancel();
         m_voiceFallbackDone = nullptr;
+        cancelFrameseqProvision();
         m_alertQueue.clearByType(QStringLiteral("file_interpret"));
         if (m_voice != nullptr)
             m_voice->stop();
@@ -1701,6 +1714,104 @@ void AppController::syncTrayChatActions() {
                             m_openDshAct, m_deepseekWebAct);
 }
 
+void AppController::scheduleFrameseqProvision()
+{
+    if (m_frameseqScheduled || m_frameseqWorker != nullptr
+        || frameseqprov::provisionDisabled() || m_window == nullptr)
+        return;
+    m_frameseqScheduled = true;
+    QTimer::singleShot(frameseqprov::kProvisionDelayMs, this, [this]() {
+        m_frameseqScheduled = false;
+        startFrameseqProvision();
+    });
+}
+
+void AppController::refreshFrameseqProvision()
+{
+    m_frameseqLockRetry = 0;
+    if (m_frameseqWorker != nullptr) {
+        m_frameseqRestartPending = true;
+        cancelFrameseqProvision();
+        return;
+    }
+    scheduleFrameseqProvision();
+}
+
+void AppController::startFrameseqProvision()
+{
+    if (m_frameseqWorker != nullptr || m_window == nullptr || !m_petSpawned
+        || frameseqprov::provisionDisabled() || session::isSessionEnding())
+        return;
+    const QString videosDir = QDir::cleanPath(m_window->library().videosDir());
+    if (videosDir.isEmpty()
+        || QFileInfo(videosDir).fileName().compare(QStringLiteral("videos"),
+                                                   Qt::CaseInsensitive) != 0)
+        return;
+    const QString frameseqRoot =
+        QDir::cleanPath(QDir(videosDir).filePath(QStringLiteral("../frameseq")));
+    auto *worker = new frameseqprov::FrameseqProvisionWorker(
+        videosDir, frameseqRoot, this);
+    m_frameseqWorker = worker;
+    connect(worker, &QThread::finished, this, [this, worker]() {
+        if (m_frameseqWorker == worker) {
+            m_frameseqWorker = nullptr;
+            onFrameseqProvisionFinished(worker);
+        }
+        worker->deleteLater();
+    }, Qt::QueuedConnection);
+    worker->start();
+}
+
+void AppController::cancelFrameseqProvision()
+{
+    if (m_frameseqWorker != nullptr)
+        m_frameseqWorker->cancel();
+}
+
+void AppController::onFrameseqProvisionFinished(
+    frameseqprov::FrameseqProvisionWorker *worker)
+{
+    // 报告在 finished 之后由 GUI 线程读取；worker 已结束（QueuedConnection）。
+    if (worker != nullptr) {
+        const frameseqprov::ProvisionReport report = worker->report();
+        if (!report.idle && !report.locked) {
+            qInfo().noquote() << QStringLiteral(
+                                     "帧序列供给一轮完成：转换 %1 / 跳过 %2 / 失败 %3 / 退役 %4"
+                                     " / 预算搁置 %5 / 退避搁置 %6 / 磁盘搁置 %7 / 迁移 %8")
+                                     .arg(report.converted)
+                                     .arg(report.skipped)
+                                     .arg(report.failed)
+                                     .arg(report.retired)
+                                     .arg(report.deferredBudget)
+                                     .arg(report.deferredBackoff)
+                                     .arg(report.deferredDisk)
+                                     .arg(report.migrations);
+            m_frameseqLockRetry = 0;
+            if (m_window != nullptr)
+                m_window->rescanFrameseq();
+        } else if (report.locked) {
+            qInfo() << "帧序列供给：另一实例持锁或同进程先到，按有界退让重试";
+            m_frameseqLockRetry += 1;
+            if (m_frameseqLockRetry <= frameseqprov::kLockRetryLimit
+                && m_petSpawned && !frameseqprov::provisionDisabled()) {
+                const int delay = frameseqprov::lockRetryDelayMs(m_frameseqLockRetry);
+                m_frameseqScheduled = true;
+                QTimer::singleShot(delay, this, [this]() {
+                    m_frameseqScheduled = false;
+                    startFrameseqProvision();
+                });
+            } else {
+                qInfo() << "帧序列供给：锁重试已达上限，留到下次启动";
+                m_frameseqLockRetry = 0;
+            }
+        }
+    }
+    if (m_frameseqRestartPending) {
+        m_frameseqRestartPending = false;
+        scheduleFrameseqProvision();
+    }
+}
+
 bool AppController::showCorruptConfigRecovery(const QString &error) {
     QMessageBox box;
     box.setIcon(QMessageBox::Warning);
@@ -1752,6 +1863,7 @@ void AppController::spawnPet() {
     m_window->raise();
     syncPetTrayActions();
     pumpAlerts();  // M4-T94：隐藏/挂起期间到达的提醒恢复显示后补投（旧版补投口径）
+    scheduleFrameseqProvision();
     qInfo().noquote() << "桌宠已生成：" << characterDisplayName();
 }
 
@@ -1770,6 +1882,7 @@ void AppController::closePet() {
         m_window->setSuspended(true);
         m_window->hide();
     }
+    cancelFrameseqProvision();
     syncPetTrayActions();
     qInfo() << "已关闭这只桌宠（应用仍在托盘，退出不会清除活跃状态）";
 }
@@ -3071,6 +3184,7 @@ void AppController::onCharacterSwitch(const QString &characterId) {
     if (!m_config.save())
         qWarning().noquote() << "配置落盘失败：" << m_config.lastError();
     applySettings(next);
+    refreshFrameseqProvision();
     showBubbleFor(QStringLiteral("已切换到「%1」").arg(characterId), 2600);
 }
 

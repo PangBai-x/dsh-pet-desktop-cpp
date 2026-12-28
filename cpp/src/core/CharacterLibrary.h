@@ -100,6 +100,9 @@ public:
 
     /// 按源 clip 路径查实际播放路径（命中传统角色 frameseq 世代则返回世代目录）。
     QString playbackPathFor(const QString &sourcePath) const;
+    /// 重扫传统角色 frameseq 世代（R66：首跑供给完成后刷新映射；旧版 rescan_frameseq）。
+    /// 重新计算当前源身份并清掉失效的 sequencePath，命中者登记为在用世代。
+    void rescanFrameseq();
     /// 移动动画步幅（scale=1.0，px）；缺 `move_strides.json` 项时回落 120。
     double moveStride(const QString &clipName) const;
     /// 移动动画圈内逐帧位移曲线；无数据返回空（调用方按线性进度）。

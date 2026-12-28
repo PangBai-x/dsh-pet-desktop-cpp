@@ -44,6 +44,8 @@ public:
     void close();
     bool isOpen() const { return m_fmt != nullptr; }
     const ClipInfo &info() const { return m_info; }
+    /// 解码过程中是否发生过真实错误（EOF/取消不算）；R66 供给转换据此丢弃半成品。
+    bool hadError() const { return m_error; }
 
     /// 解码下一帧（RGBA8888，保留 alpha）；到结尾/失败返回 false。
     bool decodeNext(QImage *out);
@@ -66,6 +68,7 @@ private:
     int m_swsFormat = -1;
     bool m_draining = false;
     bool m_eof = false;
+    bool m_error = false;
     ClipInfo m_info;
 };
 

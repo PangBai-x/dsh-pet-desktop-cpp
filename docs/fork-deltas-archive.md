@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 395 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 396 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -408,6 +408,7 @@
 | R63 / 12-28 · C++（Qt 6.12）重构 M4-T133——性能诊断与卡顿监控（4.4.220） | 2026-12-28 | R63 性能诊断与卡顿监控（4.4.220） | v4.4.220 |
 | R64 / 12-28 · C++（Qt 6.12）重构 M4-T134——AC / 电池分档 tick governor（4.4.221） | 2026-12-28 | R64 AC / 电池分档 tick governor（4.4.221） | v4.4.221 |
 | R65 / 12-28 · C++（Qt 6.12）重构 M4-T135——macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | 2026-12-28 | R65 macOS Dock 重新激活恢复与置顶层级重放（4.4.222） | v4.4.222 |
+| R66 / 12-28 · C++（Qt 6.12）重构 M4-T136——帧序列首跑自动供给（4.4.223） | 2026-12-28 | R66 帧序列首跑自动供给（4.4.223） | v4.4.223 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3276,6 +3277,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **菜单/应用激活后置顶恢复**：`restoreOnTopAfterContextMenu()` 仅在 `onTop` 时保持 `WA_MacAlwaysShowToolWindow` 并重放层级；`showContextMenu` 接 `QMenu::aboutToHide` → `singleShot(0)` 恢复；构造期连接 `QGuiApplication::applicationStateChanged`，任何状态变化后同样 `singleShot(0)` 恢复（对齐旧版 `_on_application_state_changed`）。
 - **Dock 重新激活一次性恢复**：`macwindow::DockReactivateGate` 纯状态（仅 armed + 应用 active 时消费一次，其余状态不消费）；`PetWindow::armDockReactivateRestore` 在用户主动隐藏路径（`AppController::toggleWindow`，仅 macOS 编译分支）置位；应用变为 active 时自动 `show()` 恢复隐藏桌宠，二次激活不再触发（旧版 `_arm_dock_reactivate_restore` / `_restore_on_dock_reactivate`）。Dock 右键菜单「显示桌宠」仍为动态解析当前主窗的独立恢复路径。
 - **测试与验证**：`test_core` 新增 `legacyParityRound65P2K`（Dock 闸门非 active 不消费/active 一次性消费、延迟层级重放 offscreen 安全 no-op、PetWindow 隐藏 arm 后应用激活恢复及二次激活不恢复）；全量构建通过；十二套 QtTest **334 passed / 0 failed / 4 skipped**（183/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.222、`cpp/CMakeLists.txt` 0.15.122 与 `test_core` 版本断言同步。macOS 原生行为仍需真机验收（本机 Windows 仅能验证纯逻辑与 offscreen 安全路径）。
+
+### ▌R66 · 帧序列首跑自动供给（4.4.223）
+
+**R66 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T136——帧序列首跑自动供给（4.4.223）**。用户口径「逐个开始做吧」（承接 R55–R65，第十二轮只读差集排查 P2 项「frameseq 首跑自动供给」；对齐旧版 `pet/frameseq_provision.py` 与 `library.maybe_provision_frameseq` / `rescan_frameseq` / `cancel_frameseq_provision`，同时保留 R32「首跑自动供给帧序列不移植」旧限制的更新记录）：
+
+- **新增 `core/FrameseqProvision`（契约移植）**：全部 clip 统一一档——无损 + 白底反解 v6（`ENCODER_DESC = libwebp lossless (bgra straight, unblend-white-v6)`、`UNBLEND_MARK = white-v6`）。源身份 = 源 webm sha256（每次内容重算，绝不 stat 记忆）；世代目录 `<stem>.g<sha前12>/`，`meta.json` 写全量 `source_sha256`；`scanGenerations` 任意深度递归、世代目录内部不再下钻；`completeMeta` / `currentGeneration` 逐项校验名字戳、meta 戳、帧数=磁盘 `f_*.webp` 数、encoder=当前档；`planClips` 供给序 idle → move → 其余热集（turn/click/drag）→ events → random；`legacyFramesDir` 只作迁移旁证（不采纳/不改写/不删）；`clipOutDir` + `publishGeneration` 先写 `.tmp` 再原子发布，旧目标 `.replacing` 挪开后回滚，失败不覆盖在用世代。
+- **预算/安全/清理**：`provisionOnce` 用 `QLockFile <root>/.converting.lock` 互斥（拿不到 locked=true，AppController 按 `lockRetryDelayMs` 有界重试 8 次/4s 起翻倍封顶 60s）；每启动周期进程内迁移配额默认 1 个（有旧无戳产物时按尝试记账）+ `ROUND_BUDGET_S=120` 起手上限（已起手必跑完，不硬杀转换）；失败退避 `.backoff.json`（`BASE 300s × 2^(n-1)` 封顶 6h，成功销账、空表删文件、写失败明确日志）；磁盘余量 `< max(1GiB, 源大小×20)` 不起手；退役 sidecar `.retired` + 24h 宽限，清扫逐条目可取消并跳过当前世代/在用世代，回朝（当前世代带退役标记）先作废标记；`protectGenerations` / `liveGenerations` 在库采纳世代后登记在用目录。
+- **白底反解 v6 与转换**：`unblendRgba`（`a<21`/`a>=250` 不动、alpha 原位）、`lumaBand`、`erodeAlpha`（3×3 最小值、边缘复制）、`floorFaintAlpha`（`a==1` 清 0 且 RGB 置 0）、`neighborColorMap`（5 轮归一化扩散，按 Pillow `ImagingHorizontalBoxBlur(radius=1)` 固定点 `((sum*5592405 + (1<<23)) >> 24)` 双通道分隔盒滤波逐位复刻）、`pullWhiteContamination`（收色带包围盒外扩 5px 裁剪、只改 RGB 不动 alpha）。`convertClip` 在 C++ 进程内用现有 `WebmClip`（FFmpeg `libvpx-vp9`）解码 + Qt `qwebp` 无损编码（`QImageWriter` quality=100），不再依赖外部 `ffmpeg.exe` / Pillow；逐帧 `f_%04d.webp.part` → 原子改名；解码中途报错/取消/会话结束/单帧失败/源身份变化整段作废；`WebmClip` 新增 `hadError()` 区分 EOF 与真实解码错误。
+- **接线**：`AppController` 在桌宠启动/生成 5s 后后台起 `FrameseqProvisionWorker`（QThread；`run` 内仅用线程内解码器），退出/会话结束/关宠取消并有界等待；完成后若 report 非 idle 调用 `PetWindow::rescanFrameseq()` → `CharacterLibrary::rescanFrameseq()` 清空旧 `sequencePath` 后重采世代并保护在用目录；切换角色先取消旧任务、完成后自动按新角色排期；`PET_FRAMESEQ=0` 整体禁用。打包仍**不随包 frameseq（~1.5 GB）**，改为安装后首跑自动生成。
+- **实测与差异口径**：`test_core` 新增 `legacyParityRound66P2L`（env 开关/锁退让/身份戳/哈希、completeMeta/currentGeneration/任意深度 scan/plan 供给序、退役标记/宽限清洗/在用保护/回朝作废、退避表/迁移配额/磁盘余量、白底反解公式/两端阈值/收色/微缩/底板清理、真实素材 `convertClip` 2 帧解码编码+幂等+取消闸门、`provisionOnce` 转换/预算/退避/锁/空闲/迁移配额）；真实 118 帧素材整段转换实测 11.0s（~93ms/帧），解码像素与旧版 Python `unblend_v3` 对同一 raw 帧逐像素可见像素 0 差异。与旧版编码层的已知差异：Qt qwebp 写无损档时 libwebp `exact` 未开（alpha=0 隐藏 RGB 可能被置 0，可见 RGBA 与 alpha 均无损；旧版 `exact=1` 保留隐藏 RGB），且旧版用外部 ffmpeg 分两段写盘而 C++ 解码后内存直通反解+编码；世代采纳只看 meta 契约，故与旧版产物互通。真实安装包首跑（Program Files 只读权限/磁盘预算/两进程抢锁）仍需真机验收。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

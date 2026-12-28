@@ -1,6 +1,7 @@
 #include "core/CharacterLibrary.h"
 
 #include "core/CharacterPack.h"
+#include "core/FrameseqProvision.h"
 #include "core/CharacterRoots.h"
 
 #include <QCryptographicHash>
@@ -703,8 +704,25 @@ void CharacterLibrary::adoptFrameseqGenerations() {
             consider(clip.path);
         return result;
     }();
-    if (adopted.isEmpty())
+    // 重扫（R66）：旧映射先清空，失效世代不能继续留在 sequencePath。
+    const auto clearSeq = [](QList<CharacterClip> &clips) {
+        for (CharacterClip &clip : clips)
+            clip.sequencePath.clear();
+    };
+    clearSeq(m_idles);
+    clearSeq(m_clicks);
+    clearSeq(m_turns);
+    clearSeq(m_moves);
+    clearSeq(m_random);
+    m_idle.sequencePath.clear();
+    if (!m_drag.path.isEmpty())
+        m_drag.sequencePath.clear();
+    if (adopted.isEmpty()) {
+        if (!m_idles.isEmpty())
+            m_idle = m_idles.first();
         return;
+    }
+    frameseqprov::protectGenerations(adopted.values());
     // 保留源路径（缩略图/自检/ webm 回退仍认它），只附加 sequencePath；播放层
     // 通过 playbackPath()/playbackPathFor() 选帧序列目录。
     const auto apply = [&adopted](QList<CharacterClip> &clips) {
@@ -728,6 +746,11 @@ void CharacterLibrary::adoptFrameseqGenerations() {
     apply(m_turns);
     apply(m_moves);
     apply(m_random);
+}
+
+void CharacterLibrary::rescanFrameseq()
+{
+    adoptFrameseqGenerations();
 }
 
 QString CharacterLibrary::playbackPathFor(const QString &sourcePath) const {

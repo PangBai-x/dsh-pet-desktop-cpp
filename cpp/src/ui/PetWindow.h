@@ -169,6 +169,8 @@ public:
     QString assetsDir() const { return m_assetsDir; }
     QString userDataDir() const { return m_userDataDir; }
     const CharacterLibrary &library() const { return m_library; }
+    /// R66：帧序列供给完成后重扫世代映射（下一段播放自动走 FrameSeq）。
+    void rescanFrameseq() { m_library.rescanFrameseq(); }
     /// 当前角色主题（M4-T11：右键菜单/对话窗/设置窗配色自适应——大肥鱼蓝白、小克橙白）。
     uitheme::Theme theme() const;
     bool animationReady() const { return !m_frame.isNull(); }
