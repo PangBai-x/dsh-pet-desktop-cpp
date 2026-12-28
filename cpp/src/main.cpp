@@ -59,6 +59,8 @@
 #include "core/LegacyConfigImport.h"
 #include "core/CrashDiagnostics.h"
 #include "core/Logging.h"
+#include "core/MemDebug.h"
+#include "core/PerfStats.h"
 #include "core/MenuIcons.h"
 #include "core/MenuLayout.h"
 #include "core/PackInstall.h"
@@ -1093,6 +1095,9 @@ int main(int argc, char *argv[]) {
 
     QDir().mkpath(paths.dataDir);
     pet::installLogging(paths.dataDir);
+    // R63：观测开关按环境变量初始化；内存取证采集器只在开启时注册（默认零开销）。
+    pet::perfstats::configureFromEnv();
+    pet::memdebug::configureFromEnv();
     if (!removedQtPluginVars.isEmpty())
         qInfo().noquote() << "已清除外部 Qt 插件路径变量："
                           << removedQtPluginVars.join(QStringLiteral(", "));

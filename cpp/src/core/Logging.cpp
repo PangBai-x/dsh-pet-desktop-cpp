@@ -1,4 +1,5 @@
 #include "core/Logging.h"
+#include "core/PerfStats.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -79,6 +80,9 @@ void installLogging(const QString &dataDir) {
 void uninstallLogging() {
     if (!g_installed && g_file == nullptr)
         return;
+    // R63：观测模式正常退出自动 dump 一次（旧版 perfstats atexit 钩子），
+    // 必须在卸载日志处理器/关闭文件之前落盘或落日志。
+    perfstats::dumpIfEnabled();
     qInstallMessageHandler(g_previous);
     g_previous = nullptr;
     g_installed = false;

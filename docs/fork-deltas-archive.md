@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 392 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 393 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -405,6 +405,7 @@
 | R60 / 12-27 · C++（Qt 6.12）重构 M4-T130——预测预热 / 后台预热管线对齐（4.4.217） | 2026-12-27 | R60 预测预热 / 后台预热管线对齐（4.4.217） | v4.4.217 |
 | R61 / 12-28 · C++（Qt 6.12）重构 M4-T131——流式回复打字机（4.4.218） | 2026-12-28 | R61 流式回复打字机（4.4.218） | v4.4.218 |
 | R62 / 12-28 · C++（Qt 6.12）重构 M4-T132——多屏错峰走廊与贴边（4.4.219） | 2026-12-28 | R62 多屏错峰走廊与贴边（4.4.219） | v4.4.219 |
+| R63 / 12-28 · C++（Qt 6.12）重构 M4-T133——性能诊断与卡顿监控（4.4.220） | 2026-12-28 | R63 性能诊断与卡顿监控（4.4.220） | v4.4.220 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3245,6 +3246,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **纯几何核心（`core/WindowPlacement`）**：新增 `DesktopArea` / `desktopArea`（有效屏 >=2 才启用，任一块非法退回单屏）、`unitedRect`、`bandBounds`（与身体 x 带相交的屏决定上下界、与 y 带相交的屏决定左右界，互不相交兜底并集包围矩形）、`rectCoveredByScreens`（`QRegion(body).subtracted(union)` 逐点覆盖判定）、`nearestScreenIndex`、`snapToNearestScreen`（身体被并集完整覆盖返回空；否则按中心最近屏把身体完整收入，身体比屏大贴屏左上，`static_cast<int>` 对齐旧版向零截断）、`clampFrameToScreens`（常规域：身体被并集覆盖则原地不动，跨并排屏缝合法、落错位空洞夹进最近屏；走廊域：仅钳进并集外接矩形，允许拖拽/抛掷穿过空洞）、`throwAreaForBody`（左右恒并集外接、上下随当前身体 x 带 `bandBounds`）。
 - **`PetWindow` 多屏落位接入**：`availableScreenRects` / `currentScreenRect` / `screenRects` / `corridorMotion` 统一屏列表（关闭 `allow_cross_screen` 只取当前屏）；`applyVirtualFramePos` / `clampVirtualTarget` / `clampDragTarget` 多屏走新几何（拖拽/抛掷走廊域、常规移动覆盖域），单屏保留既有身体贴边与 `drawDelta` 补偿；`snapBodyToNearestScreen` 接入四个收口点（拖拽松手、抛掷落地静止、弹弓取消回锚点），`isAtGround` 改按身体框对最近屏底边判定；`playBounds` 改用并集包围矩形；`startThrow` / `onPhysicsTick` 每 tick 按当前身体位置 `refreshThrowBounds`（错位异高屏地板跟当前屏带）；新增 `setScreenRectsForTest` 供离屏多屏注入。
 - **测试与验证**：`test_core` 新增 `legacyParityRound62P2H`（桌面快照/包围矩形/屏幕带、覆盖判定与吸附、常规域 vs 走廊域、错位/异高双屏布局、真实 `PetWindow` 拖拽穿空洞后松手吸附进最近副屏）；全量构建通过；十二套 QtTest **331 passed / 0 failed / 4 skipped**（180/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.219、`cpp/CMakeLists.txt` 0.15.119 与 `test_core` 版本断言同步。
+
+### ▌R63 · 性能诊断与卡顿监控（4.4.220）
+
+**R63 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T133——性能诊断与卡顿监控（4.4.220）**。用户口径「开始做吧」（承接 R55–R62，第十二轮只读差集排查 P2 项「性能诊断 perfstats / mem_debug / GUI-stall」；对齐旧版 `pet/perfstats.py`、`pet/gui_stall_sampler.py`、`pet/mem_debug.py` 与 `window.py` / `webm_clip.py` 的打点与采集口径）：
+
+- **性能观测（`core/PerfStats`）**：`enabled/enable/disable/reset/setOutputFile/configureFromEnv/clock/note/time/snapshot/snapshotJson/dump/dumpIfEnabled`；默认关闭（热路径先判 `enabled()`，关闭零分配），线程安全（指针/计数 QMutex，开关 atomic）；`PET_PERF_STATS` 任意非空启用、`PET_PERF_STATS_FILE` 指定路径，否则日志；dump 文件格式 `{name: {count, total}}` 与日志行 `perfstats name: count=N total=...s avg=...ms` 对齐旧版；`Logging::uninstallLogging()` 在卸载日志处理器前 `dumpIfEnabled()`，覆盖 main 全部正常退出路径（旧版 atexit 钩子语义）。
+- **打点接线**：`ClipPlayer` 记录 `webm.first_frame`（首帧探测+解码）、`webm.decode`（worker 每帧解码）、`webm.queue_wait`（有界队列背压等待）、`webm.consume`（GUI 出帧）、`webm.poll_empty`（队列空转）；`MediaCache` / `PetWindow` 预热任务记录 `prewarm.ff_ms`；`PredictivePrewarm` 记录 `predict.made / predict.hit / predict.miss_invalid`；`PetWindow` 记录 `rebuild.calls / rebuild.skip / rebuild.total`（`onClipFrame` 帧接入 / 闲置降帧跳过）、`paint.draw`、`squash.tick_ms`、`drag.move_applied`、`physics.tick / physics.tick_ms`。C++ 路径无旧版 `webm.queue_drop`（有界队列阻塞背压绝不丢帧）、`ffmpeg.recycle`（进程内 libav 无解码子进程）、`rebuild.scale` / `rebuild.mask`（paint 直接缩放绘制且透明窗无 mask），不伪造这些键。
+- **内存取证（`core/MemDebug`）**：默认关闭，`DSPET_MEM_DEBUG` 真值解析（`1/true/yes/on` 忽略大小写与空白）；`bump` 计数、`registerCollector` 采集器（单条异常吞掉不影响其余）、`noteReader` 弱探针（不延长业务对象寿命，死条目自动清理）、`formatLine` 输出 `[MEM] t=<秒>s key=value ...`（键排序）、`setEnabled` 启动 60s ticker（下限 5s，关闭停线程）；快照附带进程 `working_set_bytes` / `private_bytes`（C++ 代替旧版 `py_blocks`）；内置媒体采集器（`registerMediaCollectors`）暴露 `cache_frames/cache_bytes/cache_pinned/cache_max_bytes` 与 `clips/readers/q_frames/q_bytes/reader_q/reader_alive`，`ClipPlayer` 计数 `frames_dec` / `frames_cons`。
+- **GUI 卡顿现场采样（`core/GuiStallSampler`）**：仅 perfstats 观测模式启用；后台 50ms 采样环形 240 条，`attach/detach` 幂等绑定主窗并在销毁时自清；C++ 不跨线程抓取 GUI 栈（不安全），改记录 GUI 活动面包屑（`paintEvent` / `onClipFrame` / `onPhysicsTick` / `onSquashTick` / `event-loop`）+ 后台心跳样本；`dumpGapLines` 按 `now-gap-0.05s` 过滤窗口并把连续相同摘要压成一条，jank 看门狗（4ms 精确定时）超过 50ms 记 `jank.50_100ms`，超过 100ms 记 `jank.100ms+`、落 `GUI 卡顿 ... state=... anim=... physics=...` 日志并 dump 冻结现场。
+- **测试与验证**：`test_core` 新增 `legacyParityRound63P2I`（PerfStats 开关/快照/JSON/日志/环境/并发、MemDebug 开关/异常采集器/弱 reader 探针、GuiStallSampler 环形裁剪/窗口过滤/压缩/线程启停、预测预热计数、ClipPlayer+MediaCache 打点与内存采集器、PetWindow 观测模式看门狗/采样器挂接/paint+rebuild 打点/50ms 档）；全量构建通过；十二套 QtTest **332 passed / 0 failed / 4 skipped**（181/27/9/12/12/14/11/15/12/10/9/20）；`whale-pet-cpp --self-test` **124 PASS / OK**；版本 `pet/__init__.py` 4.4.220、`cpp/CMakeLists.txt` 0.15.120 与 `test_core` 版本断言同步。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -6,14 +6,22 @@
 #include <QImageReader>
 #include <QTimer>
 
+#include <QList>
+#include <QPair>
+#include <QStringList>
+
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <optional>
 #include <memory>
 #include <mutex>
 
 #include "core/FrameSeqClip.h"
 #include "core/MediaCache.h"
+#include "core/MemDebug.h"
+#include "core/PerfStats.h"
 
 namespace pet {
 
@@ -161,9 +169,38 @@ struct ClipPlayer::Shared {
     bool failed = false;
     bool loop = false;
     int frameLimit = 0;
+    std::atomic<bool> workerAlive{false};
     QString error;
     QString path;
 };
+
+namespace {
+
+struct ClipRegistry {
+    std::mutex mutex;
+    QList<std::weak_ptr<ClipPlayer::Shared>> states;
+};
+
+ClipRegistry &clipRegistry() {
+    static ClipRegistry *registry = new ClipRegistry();
+    return *registry;
+}
+
+std::atomic<qint64> g_clipGeneration{0};
+
+void trackActiveClip(const std::shared_ptr<ClipPlayer::Shared> &state) {
+    ClipRegistry &registry = clipRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    registry.states.erase(
+        std::remove_if(registry.states.begin(), registry.states.end(),
+                       [](const std::weak_ptr<ClipPlayer::Shared> &weak) {
+                           return weak.expired();
+                       }),
+        registry.states.end());
+    registry.states.append(state);
+}
+
+}  // namespace
 
 ClipPlayer::ClipPlayer(QObject *parent) : QObject(parent), m_timer(new QTimer(this)) {
     m_timer->setTimerType(Qt::PreciseTimer);
@@ -203,6 +240,8 @@ void ClipPlayer::stop() {
 
 bool ClipPlayer::probe(const QString &path, media::ClipInfo *info, QImage *firstFrame,
                        QString *error) {
+    const bool perfOn = perfstats::enabled() && firstFrame != nullptr;
+    const double firstStart = perfOn ? perfstats::clock() : 0.0;
     auto clip = makeDecoder(path);
     QString err;
     if (!clip->open(path, &err)) {
@@ -223,7 +262,53 @@ bool ClipPlayer::probe(const QString &path, media::ClipInfo *info, QImage *first
             *info = clip->info();  // 首帧解码后 hasAlpha 才是权威值
         *firstFrame = frame;
     }
+    if (perfOn)
+        perfstats::time(QStringLiteral("webm.first_frame"), perfstats::clock() - firstStart);
     return true;
+}
+
+QVariantMap ClipPlayer::memDebugSnapshot() {
+    QVariantMap out;
+    int clips = 0;
+    int readers = 0;
+    ClipRegistry &registry = clipRegistry();
+    QList<std::weak_ptr<Shared>> states;
+    {
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        states = registry.states;
+    }
+    for (const std::weak_ptr<Shared> &weak : states) {
+        auto state = weak.lock();
+        if (!state)
+            continue;
+        ++clips;
+        if (state->workerAlive.load())
+            ++readers;
+    }
+    const QList<memdebug::ReaderSample> samples = memdebug::liveReaders();
+    qint64 qFrames = 0;
+    qint64 qBytes = 0;
+    QStringList detail;
+    for (const memdebug::ReaderSample &sample : samples) {
+        qFrames += sample.frames;
+        qBytes += sample.bytes;
+        detail << QStringLiteral("%1:%2f/%3K")
+                      .arg(sample.label)
+                      .arg(sample.frames)
+                      .arg(sample.bytes / 1024);
+    }
+    out.insert(QStringLiteral("clips"), clips);
+    out.insert(QStringLiteral("readers"), samples.size());
+    out.insert(QStringLiteral("q_frames"), qFrames);
+    out.insert(QStringLiteral("q_bytes"), qBytes);
+    out.insert(QStringLiteral("reader_q"),
+               detail.isEmpty() ? QStringLiteral("-") : detail.join(QLatin1Char(',')));
+    out.insert(QStringLiteral("reader_alive"), readers);
+    return out;
+}
+
+void ClipPlayer::registerMemDebugCollector() {
+    memdebug::registerCollector(memDebugSnapshot);
 }
 
 bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QString *error) {
@@ -265,6 +350,7 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
     state->path = path;
     state->loop = loop;
     state->frameLimit = frameLimit;
+    state->workerAlive.store(true);
     const bool seeded = !cachedFirst.isNull();
     if (seeded) {
         int seededDelay = 0;
@@ -275,7 +361,35 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
     }
     m_state = state;
 
+    if (memdebug::enabled()) {
+        const QString label = QStringLiteral("%1#%2")
+                                  .arg(QFileInfo(path).fileName())
+                                  .arg(++g_clipGeneration);
+        std::weak_ptr<Shared> weak = state;
+        memdebug::noteReader(
+            label, [weak]() -> std::optional<QPair<qint64, qint64>> {
+                auto locked = weak.lock();
+                if (!locked || !locked->workerAlive.load())
+                    return std::nullopt;
+                std::lock_guard<std::mutex> lock(locked->mutex);
+                qint64 frames = 0;
+                qint64 bytes = 0;
+                for (const QueuedFrame &queued : locked->queue) {
+                    if (queued.image.isNull())
+                        continue;
+                    ++frames;
+                    bytes += queued.image.sizeInBytes();
+                }
+                return QPair<qint64, qint64>(frames, bytes);
+            });
+        trackActiveClip(state);
+    }
+
     m_worker = std::thread([state, seeded]() {
+        struct AliveGuard {
+            std::shared_ptr<Shared> state;
+            ~AliveGuard() { state->workerAlive.store(false); }
+        } alive{state};
         auto clip = makeDecoder(state->path);
         QString openError;
         bool opened = clip->open(state->path, &openError);
@@ -318,7 +432,10 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
                     break;
             }
             QImage frame;
-            if (!clip->decodeNext(&frame)) {
+            const bool perfOn = perfstats::enabled();
+            const double decodeStart = perfOn ? perfstats::clock() : 0.0;
+            const bool decoded = clip->decodeNext(&frame);
+            if (!decoded) {
                 bool aborted = false;
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
@@ -348,6 +465,12 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
                 state->cv.notify_all();
                 break;
             }
+            if (perfOn)
+                perfstats::time(QStringLiteral("webm.decode"),
+                                perfstats::clock() - decodeStart);
+            memdebug::bump(QStringLiteral("frames_dec"));
+            const double queueStart = perfOn ? perfstats::clock() : 0.0;
+            bool pushed = false;
             {
                 std::unique_lock<std::mutex> lock(state->mutex);
                 state->cv.wait(lock, [&state]() {
@@ -357,9 +480,13 @@ bool ClipPlayer::playFile(const QString &path, bool loop, int frameLimit, QStrin
                     break;
                 state->queue.push_back(QueuedFrame{frame, clip->currentFrameDelayMs()});
                 ++produced;
+                pushed = true;
                 if (state->frameLimit > 0 && produced >= state->frameLimit)
                     state->eof = true;
             }
+            if (perfOn && pushed)
+                perfstats::time(QStringLiteral("webm.queue_wait"),
+                                perfstats::clock() - queueStart);
             state->cv.notify_all();
             if (state->frameLimit > 0 && produced >= state->frameLimit)
                 break;
@@ -393,6 +520,7 @@ int ClipPlayer::nextIntervalFor(int frameDelayMs) const {
 void ClipPlayer::onTick() {
     if (m_state == nullptr)
         return;
+    const bool perfOn = perfstats::enabled();
     auto state = m_state;
     QueuedFrame queued;
     bool hasFrame = false;
@@ -413,6 +541,8 @@ void ClipPlayer::onTick() {
         }
     }
     state->cv.notify_all();
+    if (perfOn && !hasFrame && !hasFailed && !finished)
+        perfstats::note(QStringLiteral("webm.poll_empty"));
 
     if (hasFrame && !queued.image.isNull()) {
         m_lastFrameDelayMs = queued.delayMs;
@@ -421,7 +551,12 @@ void ClipPlayer::onTick() {
             m_frameIndex = (m_frameIndex + 1) % m_frameCount;
         else
             ++m_frameIndex;
+        memdebug::bump(QStringLiteral("frames_cons"));
+        const double consumeStart = perfOn ? perfstats::clock() : 0.0;
         emit frameReady(queued.image);
+        if (perfOn)
+            perfstats::time(QStringLiteral("webm.consume"),
+                            perfstats::clock() - consumeStart);
     }
     if (hasFailed) {
         finishWorker();

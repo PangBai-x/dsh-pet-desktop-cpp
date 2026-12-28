@@ -104,6 +104,9 @@
 #include "core/AutoStartSpec.h"
 #include "core/HotkeySpec.h"
 #include "core/ClipPlayer.h"
+#include "core/GuiStallSampler.h"
+#include "core/MemDebug.h"
+#include "core/PerfStats.h"
 #include "core/WebmClip.h"
 #include "core/MediaCache.h"
 #include "core/PredictivePrewarm.h"
@@ -558,6 +561,8 @@ private slots:
     void legacyParityRound61P2G();
     // 4.4.219 多屏错峰走廊与贴边
     void legacyParityRound62P2H();
+    // 4.4.220 性能诊断：perfstats / mem_debug / GUI 卡顿现场采样
+    void legacyParityRound63P2I();
 };
 
 void TestCore::initTestCase() {
@@ -2304,7 +2309,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.119"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.120"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -16616,6 +16621,325 @@ void TestCore::legacyParityRound62P2H() {
                             .arg(snappedBody.width())
                             .arg(snappedBody.height())));
     window.close();
+}
+
+
+static QStringList g_r63CapturedLogs;
+
+void TestCore::legacyParityRound63P2I() {
+    using namespace pet;
+    struct Cleanup {
+        ~Cleanup() {
+            perfstats::disable();
+            perfstats::reset();
+            perfstats::setOutputFile(QString());
+            memdebug::resetForTests();
+            guistall::detach();
+            mediacache::setPinnedPaths({});
+        }
+    } cleanup;
+    perfstats::disable();
+    perfstats::reset();
+    perfstats::setOutputFile(QString());
+    memdebug::resetForTests();
+    guistall::detach();
+
+    // ── 1) PerfStats：默认关闭零记录 / 开关 / 快照 / JSON 落盘 / 日志 / 环境 / 并发 ──
+    perfstats::note(QStringLiteral("x"));
+    perfstats::time(QStringLiteral("y"), 1.0);
+    QVERIFY(perfstats::snapshot().isEmpty());
+
+    perfstats::enable();
+    perfstats::note(QStringLiteral("hits"));
+    perfstats::note(QStringLiteral("hits"));
+    perfstats::note(QStringLiteral("drops"), 3);
+    perfstats::time(QStringLiteral("decode"), 0.25);
+    perfstats::time(QStringLiteral("decode"), 0.5);
+    auto snap = perfstats::snapshot();
+    QCOMPARE(snap.value(QStringLiteral("hits")).count, 2);
+    QCOMPARE(snap.value(QStringLiteral("drops")).count, 3);
+    QCOMPARE(snap.value(QStringLiteral("decode")).count, 2);
+    QCOMPARE(snap.value(QStringLiteral("decode")).total, 0.75);
+
+    perfstats::disable();
+    perfstats::note(QStringLiteral("hits"));
+    QCOMPARE(perfstats::snapshot().value(QStringLiteral("hits")).count, 2);
+    perfstats::reset();
+    QVERIFY(perfstats::snapshot().isEmpty());
+
+    perfstats::enable();
+    perfstats::note(QStringLiteral("webm.decode"));
+    QTemporaryDir dumpDir;
+    QVERIFY(dumpDir.isValid());
+    const QString dumpPath = dumpDir.filePath(QStringLiteral("perf.json"));
+    perfstats::setOutputFile(dumpPath);
+    const QJsonObject dumped = perfstats::dump();
+    QCOMPARE(dumped.value(QStringLiteral("webm.decode")).toObject()
+                 .value(QStringLiteral("count")).toInt(), 1);
+    QFile dumpedFile(dumpPath);
+    QVERIFY(dumpedFile.open(QIODevice::ReadOnly));
+    const QJsonObject disk = QJsonDocument::fromJson(dumpedFile.readAll()).object();
+    QCOMPARE(disk.value(QStringLiteral("webm.decode")).toObject()
+                 .value(QStringLiteral("count")).toInt(), 1);
+    dumpedFile.close();
+    perfstats::setOutputFile(QString());
+
+    g_r63CapturedLogs.clear();
+    auto previousHandler = qInstallMessageHandler(
+        [](QtMsgType, const QMessageLogContext &, const QString &message) {
+            g_r63CapturedLogs.append(message);
+        });
+    perfstats::note(QStringLiteral("rebuild.calls"));
+    perfstats::dump();
+    qInstallMessageHandler(previousHandler);
+    const QString logText = g_r63CapturedLogs.join(QLatin1Char('\n'));
+    QVERIFY(logText.contains(QStringLiteral("rebuild.calls")));
+    QVERIFY(logText.contains(QStringLiteral("count=1")));
+
+    const QByteArray oldFlag = qgetenv("PET_PERF_STATS");
+    const QByteArray oldFile = qgetenv("PET_PERF_STATS_FILE");
+    const QString envPath = dumpDir.filePath(QStringLiteral("env-perf.json"));
+    qputenv("PET_PERF_STATS", "1");
+    qputenv("PET_PERF_STATS_FILE", envPath.toUtf8());
+    perfstats::disable();
+    perfstats::reset();
+    perfstats::setOutputFile(QString());
+    perfstats::configureFromEnv();
+    QVERIFY(perfstats::enabled());
+    QCOMPARE(perfstats::outputFile(), envPath);
+    perfstats::note(QStringLiteral("env.hit"));
+    perfstats::dump();
+    QFile envFileQ(envPath);
+    QVERIFY(envFileQ.open(QIODevice::ReadOnly));
+    const QJsonObject envJson = QJsonDocument::fromJson(envFileQ.readAll()).object();
+    QCOMPARE(envJson.value(QStringLiteral("env.hit")).toObject()
+                 .value(QStringLiteral("count")).toInt(), 1);
+    envFileQ.close();
+    if (oldFlag.isNull())
+        qunsetenv("PET_PERF_STATS");
+    else
+        qputenv("PET_PERF_STATS", oldFlag);
+    if (oldFile.isNull())
+        qunsetenv("PET_PERF_STATS_FILE");
+    else
+        qputenv("PET_PERF_STATS_FILE", oldFile);
+    perfstats::disable();
+    perfstats::reset();
+    perfstats::setOutputFile(QString());
+
+    perfstats::enable();
+    perfstats::reset();
+    std::thread ta([&]() {
+        for (int i = 0; i < 100; ++i)
+            perfstats::note(QStringLiteral("thread.hits"));
+    });
+    std::thread tb([&]() {
+        for (int i = 0; i < 100; ++i)
+            perfstats::note(QStringLiteral("thread.hits"));
+    });
+    ta.join();
+    tb.join();
+    QCOMPARE(perfstats::snapshot().value(QStringLiteral("thread.hits")).count, 200);
+    perfstats::disable();
+    perfstats::reset();
+
+    // ── 2) MemDebug：环境解析 / 默认关闭 / 计数与采集器异常隔离 / 行格式 / reader 弱探针 ──
+    QVERIFY(!memdebug::parseEnvFlag(QString()));
+    QVERIFY(!memdebug::parseEnvFlag(QStringLiteral("0")));
+    QVERIFY(!memdebug::parseEnvFlag(QStringLiteral("off")));
+    QVERIFY(!memdebug::parseEnvFlag(QStringLiteral("no")));
+    for (const QString &value : {QStringLiteral("1"), QStringLiteral("true"),
+                                 QStringLiteral("YES"), QStringLiteral("On")})
+        QVERIFY(memdebug::parseEnvFlag(value));
+
+    memdebug::resetForTests();
+    QVERIFY(!memdebug::enabled());
+    memdebug::bump(QStringLiteral("ignored"));
+    memdebug::noteReader(QStringLiteral("dead"), []() {
+        return std::optional<QPair<qint64, qint64>>(QPair<qint64, qint64>(1, 2));
+    });
+    QVERIFY(!memdebug::snapshot().contains(QStringLiteral("ignored")));
+    QVERIFY(memdebug::liveReaders().isEmpty());
+
+    memdebug::setEnabled(true, 3600.0);
+    QVERIFY(memdebug::enabled());
+    memdebug::bump(QStringLiteral("frames"), 3);
+    memdebug::bump(QStringLiteral("frames"));
+    memdebug::registerCollector([]() {
+        QVariantMap extra;
+        extra.insert(QStringLiteral("extra"), 7);
+        return extra;
+    });
+    memdebug::registerCollector([]() -> QVariantMap { throw 1; });
+    const QString line = memdebug::formatLine();
+    QVERIFY(line.contains(QStringLiteral("[MEM]")));
+    QVERIFY(line.contains(QStringLiteral("t=")));
+    QVERIFY(line.contains(QStringLiteral("frames=4")));
+    QVERIFY(line.contains(QStringLiteral("extra=7")));
+    QCOMPARE(memdebug::snapshot().value(QStringLiteral("frames")).toLongLong(), 4);
+
+    auto token = std::make_shared<int>(7);
+    std::weak_ptr<int> weakToken = token;
+    memdebug::noteReader(QStringLiteral("x#1"), [weakToken]() {
+        if (weakToken.expired())
+            return std::optional<QPair<qint64, qint64>>();
+        return std::optional<QPair<qint64, qint64>>(QPair<qint64, qint64>(1, 4));
+    });
+    auto readers = memdebug::liveReaders();
+    QCOMPARE(readers.size(), 1);
+    QCOMPARE(readers.first().label, QStringLiteral("x#1"));
+    QCOMPARE(readers.first().frames, qint64(1));
+    QCOMPARE(readers.first().bytes, qint64(4));
+    token.reset();
+    QVERIFY(memdebug::liveReaders().isEmpty());
+    memdebug::resetForTests();
+    QVERIFY(!memdebug::enabled());
+
+    // ── 3) GuiStallSampler：环形裁剪 / 窗口过滤 / 连续同摘要压缩 / 线程启停 ──
+    guistall::GuiStallSampler sampler(
+        []() { return QStringLiteral("paintEvent"); }, 50, 3);
+    QVERIFY(!sampler.running());
+    sampler.recordSample(0.0, QStringLiteral("paintEvent"));
+    sampler.recordSample(0.1, QStringLiteral("paintEvent"));
+    sampler.recordSample(0.2, QStringLiteral("paintEvent"));
+    sampler.recordSample(0.3, QStringLiteral("paintEvent"));
+    sampler.recordSample(0.4, QStringLiteral("paintEvent"));
+    const auto sampleList = sampler.samples();
+    QCOMPARE(sampleList.size(), 3);
+    QCOMPARE(sampleList.first().timestamp, 0.2);
+    const QStringList gapLines = sampler.dumpGapLines(0.25, 0.5);
+    QCOMPARE(gapLines.size(), 2);
+    QVERIFY(gapLines.first().contains(QStringLiteral("GUI 冻结现场（250ms，3 个采样点")));
+    QVERIFY(gapLines.at(1).contains(QStringLiteral("[t-300ms] paintEvent")));
+    sampler.recordSample(0.45, QStringLiteral("physics.tick"));
+    const QStringList mixedLines = sampler.dumpGapLines(0.1, 0.5);
+    QCOMPARE(mixedLines.size(), 3);
+    QVERIFY(mixedLines.at(1).contains(QStringLiteral("paintEvent")));
+    QVERIFY(mixedLines.at(2).contains(QStringLiteral("physics.tick")));
+    QVERIFY(mixedLines.at(2).contains(QStringLiteral("[t-50ms]")));
+    sampler.clear();
+    QVERIFY(sampler.dumpGapLines(1.0, 1.0).isEmpty());
+
+    std::atomic<int> samplerTicks{0};
+    guistall::GuiStallSampler liveSampler(
+        [&samplerTicks]() {
+            samplerTicks.fetch_add(1);
+            return QStringLiteral("tick");
+        },
+        5, 10);
+    liveSampler.start();
+    QVERIFY(liveSampler.running());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSampler.samples().size() >= 1, 1000);
+    liveSampler.stop();
+    QVERIFY(!liveSampler.running());
+    QVERIFY(samplerTicks.load() >= 1);
+
+    // ── 4) 预测预热 perfstats 计数 ──
+    perfstats::enable();
+    perfstats::reset();
+    predictive::PredictivePrewarm predictor(
+        [](const QString &) { return QStringLiteral("act"); },
+        [](const QString &) {}, [](const QString &) { return true; });
+    QVERIFY(predictor.onFrame(QStringLiteral("idle"), 0, 1, 24.0, 1, 1.0));
+    QCOMPARE(predictor.consume(QStringLiteral("idle"), QString(), false),
+             QStringLiteral("act"));
+    QVERIFY(predictor.onFrame(QStringLiteral("idle"), 0, 1, 24.0, 1, 1.0));
+    predictor.beginAnim(QStringLiteral("next"));
+    QCOMPARE(predictor.consume(QStringLiteral("idle"), QString(), false), QString());
+    snap = perfstats::snapshot();
+    QCOMPARE(snap.value(QStringLiteral("predict.made")).count, 2);
+    QCOMPARE(snap.value(QStringLiteral("predict.hit")).count, 1);
+    QCOMPARE(snap.value(QStringLiteral("predict.miss_invalid")).count, 1);
+    perfstats::disable();
+    perfstats::reset();
+
+    // ── 5) ClipPlayer / MediaCache 打点 + 内存取证采集器 ──
+    const bool oldShared = mediacache::sharedDecodeEnabled();
+    const int oldMax = mediacache::maxMb();
+    mediacache::configure(true, 8);
+    mediacache::clear();
+    mediacache::setPinnedPaths({});
+    memdebug::setEnabled(true, 3600.0);
+    memdebug::registerMediaCollectors();
+    perfstats::enable();
+    perfstats::reset();
+
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    CharacterLibrary lib;
+    QVERIFY(lib.load(assets, QStringLiteral("dafeiyu")));
+    const QString idlePath = lib.idleClip().playbackPath();
+    {
+        ClipPlayer player;
+        QSignalSpy frames(&player, &ClipPlayer::frameReady);
+        QString error;
+        QVERIFY2(player.playFile(idlePath, true, 0, &error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(frames.count() >= 2, 5000);
+
+        const QVariantMap clipLive = ClipPlayer::memDebugSnapshot();
+        QVERIFY(clipLive.value(QStringLiteral("clips")).toInt() >= 1);
+        QVERIFY(clipLive.value(QStringLiteral("readers")).toInt() >= 1);
+        QVERIFY(clipLive.contains(QStringLiteral("reader_q")));
+        QVERIFY(!memdebug::liveReaders().isEmpty());
+
+        player.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(memdebug::liveReaders().isEmpty(), 2000);
+    }
+    snap = perfstats::snapshot();
+    QVERIFY(snap.value(QStringLiteral("webm.first_frame")).count >= 1);
+    QVERIFY(snap.value(QStringLiteral("webm.decode")).count >= 1);
+    QVERIFY(snap.value(QStringLiteral("webm.queue_wait")).count >= 1);
+    QVERIFY(snap.value(QStringLiteral("webm.consume")).count >= 2);
+
+    const QVariantMap cacheInfo = mediacache::memDebugSnapshot();
+    QVERIFY(cacheInfo.value(QStringLiteral("cache_frames")).toInt() >= 1);
+    QVERIFY(cacheInfo.value(QStringLiteral("cache_bytes")).toLongLong() > 0);
+    const QVariantMap memSnap = memdebug::snapshot();
+    QVERIFY(memSnap.value(QStringLiteral("frames_dec")).toLongLong() >= 1);
+    QVERIFY(memSnap.value(QStringLiteral("frames_cons")).toLongLong() >= 2);
+    QVERIFY(memSnap.contains(QStringLiteral("cache_frames")));
+    QVERIFY(memSnap.contains(QStringLiteral("clips")));
+    QVERIFY(memSnap.contains(QStringLiteral("reader_q")));
+
+    perfstats::reset();
+    mediacache::prewarm({idlePath, QString()});
+    snap = perfstats::snapshot();
+    QCOMPARE(snap.value(QStringLiteral("prewarm.ff_ms")).count, 1);
+    memdebug::resetForTests();
+    perfstats::disable();
+    perfstats::reset();
+    mediacache::configure(oldShared, oldMax);
+    mediacache::clear();
+
+    // ── 6) PetWindow 观测模式：看门狗/采样器挂接/绘制与重建打点/50ms 档 ──
+    perfstats::enable();
+    perfstats::reset();
+    {
+        PetWindow window(assets);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY_WITH_TIMEOUT(window.animationReady(), 5000);
+        QVERIFY(guistall::attached());
+        QTRY_VERIFY_WITH_TIMEOUT(
+            perfstats::snapshot().value(QStringLiteral("paint.draw")).count >= 1, 2000);
+        const auto windowSnap = perfstats::snapshot();
+        QVERIFY(windowSnap.value(QStringLiteral("rebuild.calls")).count >= 1);
+        QVERIFY(windowSnap.value(QStringLiteral("rebuild.total")).count >= 1);
+
+        QThread::msleep(65);
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        const auto jankSnap = perfstats::snapshot();
+        const qint64 jankCount =
+            jankSnap.value(QStringLiteral("jank.50_100ms")).count
+            + jankSnap.value(QStringLiteral("jank.100ms+")).count;
+        QVERIFY2(jankCount >= 1, "观测模式看门狗应记录 GUI 帧间隔 >50ms");
+        window.close();
+        window.shutdown();
+        QVERIFY(!guistall::attached());
+    }
+    perfstats::disable();
+    perfstats::reset();
 }
 
 QTEST_MAIN(TestCore)

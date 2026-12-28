@@ -3,6 +3,8 @@
 #include "core/MediaCache.h"
 
 #include "core/ClipPlayer.h"
+#include "core/MemDebug.h"
+#include "core/PerfStats.h"
 
 #include <QHash>
 #include <QList>
@@ -150,7 +152,11 @@ void prewarm(const QStringList &paths) {
     for (const QString &path : paths) {
         if (path.isEmpty())
             continue;
+        const bool on = perfstats::enabled();
+        const double start = on ? perfstats::clock() : 0.0;
         firstFrame(path);
+        if (on)
+            perfstats::time(QStringLiteral("prewarm.ff_ms"), perfstats::clock() - start);
     }
 }
 
@@ -172,6 +178,20 @@ void setPinnedPaths(const QStringList &paths) {
 bool isPinned(const QString &path) {
     QMutexLocker locker(&g_mutex);
     return g_pinned.contains(path);
+}
+
+QVariantMap memDebugSnapshot() {
+    QMutexLocker locker(&g_mutex);
+    QVariantMap out;
+    out.insert(QStringLiteral("cache_frames"), g_cache.size());
+    out.insert(QStringLiteral("cache_bytes"), g_bytes);
+    out.insert(QStringLiteral("cache_pinned"), g_pinned.size());
+    out.insert(QStringLiteral("cache_max_bytes"), maxBytesLocked());
+    return out;
+}
+
+void registerMemDebugCollector() {
+    memdebug::registerCollector(memDebugSnapshot);
 }
 
 }  // namespace pet::mediacache

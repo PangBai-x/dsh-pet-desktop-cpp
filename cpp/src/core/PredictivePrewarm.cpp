@@ -1,6 +1,7 @@
 #include "core/PredictivePrewarm.h"
 
 #include "core/Movement.h"
+#include "core/PerfStats.h"
 
 #include <QRandomGenerator>
 
@@ -101,6 +102,8 @@ bool PredictivePrewarm::onFrame(const QString &name, int n, int frames, double f
         m_warm(predicted);
     }
     ++m_made;
+    if (perfstats::enabled())
+        perfstats::note(QStringLiteral("predict.made"));
     return true;
 }
 
@@ -120,9 +123,13 @@ QString PredictivePrewarm::consume(const QString &contextAnim, const QString &ex
                        && (name != exclude || moves.contains(name));
     if (!valid) {
         ++m_missInvalid;
+        if (perfstats::enabled())
+            perfstats::note(QStringLiteral("predict.miss_invalid"));
         return QString();
     }
     ++m_hit;
+    if (perfstats::enabled())
+        perfstats::note(QStringLiteral("predict.hit"));
     return name;
 }
 

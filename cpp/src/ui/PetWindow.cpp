@@ -57,6 +57,9 @@
 #include "core/Festival.h"
 #include "core/FunEntry.h"
 #include "core/Logging.h"
+#include "core/PerfStats.h"
+#include "core/GuiStallSampler.h"
+#include "core/MemDebug.h"
 #include "core/Movement.h"
 #include "core/Physics.h"
 #include "core/Squash.h"
@@ -232,6 +235,14 @@ bool waitInteractionClear(const std::shared_ptr<AnimationPrewarmControl> &contro
     return !prewarmAborted(control, generation);
 }
 
+void warmFirstFrameTimed(const QString &path) {
+    const bool on = perfstats::enabled();
+    const double start = on ? perfstats::clock() : 0.0;
+    mediacache::firstFrame(path);
+    if (on)
+        perfstats::time(QStringLiteral("prewarm.ff_ms"), perfstats::clock() - start);
+}
+
 /// 单路径首帧预热任务（R60：高优先级交互核 / 预测预热共用）。
 class PrewarmPathTask : public QRunnable {
 public:
@@ -255,7 +266,7 @@ public:
             return;
         if (!mediacache::sharedDecodeEnabled())
             return;
-        mediacache::firstFrame(m_path);
+        warmFirstFrameTimed(m_path);
     }
 
 private:
@@ -289,7 +300,7 @@ public:
                 completed = false;
                 break;
             }
-            mediacache::firstFrame(path);
+            warmFirstFrameTimed(path);
         }
         if (m_generation == m_control->generation.load()) {
             m_control->lowInFlight.store(false);
@@ -302,6 +313,37 @@ private:
     QStringList m_paths;
     std::shared_ptr<AnimationPrewarmControl> m_control;
     qint64 m_generation = 0;
+};
+
+/// R63 观测计时作用域：只在 perfstats 开启时读时钟并记 `name`。
+class PerfTimeScope {
+public:
+    explicit PerfTimeScope(const char *name)
+        : m_name(name), m_on(perfstats::enabled()),
+          m_start(m_on ? perfstats::clock() : 0.0) {}
+    ~PerfTimeScope() {
+        if (m_on)
+            perfstats::time(QString::fromLatin1(m_name), perfstats::clock() - m_start);
+    }
+private:
+    const char *m_name;
+    bool m_on;
+    double m_start;
+};
+
+/// R63 冻结现场活动面包屑：进入重路径标活动名，退出恢复 event-loop。
+class GuiActivityScope {
+public:
+    explicit GuiActivityScope(const char *activity) : m_on(perfstats::enabled()) {
+        if (m_on)
+            guistall::setActivity(QString::fromLatin1(activity));
+    }
+    ~GuiActivityScope() {
+        if (m_on)
+            guistall::setActivity(QStringLiteral("event-loop"));
+    }
+private:
+    bool m_on;
 };
 
 }  // namespace
@@ -853,6 +895,17 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     if (!m_library.load(m_assetsDir, m_cfg.character, &error, m_userDataDir, m_legacyRoots))
         qWarning().noquote() << "角色动画素材加载失败：" << error;
 
+    // R63 观测模式 GUI 帧间隔看门狗（默认关闭零开销；>50ms 分桶 / >100ms 落日志+冻结现场）
+    if (perfstats::enabled()) {
+        m_jankLastSec = perfstats::clock();
+        m_jankTimer = new QTimer(this);
+        m_jankTimer->setInterval(4);
+        m_jankTimer->setTimerType(Qt::PreciseTimer);
+        connect(m_jankTimer, &QTimer::timeout, this, &PetWindow::onJankCheck);
+        m_jankTimer->start();
+        guistall::attach(this);
+    }
+
     // 预测式接力预热（R60，旧版 predictive_prewarm.PredictivePrewarm）：
     // 掷骰与现场共用 rollNextCandidateName；预热经 warmPredicted 后台任务。
     m_predictivePrewarm = std::make_unique<predictive::PredictivePrewarm>(
@@ -894,6 +947,9 @@ void PetWindow::shutdown() {
     }
     if (m_probeTimer != nullptr)
         m_probeTimer->stop();
+    if (m_jankTimer != nullptr)
+        m_jankTimer->stop();
+    guistall::detach();
     m_movePlan.active = false;
     if (m_bubble != nullptr)
         m_bubble->dismiss();
@@ -1186,6 +1242,8 @@ void PetWindow::resetToDefaultCorner() {
 }
 
 void PetWindow::paintEvent(QPaintEvent * /*event*/) {
+    GuiActivityScope activity("paintEvent");
+    PerfTimeScope perfTimer("paint.draw");
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
@@ -2149,6 +2207,11 @@ void PetWindow::finishMove() {
 }
 
 void PetWindow::onClipFrame(const QImage &frame) {
+    GuiActivityScope activity("onClipFrame");
+    const bool perfOn = perfstats::enabled();
+    const double perfStart = perfOn ? perfstats::clock() : 0.0;
+    if (perfOn)
+        perfstats::note(QStringLiteral("rebuild.calls"));
     if (m_mode == Mode::Move && m_movePlan.active) {
         ++m_movePlan.framesPlayed;
         const double progress = movement::moveProgressAtFrames(
@@ -2168,12 +2231,20 @@ void PetWindow::onClipFrame(const QImage &frame) {
     // 照常每帧走，避免降帧改变走动距离/时长；任何交互立即恢复全帧率。
     if (m_lowFpsActive) {
         m_lowFpsSkipNext = !m_lowFpsSkipNext;
-        if (!m_lowFpsSkipNext)
+        if (!m_lowFpsSkipNext) {
+            if (perfOn) {
+                perfstats::note(QStringLiteral("rebuild.skip"));
+                perfstats::time(QStringLiteral("rebuild.total"),
+                                perfstats::clock() - perfStart);
+            }
             return;
+        }
     } else {
         m_lowFpsSkipNext = false;
     }
     update();
+    if (perfOn)
+        perfstats::time(QStringLiteral("rebuild.total"), perfstats::clock() - perfStart);
 }
 
 void PetWindow::onClipFinished() {
@@ -2804,6 +2875,8 @@ void PetWindow::startSlingshotRebound(double progress) {
 }
 
 void PetWindow::onSquashTick() {
+    GuiActivityScope activity("onSquashTick");
+    PerfTimeScope perfTimer("squash.tick_ms");
     const qint64 elapsedMs = m_squashClock.elapsed();
     m_squashProgress = qBound(0.0, static_cast<double>(elapsedMs) / 220.0, 1.0);
     if (m_squashProgress >= 1.0) {
@@ -2812,6 +2885,32 @@ void PetWindow::onSquashTick() {
         m_squashTimer->stop();
     }
     update();
+}
+
+void PetWindow::onJankCheck() {
+    const double now = perfstats::clock();
+    const double gap = now - m_jankLastSec;
+    m_jankLastSec = now;
+    if (gap > 0.10) {
+        perfstats::note(QStringLiteral("jank.100ms+"));
+        const QString state = m_slingAiming
+                                  ? QStringLiteral("slingshot")
+                                  : (m_dragging ? QStringLiteral("dragging")
+                                                : (m_mode == Mode::Thrown
+                                                       ? QStringLiteral("thrown")
+                                                       : QStringLiteral("idle")));
+        const QString physics =
+            m_mode == Mode::Thrown
+                ? QStringLiteral("throw")
+                : ((m_dragging && m_cfg.dragPhysics) ? QStringLiteral("drag")
+                                                      : QStringLiteral("none"));
+        qWarning().noquote() << QStringLiteral("GUI 卡顿 %1ms state=%2 anim=%3 physics=%4")
+                                    .arg(qRound(gap * 1000.0))
+                                    .arg(state, m_lastAnim, physics);
+        guistall::dumpGap(gap);
+    } else if (gap > 0.05) {
+        perfstats::note(QStringLiteral("jank.50_100ms"));
+    }
 }
 
 QRectF PetWindow::drawRectLocal() const {
@@ -2928,6 +3027,10 @@ bool PetWindow::tryThrowLowSpeedSwitch() {
 }
 
 void PetWindow::onPhysicsTick() {
+    GuiActivityScope activity("onPhysicsTick");
+    PerfTimeScope perfTimer("physics.tick_ms");
+    if (perfstats::enabled())
+        perfstats::note(QStringLiteral("physics.tick"));
     const qint64 nowNs = m_clock.nsecsElapsed();
     double dt = static_cast<double>(nowNs - m_lastPhysicsNs) / 1e9;
     m_lastPhysicsNs = nowNs;
@@ -3132,6 +3235,8 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event) {
             return;
         }
         applyVirtualFramePos(QPointF(clampVirtualTarget(global - m_dragOffset)));
+        if (perfstats::enabled())
+            perfstats::note(QStringLiteral("drag.move_applied"));
         event->accept();
         return;
     }

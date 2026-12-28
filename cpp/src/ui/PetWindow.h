@@ -330,6 +330,7 @@ private slots:
     void onMediaPrewarmTimeout();
     void onSelfTalkTimeout();
     void onPhysicsTick();
+    void onJankCheck();
 
 private:
     struct MovePlan {
@@ -488,6 +489,8 @@ private:
     QTimer *m_clickSpeechTimer = nullptr;  ///< 点击语音门禁 600s 兜底（4.4.195）
     QTimer *m_physicsTimer = nullptr;
     QTimer *m_squashTimer = nullptr;   ///< Q 弹挤压节拍（R55，旧版 _squash_timer）
+    QTimer *m_jankTimer = nullptr;     ///< 观测模式 GUI 帧间隔看门狗（R63）
+    double m_jankLastSec = 0.0;
     QElapsedTimer m_squashClock;
     bool m_squashActive = false;
     double m_squashProgress = 1.0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QImage>
+#include <QVariantMap>
 #include <QString>
 #include <QStringList>
 
@@ -35,5 +36,9 @@ int frameCount();
 qint64 bytesUsed();
 int maxMb();
 bool sharedDecodeEnabled();
+
+/// R63 内存取证采集（默认关闭不调用）：首帧缓存条数/字节/常驻数与预算。
+QVariantMap memDebugSnapshot();
+void registerMemDebugCollector();
 
 }  // namespace pet::mediacache

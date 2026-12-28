@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 0.15.119
+    VERSION 0.15.120
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -304,6 +304,12 @@ add_library(pet_cpp_core STATIC
     src/core/MediaCache.h
     src/core/PredictivePrewarm.cpp
     src/core/PredictivePrewarm.h
+    src/core/PerfStats.cpp
+    src/core/PerfStats.h
+    src/core/MemDebug.cpp
+    src/core/MemDebug.h
+    src/core/GuiStallSampler.cpp
+    src/core/GuiStallSampler.h
     src/core/FrameSeqClip.cpp
     src/core/FrameSeqClip.h
     src/core/CharacterAlias.cpp

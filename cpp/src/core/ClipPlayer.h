@@ -3,6 +3,7 @@
 #include <QImage>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 
 #include <memory>
 #include <thread>
@@ -55,6 +56,12 @@ public:
     static bool probe(const QString &path, media::ClipInfo *info,
                       QImage *firstFrame = nullptr, QString *error = nullptr);
 
+    /// R63 内存取证采集：存活 clip / reader 帧队列条数与字节。
+    static QVariantMap memDebugSnapshot();
+    static void registerMemDebugCollector();
+
+    struct Shared;  // 内部解码状态（仅 cpp 使用）
+
 signals:
     void frameReady(const QImage &frame);
     void clipFinished();
@@ -64,8 +71,6 @@ private slots:
     void onTick();
 
 private:
-    struct Shared;
-
     void finishWorker();
     int intervalMs() const;
     int nextIntervalFor(int frameDelayMs) const;
