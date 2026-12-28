@@ -67,7 +67,6 @@ def test_author_section_sits_on_the_updates_page(tmp_path, monkeypatch, include_
             ("BiliBili", "@367752855", "https://space.bilibili.com/367752855"),
             ("抖音", "@64694387318", None),
             ("GitHub", "@PangBai-x", "https://github.com/PangBai-x"),
-            ("GitHub", "@MerZlin", "https://github.com/MerZlin"),
         ]
         for platform, handle, url in expected:
             label = next(label for label in page.findChildren(QLabel)
@@ -91,11 +90,10 @@ def test_author_section_sits_on_the_updates_page(tmp_path, monkeypatch, include_
             QTest.mouseClick(button, Qt.MouseButton.LeftButton)
             assert app.clipboard().text() == handle
         assert opened == [url for _platform, _handle, url in expected if url]
-        # 旧上游账号全部替换；第二个 BiliBili 留空不显示；上游只保留原作者 GitHub
+        # 旧上游账号全部替换；第二个 BiliBili 留空不显示；原作者账号不在界面 @
         page_text = " ".join(label.text() for label in page.findChildren(QLabel))
-        for gone in ("張墨林", "快乐小咸鱼", "Eager"):
+        for gone in ("張墨林", "快乐小咸鱼", "Eager", "@MerZlin", "原作者"):
             assert gone not in page_text
-        assert "原作者" in page_text, "上游 GitHub 必须明确标注为原作者"
         author_labels = [label.text() for label in page.findChildren(QLabel)
                          if label.objectName() == "settingHint"]
         assert author_labels.count("BiliBili") == 1, "第二个 BiliBili 留空（不占一行）"

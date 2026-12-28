@@ -35,7 +35,8 @@ _UPDATE_JSON_URLS = (
     f'https://gcore.jsdelivr.net/gh/{UPDATE_REPO}@main/update.json',
 )
 #: 2026-12-21 起运行时不再持有上游仓库地址：角色包清单 / 素材都改由本仓库发布，
-#: 右键「GitHub 项目页」也开本仓库。原作者署名保留在设置页（MIT 要求，纯文字链接）。
+#: 右键「GitHub 项目页」也开本仓库。4.4.228 起设置页也不再展示原作者账号链接，
+#: 原作署名只保留在 NOTICE / THIRD_PARTY_NOTICES。
 #: github.com 上只放行本仓库的路径（更新安装包 + 角色包素材）。
 _TRUSTED_GITHUB_REPOS = (UPDATE_REPO,)
 _USER_AGENT = 'dsh-pet-standalone-updater'

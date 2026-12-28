@@ -222,9 +222,10 @@ permission rather than treating errno 1 as a product failure.
 
 ## Ledger, source attribution & status snapshot
 
-- **`UPSTREAM.md`** (repo root) — repository origin and attribution (the
-  project began from `MerZlin/dsh-pet-indesktop` v4.4.0; MIT copyright text
-  stays verbatim in `NOTICE` / `THIRD_PARTY_NOTICES.md`), remote layout
+- **`UPSTREAM.md`** (repo root) — source note and independent C++ rewrite
+  policy (this project is based on the original work, rewritten in C++; the
+  original MIT copyright text stays verbatim in `NOTICE` /
+  `THIRD_PARTY_NOTICES.md`), remote layout
   (`origin` = our repo, only `main`, never tags; local `upstream` is kept for
   provenance lookup only — fetch, never merge/push), version scheme `v4.4.N`
   (N = change counter, +1 per merged change) and attribution rules.
@@ -242,7 +243,7 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.4.227` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.4.228` (`pet/__init__.py` `__version__`);
   full pytest baseline **7495 passed / 0 failed / 15 skipped** (collected 7510,
   full parallel rerun on 4.4.96, 2026-12-23, 158.1 s; 4.4.97 only bumps
   version markers, cpp-only packaging additions rerun cpp suites + self-test);
@@ -252,9 +253,9 @@ permission rather than treating errno 1 as a product failure.
   name; M4-T9-1 builds a local C++ installer `whale-pet-cpp-0.12.0-setup.exe`
   78.5 MB via cpp/scripts/package_windows.py, not published);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T140 docs/attribution cleanup; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T141 source wording + author accounts cleanup; fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
-  upstream MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
+  original-work MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset to a single AGPL
   initial commit and the old tags / Releases were deleted (user confirmed all
   earlier downloads were internal tests only; local backup branch
@@ -262,6 +263,7 @@ permission rather than treating errno 1 as a product failure.
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
   next = install the next packaged build and verify on real hardware:
+  (a000000000) 4.4.228: C++ M4-T141 - source wording + author accounts cleanup (user: 把对上游的说明改为基于他用C++重构，不再@他了): author accounts reduced to the three owner rows in C++ `AuthorAccounts` and Python `settings_about.AUTHOR_ACCOUNTS` (original-author GitHub row removed; MIT attribution stays in `NOTICE` / `THIRD_PARTY_NOTICES.md`), settings section guide / page guide updated, `main.cpp` self-test and test_core/test_settings_about updated; README, UPSTREAM.md, NOTICE, THIRD_PARTY_NOTICES.md, android/NOTICE.txt and AGENTS wording changed to "based on the original work, rewritten in C++" while keeping original MIT copyright + permission text verbatim; historical ledger/records left as-is; 12 QtTest 340 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R71 T141;
   (a000000000) 4.4.227: C++ M4-T140 - docs/attribution cleanup (user: 做吧): README top rewritten around C++/Qt 6.12 as the current mainline (legacy Python + PySide6 kept as reference), historical fork/version block moved verbatim to a closing 历史版本说明 section with TOC entry, download section annotated as legacy Python artifacts; AGENTS top states cpp/ is mainline and Python notes apply only when editing pet/, section retitled Ledger, source attribution & status snapshot with UPSTREAM.md reframed as origin/attribution; cpp/README header rewritten as current mainline with M4-T140 status line and two wording fixes; AuthorAccounts .cpp/.h + test_core comments reworded (behavior unchanged); no runtime code change; see ledger R70 T140;
   (a000000000) 4.4.226: C++ M4-T139 - fourteenth-round residual gaps (user: 做吧): new core/AgentEventProtocol porting agent_event_protocol.py bounded_data (16KB data budget, 2000-char content cap, 64-char floor, 128 default items, depth 5/12, semantics-preserving key protection, reject on semantic overflow) wired into AgentEventMonitor recordObserved boundary (state machine still raw); MediaCache cross-run metadata disk cache (%TEMP%/dsh-pet-media-meta-cache.json, key path|mtime_ns|size, 512KB in-process LRU, 20000 cap, dead-source sweep, 1s bounded file lock, read-merge-write, atomic QSaveFile) wired into WebmClip::open; agent_link.thinking_texts/thinking_text compat in agentlink::thinkingText (custom preset -> per-agent/global legacy custom with {name} -> dsh 大肥鱼 / 深度烧烤 fallback) used by AppController thinking state; tests agentEventBoundedPayload + thinkingTextCompat + mediaCache metadata block; 12 QtTest 340 passed / 0 failed / 4 skipped; self-test 124 PASS; installer whale-pet-cpp-0.15.126-setup.exe (115.5 MB) built, not released; see ledger R69 T139;
   (a000000000) 4.4.225: C++ M4-T138 - thirteenth-round residual gap D1-D3 closed (user: 按顺序做吧): PetWindow flight bubble gate (inFlight + flightChanged edge, startThrow hideQuietly, showBubbleNotice blocks inFlight without occupying bubbleSuppressed, AppController stops alert dismiss timer and pumpAlerts defers until landing); normal drag 8ms PreciseTimer coalescing + moveEvent 0ms same-frame position sync (first-frame immediate follow, flush on release/slingshot, clear on press/hide/suspend/shutdown); macOS dock-hidden recovery message + cocoa true->false edge hint in AppController applySettings (bubble or tray, covers dialog save/hot reload); test_core +3 tests legacyParityRound68D1/D2/D3 and chatWindowPinFollowMicAndRetry updated for 0ms coalescing; 12 QtTest 338 passed / 0 failed / 4 skipped; self-test 124 PASS; see ledger R68 T138;
@@ -423,7 +425,7 @@ permission rather than treating errno 1 as a product failure.
   voice-input reply bubble stay on screen for the whole TTS synthesis /
   playback (no early auto-hide while interaction gate is still closed);
   (a) 4.4.82: the packaged `_internal/` ships `LICENSE` (AGPL-3.0), `NOTICE`
-  and `THIRD_PARTY_NOTICES.md` (with the MerZlin MIT text); GitHub repo licence
+  and `THIRD_PARTY_NOTICES.md` (with the original work's MIT text); GitHub repo licence
   badge shows AGPL-3.0; APK assets carry `LICENSE-AGPL-3.0.txt` /
   `NOTICE-PROJECT.txt`; (b) 4.4.81: global hotkeys fire in LoL (admin-elevated
   fullscreen) — Raw Input (`RIDEV_INPUTSINK` on a hidden native window)

@@ -5,12 +5,12 @@ This project includes third-party software and assets subject to their respectiv
 The Android client carries the character attribution below and Android-specific
 notices in `android/NOTICE.txt`; its build includes these notices in the APK.
 
-## 0. Upstream Project — MerZlin/dsh-pet-indesktop（MIT）
+## 0. Original Work — dsh-pet-indesktop（MIT）
 
-- **Project**: [MerZlin/dsh-pet-indesktop](https://github.com/MerZlin/dsh-pet-indesktop)（v4.4.0；本仓库是其 fork，见 `UPSTREAM.md`）
+- **Original work**: dsh-pet-indesktop（v4.4.0）；本项目基于原作作品用 C++ 重构（见 `UPSTREAM.md`）
 - **License**: MIT License，Copyright (c) 2026 Merzlin（全文见下）
-- **说明**（v4.4.82 起）：本仓库（鲸鱼娘 fork）的衍生部分自 v4.4.82 起按
-  **AGPL-3.0-or-later** 发布（见仓根 `LICENSE` / `NOTICE`）；上游代码的 MIT 版权与
+- **说明**（v4.4.82 起）：本项目的衍生部分自 v4.4.82 起按
+  **AGPL-3.0-or-later** 发布（见仓根 `LICENSE` / `NOTICE`）；原作代码的 MIT 版权与
   许可声明按其要求保留并随分发，不因再许可而失效。
 - **分发**：本文件与 `LICENSE`、`NOTICE` 随桌面三端包（`_internal/`）与 APK 资产分发。
 

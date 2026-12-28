@@ -1,4 +1,4 @@
-dsh-pet-indesktop（Whale Pet）/ 鲸鱼娘 fork of MerZlin/dsh-pet-indesktop
+dsh-pet-indesktop（Whale Pet）/ 基于原作作品用 C++ 重构的鲸鱼娘桌宠
 Copyright (C) 2026 PangBai-x <https://github.com/PangBai-x/dsh-pet-indesktop>
 
 This program is free software: you can redistribute it and/or modify
@@ -16,24 +16,23 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 Additional attribution terms (GNU AGPL-3.0 section 7(b)):
 Any redistribution or derivative work must retain this NOTICE, the original
-copyright notices (including the upstream MIT notice below), and a clear
-attribution to "PangBai-x/dsh-pet-indesktop"
-(https://github.com/PangBai-x/dsh-pet-indesktop) in its documentation or
+copyright notices (including the MIT notice below), and a clear
+attribution to "PangBai-dsh-pet-indesktop"
+(https://github.com/PangBai-dsh-pet-indesktop) in its documentation or
 about/credits section. This attribution requirement does not restrict the
 rights granted by the AGPL beyond preserving notices and attributions.
 
-Upstream project (fork source, MIT):
-This repository is a fork of MerZlin/dsh-pet-indesktop v4.4.0
-(https://github.com/MerZlin/dsh-pet-indesktop). The upstream project is
-licensed under the MIT License, Copyright (c) 2026 Merzlin. The upstream
-copyright notice and permission notice are reproduced in full below and in
-THIRD_PARTY_NOTICES.md (section 0); they continue to apply to the upstream
-portions of this repository. Modifications and additions made by
-PangBai-x/dsh-pet-indesktop since the fork are licensed under
+Original work (MIT):
+This project is based on the original work, rewritten in C++.
+The original work is licensed under the MIT License, Copyright (c) 2026
+Merzlin. The original copyright notice and permission notice are reproduced
+in full below and in THIRD_PARTY_NOTICES.md (section 0); they continue to
+apply to the original-work portions of this repository. Modifications and
+additions made by PangBai-dsh-pet-indesktop are licensed under
 AGPL-3.0-or-later from v4.4.82 onward.
 
 --------------------------------------------------------------------
-MIT License (upstream MerZlin/dsh-pet-indesktop)
+MIT License (original work)
 
 MIT License
 
@@ -63,8 +62,8 @@ published under the MIT License, were withdrawn on 2026-12-22 and the
 repository history was reset to a single AGPL-3.0-or-later initial commit;
 the old tags and releases are no longer available. Any copy already granted
 MIT rights keeps them; the current repository and all releases from v4.4.82
-onward are licensed under AGPL-3.0-or-later. The upstream MIT grant below
-is preserved for the upstream portions of this repository.
+onward are licensed under AGPL-3.0-or-later. The MIT grant below
+is preserved for the original-work portions of this repository.
 
 Third-party assets and components (NOT covered by the AGPL license above):
 - Character animation assets (assets/characters/**) remain under their own

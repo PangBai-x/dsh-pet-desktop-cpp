@@ -1393,9 +1393,9 @@ void TestCore::petWindowSkipsMirrorForTextClips() {
 
 void TestCore::authorAccountsAndAboutSection() {
     using namespace pet;
-    // 表口径（旧版 settings_about.AUTHOR_ACCOUNTS）：机主三行 + 原作者一行；抖音不做链接
+    // 表口径（4.4.228）：机主三行（BiliBili / 抖音 / GitHub）；抖音不做链接；不再展示原作者账号
     const QList<authors::Account> rows = authors::accounts();
-    QCOMPARE(rows.size(), 4);
+    QCOMPARE(rows.size(), 3);
     QCOMPARE(rows.at(0).platform, QStringLiteral("BiliBili"));
     QCOMPARE(rows.at(0).handle, QStringLiteral("@367752855"));
     QCOMPARE(rows.at(0).url, QUrl(QStringLiteral("https://space.bilibili.com/367752855")));
@@ -1406,10 +1406,7 @@ void TestCore::authorAccountsAndAboutSection() {
     QCOMPARE(rows.at(2).platform, QStringLiteral("GitHub"));
     QCOMPARE(rows.at(2).handle, QStringLiteral("@PangBai-x"));
     QCOMPARE(rows.at(2).url, QUrl(QStringLiteral("https://github.com/PangBai-x")));
-    QCOMPARE(rows.at(3).platform, QStringLiteral("GitHub"));
-    QCOMPARE(rows.at(3).handle, QStringLiteral("@MerZlin"));
-    QCOMPARE(rows.at(3).note, QStringLiteral("原作者"));
-    QCOMPARE(authors::platformLabel(rows.at(3)), QStringLiteral("GitHub（原作者）"));
+    QCOMPARE(authors::platformLabel(rows.at(2)), QStringLiteral("GitHub"));
     QCOMPARE(authors::platformLabel(rows.at(0)), QStringLiteral("BiliBili"));
 
     // 「更新与关于」页底部挂「作者账号」分区：只读、不写配置；有链接的行账号可点 +
@@ -1423,19 +1420,19 @@ void TestCore::authorAccountsAndAboutSection() {
     QVERIFY2(hasSection, "关于页缺少「作者账号」分区标题");
     const QList<QWidget *> dialogRows =
         dialog.findChildren<QWidget *>(QRegularExpression(QStringLiteral("^authorRow_[0-9]+$")));
-    QCOMPARE(dialogRows.size(), 4);
+    QCOMPARE(dialogRows.size(), 3);
     int linked = 0;
     int copyButtons = 0;
     int openButtons = 0;
     int pangbaiIndex = -1;
     QWidget *pangbaiRow = nullptr;
-    int seen[4] = {0, 0, 0, 0};
+    int seen[3] = {0, 0, 0};
     for (QWidget *row : dialogRows) {
         auto *platform = row->findChild<QLabel *>(QStringLiteral("settingHint"));
         QVERIFY(platform != nullptr);
-        // 行号后缀保证每行的 objectName 唯一：搜索索引按 objectName 去重，四行都要收得到
+        // 行号后缀保证每行的 objectName 唯一：搜索索引按 objectName 去重，三行都要收得到
         const int index = row->objectName().mid(QStringLiteral("authorRow_").size()).toInt();
-        QVERIFY(index >= 0 && index < 4);
+        QVERIFY(index >= 0 && index < 3);
         QCOMPARE(seen[index]++, 0);
         auto *handle = row->findChild<QLabel *>(QStringLiteral("authorHandle_%1").arg(index));
         QVERIFY(handle != nullptr);
@@ -1460,10 +1457,14 @@ void TestCore::authorAccountsAndAboutSection() {
             pangbaiRow = row;
         }
     }
-    QCOMPARE(linked, 3);
-    QCOMPARE(copyButtons, 4);
-    QCOMPARE(openButtons, 3);
+    QCOMPARE(linked, 2);
+    QCOMPARE(copyButtons, 3);
+    QCOMPARE(openButtons, 2);
     QVERIFY(pangbaiIndex >= 0);
+    for (QLabel *label : dialog.findChildren<QLabel *>())
+        QVERIFY2(!label->text().contains(QStringLiteral("原作者"))
+                     && !label->text().contains(QStringLiteral("MerZlin")),
+                 "作者账号区不再展示原作者账号");
 
     // 复制按钮：账号进剪贴板，按钮短暂变「已复制」再复原
     auto *copy = pangbaiRow->findChild<QPushButton *>(QStringLiteral("authorCopy_%1").arg(pangbaiIndex));
@@ -1494,9 +1495,7 @@ void TestCore::authorAccountsAndAboutSection() {
         page = page->parentWidget();
     QVERIFY(page != nullptr);
     QCOMPARE(pages->currentWidget(), page);
-    // 搜平台名「原作者」同样能到（平台小字算进卡片文本）；清掉搜索高亮与剪贴板，不给后面留状态
-    search->setText(QStringLiteral("原作者"));
-    QVERIFY2(status->text().startsWith(QStringLiteral("找到")), qPrintable(status->text()));
+    // 清掉搜索高亮与剪贴板，不给后面留状态
     search->clear();
     QApplication::clipboard()->clear();
 }
@@ -2323,7 +2322,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.127"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 0.15.128"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。

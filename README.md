@@ -11,7 +11,7 @@
   <img alt="动画素材" src="https://img.shields.io/badge/%E5%8A%A8%E7%94%BB-dynamic%20animations-ff69b4">
 </p>
 
-一个以 **C++ / Qt 6.12** 为当前主线的独立桌面宠物（源码、构建与打包见 [`cpp/README.md`](cpp/README.md)）：可脱离 DSH 独立展示，提供透明无边框、置顶、可拖动、角色切换、动画播放、系统托盘，以及由 DSH 侧提供的 AI 对话 / 朗读 / 语音输入 / 识图能力。仓库同时保留早先的 **Python + PySide6** 实现（`pet/`、`tests/`），仅作对照与参考，不再作为发布主线。
+一个基于原作作品、用 **C++ / Qt 6.12** 重构的独立桌面宠物（源码、构建与打包见 [`cpp/README.md`](cpp/README.md)）：可脱离 DSH 独立展示，提供透明无边框、置顶、可拖动、角色切换、动画播放、系统托盘，以及由 DSH 侧提供的 AI 对话 / 朗读 / 语音输入 / 识图能力。仓库同时保留早先的 **Python + PySide6** 实现（`pet/`、`tests/`），仅作对照与参考，不再作为发布主线。
 
 > 历史版本说明、来源与许可记录见文末 [历史版本说明](#历史版本说明)；C++ 主线的现状、已知限制与待验收清单见 [`cpp/README.md`](cpp/README.md)。
 
@@ -55,7 +55,7 @@
 >
 > **macOS（Apple Silicon）**：产物为 `dsh-pet-standalone-webm-chat-macos-arm64.zip`（onedir .app），随 [Releases](https://github.com/PangBai-x/dsh-pet-indesktop/releases) 一同发布，从该页面下载即可；首次打开步骤见下文「macOS（Apple Silicon）」。
 >
-> **上游历史版本**：分叉点之前（上游 v4.4.0 及更早，含 v4.3.x 整条发布线）的正式发布在本项目**不提供**，需要旧版时去上游 [`MerZlin/dsh-pet-indesktop` Releases](https://github.com/MerZlin/dsh-pet-indesktop/releases) 取。
+> **更早历史版本**：原作分叉点之前（v4.4.0 及更早，含 v4.3.x 整条发布线）的正式发布在本项目**不提供**；本项目只维护当前 C++ 主线与本仓库发布。
 >
 > **Linux（x86_64）**：产物为 `dsh-pet-standalone-*-linux-x86_64.zip`（onedir 目录，解压即用），同样随 Releases 发布，见下文「Linux（x86_64）」。
 >
@@ -171,7 +171,7 @@ python -m pet        # Windows 也可直接双击 run.bat（实际执行 pythonw
 | macOS | `~/Library/Application Support/whale-pet-standalone-<变体>/`（源码运行为 `~/Library/Application Support/dsh-pet-standalone/`） |
 | Linux | `~/.config/whale-pet-standalone-<变体>/`（源码运行为 `~/.config/dsh-pet-standalone/`） |
 
-目录名按变体分：打包版 `whale-pet-standalone-webm-chat`、源码运行为 `dsh-pet-standalone`（与上游 `dsh-pet-standalone-*` 完全分开，互不抢锁）。目录中主要包含：
+目录名按变体分：打包版 `whale-pet-standalone-webm-chat`、源码运行为 `dsh-pet-standalone`（与旧版 `dsh-pet-standalone-*` 完全分开，互不抢锁）。目录中主要包含：
 
 ```text
 config.json                      # 全局设置；v4.3.0 起主宠的每宠键迁到 config-slot-0.json
@@ -654,7 +654,7 @@ assets/characters/<character_id>/manifest.json
 
 ## 项目来源与素材声明
 
-本项目改自、源于 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。桌宠的基础交互思路、动画链行为模型和部分资源组织方式来自原项目，感谢原作者的开源贡献。
+本项目基于原作作品用 C++ 重构，C++ / Qt 6 主线独立维护。桌宠的基础交互思路、动画链行为模型和部分资源组织方式来自原作品（参考 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)），感谢原作的开源贡献。
 
 DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-Balance-Whale-Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)，本项目的实现为桌宠内置的轻量版（菜单「DeepSeek 余额」+ 可选自动刷新，通过 DeepSeek 官方 `/user/balance` 接口查询，详见 [DeepSeek API 查询余额文档](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)）。
 
@@ -664,7 +664,7 @@ DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-B
 
 ## 许可证与致谢
 
-本项目（鲸鱼娘 fork）自 **v4.4.82** 起采用 **AGPL-3.0-or-later**（见仓库根目录 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)）；上游 [MerZlin/dsh-pet-indesktop](https://github.com/MerZlin/dsh-pet-indesktop) 的 MIT 版权与许可原文保留于 `NOTICE` 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 第 0 节，继续适用于上游部分；v4.4.77 及更早的旧 Release 与 tag 已于 2026-12-22 撤回删除，仓库历史重置为单条 AGPL 初始提交（当前仓库与 v4.4.82 起发布物均按 AGPL-3.0-or-later）。第三方素材与组件授权声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)（角色素材等按各自的 CC BY-NC-SA 类条款，仅限个人非商业使用，不在 AGPL 授权范围内）。
+本项目（鲸鱼娘）自 **v4.4.82** 起采用 **AGPL-3.0-or-later**（见仓库根目录 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)）；原作的 MIT 版权与许可原文保留于 `NOTICE` 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 第 0 节，继续适用于原作品部分；v4.4.77 及更早的旧 Release 与 tag 已于 2026-12-22 撤回删除，仓库历史重置为单条 AGPL 初始提交（当前仓库与 v4.4.82 起发布物均按 AGPL-3.0-or-later）。第三方素材与组件授权声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)（角色素材等按各自的 CC BY-NC-SA 类条款，仅限个人非商业使用，不在 AGPL 授权范围内）。
 
 **特别感谢：**
 
@@ -687,7 +687,7 @@ DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-B
 | **v4.3.0** | 已发布（2026-10-15） | [`docs/RELEASE-v4.3.0.md`](docs/RELEASE-v4.3.0.md) |
 | **v4.2.1** | 已发布（2026-09-23） | [`docs/RELEASE-v4.2.1.md`](docs/RELEASE-v4.2.1.md) |
 | **v4.2.0** | 已发布（2026-09-10） | [`docs/RELEASE-v4.2.0.md`](docs/RELEASE-v4.2.0.md) |
-| v4.1.0 及更早 | 已发布（2026-09-02 及以前） | [GitHub Releases](https://github.com/MerZlin/dsh-pet-indesktop/releases) |
+| v4.1.0 及更早 | 已发布（2026-09-02 及以前） | 历史归档（见 [`docs/CHANGELOG-ARCHIVE-2026-10.md`](docs/CHANGELOG-ARCHIVE-2026-10.md)） |
 
 一句话摘要（细节以发布说明为准）：
 
@@ -764,12 +764,12 @@ macOS / Linux 用 `scripts/build_macos.sh` / `scripts/build_linux.sh`（与 CI �
 
 > 以下为 2026-11-23 至 2026-12-23 期间的版本说明、来源与发布记录，按时间倒序保留供追溯；当前主线说明见页首与 [`cpp/README.md`](cpp/README.md)。
 
-> **fork 说明（2026-11-23，v4.4.0-whale.1）**
+> **原作与重构说明（2026-11-23，v4.4.0-whale.1；2026-12-28 措辞更新）**
 >
-> 本仓库是 `MerZlin/dsh-pet-indesktop` v4.4.0 的 fork（remote `upstream`，只 fetch 不 merge），
+> 本项目基于原作作品用 C++ 重构（当前主线为 `cpp/`；仓库早期自原作 v4.4.0 起步，本地 remote `upstream` 仅作历史溯源，只 fetch 不 merge）。
 > 作为 DSH 原生桌宠的瘦壳使用。**「音乐」功能域已整体摘除**（歌词显示 / 音乐自动唱歌 /
-> 播放器启动联动 / SMTC·WinRT 采样，fork 设计稿 D27）：本文档中涉及右键「音乐」子菜单、
-> 「显示与音乐」标签、歌词与播放器路径设置的段落**在 fork 中不适用**（设置页标签为
+> 播放器启动联动 / SMTC·WinRT 采样，设计稿 D27）：本文档中涉及右键「音乐」子菜单、
+> 「显示与音乐」标签、歌词与播放器路径设置的段落**在本项目中不适用**（设置页标签为
 > 「显示」）。差异台账见本仓 `docs/fork-deltas.md`。
 >
 > **v4.4.0-whale.8（2026-11-26）**：本地 AI 配置面整体出局——API 列表 / 模型与连接 /
@@ -999,7 +999,7 @@ macOS / Linux 用 `scripts/build_macos.sh` / `scripts/build_linux.sh`（与 CI �
 > **v4.4.80（2026-12-22，R32 追加）：Windows 包体回落——只打内置角色（不再整树拷贝 `assets/characters`）**——用户口径：「为什么从4.4.72开始，包体大了这么多。清理了这么多东西反而变大了。出了什么问题，macos多个版本几乎无变化，linux反而变小了」。① **根因**：4.4.72 起 Windows 包比 4.4.65 多出约 123 MB（portable 349.7→475.6 MB、setup 299.6→424.1 MB），不是依赖或代码，而是打包机素材目录里的 `assets/characters/xiaoke` 工作树（自带 `.gitignore: *`、未入库，`git ls-files` 为空）被 `--add-data assets/characters` 整树拷进包（去 events/random 后 123,211,851 B：videos 40.7 MB + frameseq 75.1 MB + artwork 1.7 MB）；Linux/macOS 由 CI 干净检出构建，没有该目录，所以几乎无变化。② **修法**：新增 `scripts/bundle_assets_manifest.py`，以 `pet.catalog.CHARACTERS` 为唯一来源输出内置角色 add-data 条目；`build_onedir.ps1` / `build_linux.sh` / `build_macos.sh` 逐条传入，不再整树拷贝（`xiaoke` 只走可下载素材包）。③ **实测**：本机重打 webm-chat → 产物只剩 `dafeiyu`，onedir 592,830,260 B、portable zip 349,717,471 B（回到 4.4.65 同量级），主/设置窗冒烟、TTS/OCR/编码/DLL 链全部通过。新增 `tests/test_packaging_builtin_characters.py`。版本 `4.4.79`→`4.4.80`（未打包、未发 Release）。详见 [docs/PR-REPORT-BUNDLE-EXTRA-CHARACTER-4.4.80-2026-12-22.md](docs/PR-REPORT-BUNDLE-EXTRA-CHARACTER-4.4.80-2026-12-22.md)。
 > **v4.4.79（2026-12-22，R32 追加）：默认角色 id `shenshen` → `dafeiyu`，内置素材口径 `dafeiyu-1.0.0`**——用户口径：「把 id：shenshen 改成 dafeiyu，初始的素材改成 dafeiyu-1.0.0 就对了」。① **默认角色与内置素材改名**：`pet/catalog.py` `DEFAULT_CHARACTER` / `CHARACTERS` 改 `dafeiyu`，新增 `BUILTIN_CHARACTER_VERSION = '1.0.0'`、`LEGACY_CHARACTER_IDS = {'shenshen': 'dafeiyu'}`、`canonical_character_id()` / `character_dir_names()`；内置素材 `assets/characters/shenshen` → `assets/characters/dafeiyu`（106 段 + manifest id/name=dafeiyu、version=1.0.0）；CI 三端、`scripts/*`、`packs-index.json`（id/name）同步。② **读入归一与兼容**：`pet/config.py` 的 `character` / `character_aliases` / `character_profiles`、`pet_profiles.py` / `settings_slot_config.py` / `quick_chat.py` 读入即按别名归一；`pack_download.py` 对旧包注册表与已发布 `dafeiyu-2.0.0-640x360.zip` 里的旧 id `shenshen` 归一（包不重打、sha256 不变）；`catalog.py` 查素材目录/活动包按 `character_dir_names` 兼容旧 `shenshen` 目录。③ **一次性数据迁移** `pet/character_migration.py`（主进程与独立设置进程启动时各跑一次，幂等）：`characters/shenshen/` → `characters/dafeiyu/`（冲突保留新内容、旧条目不动并记警告）、已装包 `character.json` / `manifest.json` 的旧 id 归一、`sessions*/shenshen/*.json` → `sessions*/dafeiyu/` 并改文件内 `character_id`（跳过 `memory.json`）。④ 已有 2.0.0 素材包者无需重下载（本机即此情况）；版本 `4.4.78`→`4.4.79`（未打包、未发 Release）。详见 [docs/PR-REPORT-CHARACTER-ID-DAFEIYU-4.4.79-2026-12-22.md](docs/PR-REPORT-CHARACTER-ID-DAFEIYU-4.4.79-2026-12-22.md)。
 > **v4.4.78（2026-12-22，R32 追加）：DSH 连不上时 AI 对话不再残留缓存对话 + 切换对话后台拉历史不卡 GUI**——用户口径：「dsh在连不上时，AI对话里的对话还在，没有消失，在切换不同对话的时候会卡住不动甚至卡死」。① **连不上 = 对话消失**：`pet/chat/widgets.py` 的 `_refresh_sessions` 降级分支与 `_load` 降级分支（DSH 启用且投影未成功）一律清空侧栏、标题「暂无会话」、消息区只显示「正在连接 DSH…」/「DSH 未连接，暂时没有对话 + 原因」——不再列同地址缓存对话、不再渲染缓存消息（此前 `_load` 只在 `session.messages` 为空时空态，缓存有消息时会把刚清掉的界面又画回来）；磁盘缓存文件保留不删，重连后由投影恢复。② **切会话不再卡死**：根因是 `select_session` 在 GUI 线程同步 `_apply_dsh_history` → `provider.fetch_history` 真实 HTTP（超时 30s，Windows 回环拒绝约 2s），DSH 连不上/慢时整窗冻结；改为 `pet/chat/dsh_sync.py` 新增 `prefetch_history()` + `_schedule_history_fetch` 后台线程（`chat-dsh-history`）预取，`_dsh_prefetch_done` 新增 `kind == "history"` 回放分支，按 `_session_fetch_token` 丢弃过期结果；离线时 `select_session` 直接返回不联网。测试/替身（无 `uses_network`）仍同步执行。版本 `4.4.77`→`4.4.78`（未打包、未发 Release）。
-> **v4.4.77（2026-12-21，R32 追加）：运行时不再留上游仓库链接**——用户口径「直接删除上游连接不是更彻底」。① **右键「GitHub 项目页」改开本仓库**（`context_menus/registry.py` + `shared.py` 转发 `UPDATE_REPO_URL`）；② `pet/updater.py` 删掉 `REPO` / `REPO_URL` 两个常量，可信 github.com 路径白名单只剩本仓库（旧素材包若仍写上游地址会被拒，现有 `packs-index.json` 已是本仓库地址）；③ **静态兜底清单 `update.json` 从上游 v4.4.0（8 个上游下载 URL）换成本仓库已发布的 v4.4.72（4 资产、大小与 SHA-256 取自 Release API）**——GitHub API 限流 / 不通时不会再退回上游；④ 设置页「打开下载页」再过一道归属校验 `release_page_url()`：只有 `https://github.com/PangBai-x/dsh-pet-indesktop/...` 才放行，其余（含旧清单带回的上游 tag）一律回本仓库。**保留**：设置页「原作者 @MerZlin」署名链接（MIT 署名，用户 R30 明确要求保留）。版本 `4.4.76`→`4.4.77`（已打包并发布 [v4.4.77](https://github.com/PangBai-x/dsh-pet-indesktop/releases/tag/v4.4.77)）。
+> **v4.4.77（2026-12-21，R32 追加）：运行时不再留上游仓库链接**——用户口径「直接删除上游连接不是更彻底」。① **右键「GitHub 项目页」改开本仓库**（`context_menus/registry.py` + `shared.py` 转发 `UPDATE_REPO_URL`）；② `pet/updater.py` 删掉 `REPO` / `REPO_URL` 两个常量，可信 github.com 路径白名单只剩本仓库（旧素材包若仍写上游地址会被拒，现有 `packs-index.json` 已是本仓库地址）；③ **静态兜底清单 `update.json` 从上游 v4.4.0（8 个上游下载 URL）换成本仓库已发布的 v4.4.72（4 资产、大小与 SHA-256 取自 Release API）**——GitHub API 限流 / 不通时不会再退回上游；④ 设置页「打开下载页」再过一道归属校验 `release_page_url()`：只有 `https://github.com/PangBai-x/dsh-pet-indesktop/...` 才放行，其余（含旧清单带回的上游 tag）一律回本仓库。**保留**：设置页原作者 GitHub 署名链接（MIT 署名，已按 4.4.228 从界面移除，仅保留在 `NOTICE` / `THIRD_PARTY_NOTICES.md`）。版本 `4.4.76`→`4.4.77`（已打包并发布 [v4.4.77](https://github.com/PangBai-x/dsh-pet-indesktop/releases/tag/v4.4.77)）。
 >
 > **v4.4.76（2026-12-21，R32 追加）：切换角色卡死（AppHang）修复——GUI 线程 GC + watcher 重入保护 + 旧库收口 + 切换看门狗**——外机 2026-12-18 08:21 切换角色时 Application Hang（1002/1001，无 WER/dump，日志停在 08:20:59 全屏心跳后、后台线程同时失声）。① **跨线程 Qt/GIL 死锁根治（D125 类）**：关闭自动循环 GC，改为 GUI 线程 `QTimer` 每 60s 显式 `gc.collect()`——后台线程不再回收带 Python 覆写的 QObject，消除「worker 持 Qt 锁等 GIL / GUI 线程持 GIL 等 Qt 锁」互等；② **legacy 配置 watcher 重入保护**：`switch_character` 置 `_switching_character`，重建窗口中途（音效预热泵事件等）watcher 不再拿旧窗角色判成外部切换而递归重建/关旧窗，切换结束同步签名；③ **旧素材库收口**：legacy `_build_window` 替换旧窗时对旧 `MovieLibrary` 调 `shutdown()`，不再残留 clip / 预热线程 / 帧序列供给线程；④ **卡死取证**：切换角色期间挂 8s C 层 `faulthandler` 看门狗（不依赖 GIL，到点把全部线程栈写入 `pet-crash-<pid>.log`）；overlay 切换补日志。版本 `4.4.75`→`4.4.76`（未打包、未发 Release）。
 >
@@ -1021,7 +1021,7 @@ macOS / Linux 用 `scripts/build_macos.sh` / `scripts/build_linux.sh`（与 CI �
 >
 > **v4.4.62（2026-12-18，R31 追加）：TTS 总开关删除（各功能用自己的语音播报开关）+ 未配 DSH 时 edge 失败落 SAPI 兜底 + 全屏自动鼠标穿透修复**——用户口径：「TTS-语音开关可以删了。好像所有发声的功能都有语音播报的开关，你看下是不是，如果是的话，这个总开关就删了吧，用每个功能的开关来控制。我另一台电脑安装桌宠后，没有配置dsh，点击桌宠时提示语音合成失败，好像并没有使用桌宠自带的edga」「而且我全屏时，全屏自动鼠标穿透也没生效」。① **TTS 语音总开关删除**：六个发声功能各自已有开关（报时 `voice_chime_enabled`、节日 `festival_reminder_speak`、抽签 `divination_speak`、待办 `todo_reminder_speak`、点击台词 `self_talk_speak_enabled`、回复朗读 `chat_reply_voice_enabled`），D86 的 `voice_enabled` 总开关冗余——设置页 TTS 域不再有「语音」总开关、TTS 域只剩「本地语音引擎」一组；配置默认值 / 归一化不再出该键，旧配置残留值保存时清掉且运行期不再生效；各功能是否出声只看自己的开关。② **未配 DSH 语音合成失败排查 + SAPI 兜底**：构建产物实测含完整 edge-tts、未配置 DSH 时默认链 `edge → sapi`（跳过未注册的 dsh），edge 合成成功；另一台机器的具体失败日志未拿到（外部网络 / 被拦无法本机复现），加固为 `sapi` 进入 fallback 链——edge 失败时自动落 Windows 原生语音兜底，不再直接报「语音合成失败」。③ **全屏自动鼠标穿透不生效修复**：overlay 刷新设置时未同步 `_auto_hide_fullscreen`（运行期关自动隐藏后仍走隐藏）；全屏探测门 / 共享 watcher / 共享广播逐窗过滤都只看 `auto_hide_fullscreen`（隐藏关 + 穿透开时不探测不扇出）；隐藏分支前清残留穿透标志，全屏中切换两项开关立即收敛——三处均改为认「自动隐藏或穿透」，隐藏优先口径（同时开自动隐藏时按隐藏处理，要用穿透须关闭自动隐藏）不变，提示文案同步改准。版本 `4.4.61`→`4.4.62`（未单独打包，随 4.4.65 发布）。
 >
-> **v4.4.61（2026-12-17，R30 追加，当日更正 key 口径）：TTS 回退开关删除 + 截图翻译 key 密文回填/眼镜明文 + 出厂空供应商 + 作者账号换成机主 + DSH 地址初次安装留空**——用户口径：「1、tts-失败自动回退开关删除，默认就是这样不需要开关。2、截图翻译里不显示key。4、作者账号里，把里面的都替换成我的，我的bilibili id是367752855，第二个bilibili留空，抖音是64694387318，做成链接形式的，github是PangBai-x，只保留上游的github号，并明确是原作者。5、新安装桌宠，截图翻译里会有供应商1、2空的，正常应该一个都没有，用户需要的话会自行添加」「dsh链接里初次安装也应该是空」。① **TTS 失败自动回退开关删除**：设置页不再有「失败自动回退」行，`voice_chime_tts_fallback` 从默认值 / 功能清单移除（旧配置残留值保存时清掉、运行时忽略），主后端失败总是回退后备 edge。② **截图翻译 key 密文回填 + 眼镜按钮**：已保存的 key 以打码形式回填到输入框，点框尾眼镜按钮切明文、再点切回密文；所见即所得——填新值保存 = 替换，清空保存 = 删除，没动过 = 不碰（钥匙串读不出来时不会误清）。机主原话「截图翻译里不显示 key」指的是**此前连密文都不回填、眼睛按钮自然没用**，不是要删掉显示与明文切换——已按澄清更正。③ **作者账号**：BiliBili `@367752855`、GitHub `@PangBai-x` 做成可点击链接（账号名与外链按钮），抖音 `@64694387318` 不做链接（纯文本账号 + 复制按钮，无外链按钮），第二个 BiliBili 留空不显示；上游只保留原作者 GitHub `@MerZlin` 并标注「原作者」。④ **截图翻译出厂零供应商**：`translation.providers` 默认 `[]`，新装不再出现「供应商 1、2」空卡；旧版默认两家空账号的存量配置读入时丢弃。⑤ **DSH 地址初次安装留空**：`chat.dsh.base_url` 默认 `""`，设置页空框显示、留空保存仍为空；运行时仍解析为同机默认 `http://127.0.0.1:3001`（旧默认 3080 迁移不变）。⑥ **卸载提示中文化**：卸载过程四处面向用户的提示框（桌宠仍在运行 / 是否保留个人设置 / 清理未完全成功 / 无法运行清理程序）由英文改为中文；`dsh-pet.iss` 改存 **UTF-8 with BOM**（Inno Setup 6 按 BOM 判定 UTF-8，无 BOM 中文会乱码），`Log()` 技术日志仍英文。**已发布 Release**：[v4.4.61](https://github.com/PangBai-x/dsh-pet-indesktop/releases/tag/v4.4.61)（Windows WebM Chat 安装包 + 绿色包；2026-12-18 起三端只保留 Chat 变体，非 Chat 变体资产已删除）。
+> **v4.4.61（2026-12-17，R30 追加，当日更正 key 口径）：TTS 回退开关删除 + 截图翻译 key 密文回填/眼镜明文 + 出厂空供应商 + 作者账号换成机主 + DSH 地址初次安装留空**——用户口径：「1、tts-失败自动回退开关删除，默认就是这样不需要开关。2、截图翻译里不显示key。4、作者账号里，把里面的都替换成我的，我的bilibili id是367752855，第二个bilibili留空，抖音是64694387318，做成链接形式的，github是PangBai-x，只保留上游的github号，并明确是原作者。5、新安装桌宠，截图翻译里会有供应商1、2空的，正常应该一个都没有，用户需要的话会自行添加」「dsh链接里初次安装也应该是空」。① **TTS 失败自动回退开关删除**：设置页不再有「失败自动回退」行，`voice_chime_tts_fallback` 从默认值 / 功能清单移除（旧配置残留值保存时清掉、运行时忽略），主后端失败总是回退后备 edge。② **截图翻译 key 密文回填 + 眼镜按钮**：已保存的 key 以打码形式回填到输入框，点框尾眼镜按钮切明文、再点切回密文；所见即所得——填新值保存 = 替换，清空保存 = 删除，没动过 = 不碰（钥匙串读不出来时不会误清）。机主原话「截图翻译里不显示 key」指的是**此前连密文都不回填、眼睛按钮自然没用**，不是要删掉显示与明文切换——已按澄清更正。③ **作者账号**：BiliBili `@367752855`、GitHub `@PangBai-x` 做成可点击链接（账号名与外链按钮），抖音 `@64694387318` 不做链接（纯文本账号 + 复制按钮，无外链按钮），第二个 BiliBili 留空不显示；上游只保留原作者 GitHub（标注「原作者」，已按 4.4.228 从界面移除，署名仅留 `NOTICE` / `THIRD_PARTY_NOTICES.md`）。④ **截图翻译出厂零供应商**：`translation.providers` 默认 `[]`，新装不再出现「供应商 1、2」空卡；旧版默认两家空账号的存量配置读入时丢弃。⑤ **DSH 地址初次安装留空**：`chat.dsh.base_url` 默认 `""`，设置页空框显示、留空保存仍为空；运行时仍解析为同机默认 `http://127.0.0.1:3001`（旧默认 3080 迁移不变）。⑥ **卸载提示中文化**：卸载过程四处面向用户的提示框（桌宠仍在运行 / 是否保留个人设置 / 清理未完全成功 / 无法运行清理程序）由英文改为中文；`dsh-pet.iss` 改存 **UTF-8 with BOM**（Inno Setup 6 按 BOM 判定 UTF-8，无 BOM 中文会乱码），`Log()` 技术日志仍英文。**已发布 Release**：[v4.4.61](https://github.com/PangBai-x/dsh-pet-indesktop/releases/tag/v4.4.61)（Windows WebM Chat 安装包 + 绿色包；2026-12-18 起三端只保留 Chat 变体，非 Chat 变体资产已删除）。
 >
 > **v4.4.57（2026-12-17，R23 追加）：退出后恢复主宠 + 起名只问一次**——用户真机反馈：「退出后，每次打开都需要设置名字，而且设置名字时显示的是给 shenshen 起个名字，应该是给桌宠起个名字」。① **退出不再清空主宠**：单窗（`len(shell.instances) <= 1`）右键「退出」改走退出应用（`shell.request_app_quit()`），保留活跃集合，下次启动主宠自动复活；多窗时仍只收口本窗，托盘逐只「退出这只」路径不变。② **起名只问一次**：overlay `_restore_slot0` 与 legacy `spawn_pet` 生成前先读 `character_alias`——已有别名直接沿用、不再弹框；从未起名才弹框并写 `character_aliases`（取消仍不生成、不写盘）。③ **文案**：起名对话框与右键「重命名角色」改为「给桌宠起个名字」，不再露出内部 id `shenshen`。
 >

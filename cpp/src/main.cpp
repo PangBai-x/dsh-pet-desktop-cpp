@@ -259,11 +259,11 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     // ---- M4-T83：作者账号表 + 抓屏前隐藏自家窗口（旧版 WindowHider）----
     {
         const QList<pet::authors::Account> accounts = pet::authors::accounts();
-        check(accounts.size() == 4
+        check(accounts.size() == 3
                   && accounts.first().url == QUrl(QStringLiteral("https://space.bilibili.com/367752855"))
                   && accounts.at(1).url.isEmpty()
-                  && pet::authors::platformLabel(accounts.last()) == QStringLiteral("GitHub（原作者）"),
-              QStringLiteral("作者账号表：机主三行 + 原作者一行，抖音不做链接"));
+                  && pet::authors::platformLabel(accounts.last()) == QStringLiteral("GitHub"),
+              QStringLiteral("作者账号表：机主三行，抖音不做链接"));
         QWidget shown;
         QWidget userHidden;
         shown.show();

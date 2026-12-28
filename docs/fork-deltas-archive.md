@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 400 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 401 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -413,6 +413,7 @@
 | R68 / 12-28 · C++（Qt 6.12）重构 M4-T138——飞行期气泡门禁 / 普通拖拽 8ms 合帧 / macOS Dock 隐藏恢复提示（4.4.225） | 2026-12-28 | R68 第十三轮残余差距 D1–D3 收尾（4.4.225） | v4.4.225 |
 | R69 / 12-28 · C++（Qt 6.12）重构 M4-T139——事件载荷有界裁剪 / 媒体元信息跨运行磁盘缓存 / `agent_link.thinking_text(s)` 兼容（4.4.226） | 2026-12-28 | R69 第十四轮残余差距 3 项收尾（4.4.226） | v4.4.226 |
 | R70 / 12-28 · C++（Qt 6.12）重构 M4-T140——README 主线口径切换 / AGENTS 主线声明 / 注释措辞修正（4.4.227） | 2026-12-28 | R70 文档表述去上游化（4.4.227） | v4.4.227 |
+| R71 / 12-28 · C++（Qt 6.12）重构 M4-T141——来源表述改为「基于原作作品用 C++ 重构」与作者账号去掉原作者链接（4.4.228） | 2026-12-28 | R71 来源表述改为基于原作作品用 C++ 重构与作者账号收口（4.4.228） | v4.4.228 |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3333,6 +3334,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **注释措辞**：`AuthorAccounts.cpp`「上游只保留原作者的 GitHub」改「仅保留原作者 GitHub 一行并标注『原作者』（来源署名，MIT 许可）」；`AuthorAccounts.h` 与 `test_core.cpp` 对应注释同步（行为与作者账号数据不变）。
 - **保留不动**：`NOTICE`、`THIRD_PARTY_NOTICES.md`、`LICENSE`、`AuthorAccounts` 的 `@MerZlin（原作者）` 行、`UPSTREAM.md`、`docs/` 历史文档与全部台账；不改 `pet/`、`tests/` 历史代码里的「旧版 / 上游」注释。
 - **验证**：三处版本号同步（`pet/__init__.py` 4.4.227、`cpp/CMakeLists.txt` 0.15.127、`test_core` 版本断言）；仅文档与注释改动，无运行期代码变化（未重打包安装包）；`scripts/ledger_index.py --check` 通过。
+
+### ▌R71 · 来源表述改为基于原作作品用 C++ 重构与作者账号收口（4.4.228）
+
+**R71 / 2026-12-28 追加：C++（Qt 6.12）重构 M4-T141——来源表述改为「基于原作作品用 C++ 重构」与作者账号去掉原作者链接（4.4.228）**。用户口径「把对上游的说明改为基于他用C++重构，不再@他了；现在桌宠版本号是多少」（R70 之后继续收口：当前主线是自研 C++ 实现，不再在界面 @ 原作作者；MIT 版权与许可原文按许可要求原样保留）：
+
+- **作者账号**：C++ `core/AuthorAccounts.cpp` 与旧版 Python `pet/settings_about.py` 的账号表都从四行减为机主三行（BiliBili `@367752855` / 抖音 `@64694387318` 纯文本不做链接 / GitHub `@PangBai-x`），移除原作者 GitHub 一行；`cpp/src/main.cpp` 自检、`cpp/tests/test_core.cpp` 与 `tests/test_settings_about.py` 同步（行数/链接数/复制按钮数/搜索断言、断言界面不再出现原作者或 MerZlin）；`SettingsSectionGuide.cpp` 与 `pet/settings_page_guide.py` 的「作者账号」引导文案改为「机主的 BiliBili、抖音与 GitHub 账号。」；`pet/updater.py` 注释同步。原作署名仍完整保留在 `NOTICE` 与 `THIRD_PARTY_NOTICES.md` 第 0 节。
+- **来源表述**：根 `README.md` 顶部改为「一个基于原作作品、用 C++ / Qt 6.12 重构的独立桌面宠物」，项目来源段、许可证段、更早历史版本说明、旧版本表与历史 fork 说明重写为「基于原作作品用 C++ 重构」并不再放原作仓库/账号链接；`UPSTREAM.md` 标题改为「来源说明与独立重构政策」，remote 说明保留本地 `upstream` 仅作历史溯源的纪律，署名要求改为保留原作 MIT 声明并注明基于原作作品用 C++ 重构与当前仓库地址；`NOTICE`、`THIRD_PARTY_NOTICES.md` 第 0 节与 `android/NOTICE.txt` 改为 Original Work / 基于原作作品用 C++ 重构的表述，MIT 许可全文（含 `Copyright (c) 2026 Merzlin`）一字未改；`AGENTS.md` 对应说明与状态快照同步。
+- **历史记录**：`docs/fork-deltas-archive.md`、`docs/INDEX.md` 与旧 PR 报告等历史文档保持原记录不改写（台账追加纪律），其中出现的旧账号链接仅为历史叙述；当前面向用户的界面与现行文档不再 @ 原作作者。
+- **验证**：全量构建通过（`cpp/CMakeLists.txt` 0.15.128）；十二套 QtTest **340 passed / 0 failed / 4 skipped**；`whale-pet-cpp --self-test` **124 PASS**；Python 作者账号相关测试通过；`ruff check pet tests` 通过；`scripts/ledger_index.py --check` 通过。未打包安装包、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

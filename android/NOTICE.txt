@@ -27,4 +27,4 @@ THIRD_PARTY_NOTICES.md (section 1), alongside this file.
 
 The complete Apache License 2.0 text is included as LICENSE-APACHE-2.0.txt.
 
-The DSH Pet application code in this APK is part of the PangBai-x/dsh-pet-indesktop repository and is licensed under AGPL-3.0-or-later from v4.4.82 onward. The complete AGPL license text is included in this APK's assets as LICENSE-AGPL-3.0.txt and the project NOTICE (including the upstream MIT notice of MerZlin/dsh-pet-indesktop) as NOTICE-PROJECT.txt.
+The DSH Pet application code in this APK is part of the PangBai-x/dsh-pet-indesktop repository and is licensed under AGPL-3.0-or-later from v4.4.82 onward. The complete AGPL license text is included in this APK's assets as LICENSE-AGPL-3.0.txt and the project NOTICE (including the original work's MIT notice) as NOTICE-PROJECT.txt.

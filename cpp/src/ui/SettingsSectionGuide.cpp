@@ -95,7 +95,7 @@ const struct {
     {QStringLiteral("关于鲸鱼娘 C++ 桌宠"),
      QStringLiteral("现在装的是哪个版本，以及项目主页。")},
     {QStringLiteral("作者账号"),
-     QStringLiteral("BiliBili、抖音与 GitHub（含原作者）。")},
+     QStringLiteral("机主的 BiliBili、抖音与 GitHub 账号。")},
     // 角色与素材（PacksPanel 里自建的两块，不走 SettingsDialog::makeCard）
     {QStringLiteral("已安装的角色包"),
      QStringLiteral("当前已经装好的角色素材，以及它们占用的空间。")},

@@ -3,7 +3,7 @@
 namespace pet::authors {
 
 QList<Account> accounts() {
-    // 4.4.61：账号为当前维护者；仅保留原作者 GitHub 一行并标注「原作者」（来源署名，MIT 许可）。
+    // 4.4.228：界面只展示机主三行；原作署名保留在 NOTICE / THIRD_PARTY_NOTICES，不再提供原作者账号链接。
     // 第二个 BiliBili 按机主口径留空——不占一行。抖音按机主要求不做链接。
     return {
         {QStringLiteral("BiliBili"), QStringLiteral("@367752855"),
@@ -11,8 +11,6 @@ QList<Account> accounts() {
         {QStringLiteral("抖音"), QStringLiteral("@64694387318"), QUrl(), QString()},
         {QStringLiteral("GitHub"), QStringLiteral("@PangBai-x"),
          QUrl(QStringLiteral("https://github.com/PangBai-x")), QString()},
-        {QStringLiteral("GitHub"), QStringLiteral("@MerZlin"),
-         QUrl(QStringLiteral("https://github.com/MerZlin")), QStringLiteral("原作者")},
     };
 }
 

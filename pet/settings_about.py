@@ -2,9 +2,10 @@
 """Read-only author information shown at the bottom of the Updates page.
 
 4.4.61：账号换成机主自己的（BiliBili 367752855 / 抖音 64694387318 / GitHub
-PangBai-x），第二个 BiliBili 留空不显示；上游只保留原作者的 GitHub（@MerZlin）
-并明确标注「原作者」。账号都做成可点击链接（点账号名或行尾外链按钮都打开主页）；
-抖音按机主要求**不做链接**——纯文本账号 + 复制按钮，不给外链按钮。
+PangBai-x），第二个 BiliBili 留空不显示。4.4.228：不再在界面展示原作者
+账号（署名保留在 NOTICE / THIRD_PARTY_NOTICES）。账号都做成可点击链接（点
+账号名或行尾外链按钮都打开主页）；抖音按机主要求**不做链接**——纯文本账号
++ 复制按钮，不给外链按钮。
 """
 from __future__ import annotations
 
@@ -17,14 +18,13 @@ from PySide6.QtWidgets import (
 from .context_menus.icons import vector_widget_icon
 from .settings_widgets import SettingsSection
 
-#: (平台, 显示账号, 主页链接, 标注)。标注非空时追加在平台名后（如「GitHub（原作者）」）。
+#: (平台, 显示账号, 主页链接, 标注)。标注非空时追加在平台名后；当前机主三行标注均为空。
 #: 第二个 BiliBili 按机主口径留空——不占一行。链接为空串表示该行不做链接
 #: （抖音：纯文本账号 + 复制按钮，不显示外链按钮）。
 AUTHOR_ACCOUNTS = (
     ("BiliBili", "@367752855", "https://space.bilibili.com/367752855", ""),
     ("抖音", "@64694387318", "", ""),
     ("GitHub", "@PangBai-x", "https://github.com/PangBai-x", ""),
-    ("GitHub", "@MerZlin", "https://github.com/MerZlin", "原作者"),
 )
 
 
