@@ -24,12 +24,12 @@ QString resolveDataDir(const QString &overrideDir) {
 #ifdef Q_OS_WIN
     const QString appdata = qEnvironmentVariable("APPDATA").trimmed();
     if (!appdata.isEmpty())
-        return QDir::cleanPath(QDir(appdata).filePath(QStringLiteral("dsh-pet-cpp")));
+        return QDir::cleanPath(QDir(appdata).filePath(QStringLiteral("dsh-pet-desktop-cpp")));
 #endif
     const QString fallback = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (!fallback.isEmpty())
         return QDir::cleanPath(fallback);
-    return QDir::cleanPath(QDir::home().filePath(QStringLiteral(".dsh-pet-cpp")));
+    return QDir::cleanPath(QDir::home().filePath(QStringLiteral(".dsh-pet-desktop-cpp")));
 }
 
 static bool looksLikeAssetsDir(const QString &dir) {

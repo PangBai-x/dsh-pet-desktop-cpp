@@ -1,7 +1,7 @@
 // 开机自启 Windows 实现（M4-T10-1，移植自旧 Python `pet/autostart.py`）。
 //
 // HKCU Run 注册表键（QSettings NativeFormat，无需管理员）。值名
-// `whale-pet-cpp` 按变体隔离：每个变体只管理自己的值，避免「关无 Chat 版
+// `dsh-pet-desktop-cpp` 按变体隔离：每个变体只管理自己的值，避免「关无 Chat 版
 // 把 Chat 版也关了」。命令按 C++ 运行形态：`cmd /c start "" /D "<exe目录>" "<exe>"`，
 // 先切工作目录再启动（HKCU Run 默认工作目录可能是 System32 等不可写目录）。
 
@@ -21,9 +21,9 @@ const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const QString kRunKeyQt = QStringLiteral(
     "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 // 当前 C++ 变体自己的值名（与旧 Python 变体互不覆盖）。
-const QString kValueName = QStringLiteral("whale-pet-cpp");
+const QString kValueName = QStringLiteral("dsh-pet-desktop-cpp");
 // 历史/各变体可能写入过的值名；仅用于启动时清理「指向已不存在路径」的失效项，
-// 不影响其他仍有效的变体自启（含上游 dsh-pet-standalone* 与 fork whale-pet-*）。
+// 不影响其他仍有效的变体自启（含上游 dsh-pet-standalone* 与旧 fork whale-pet-*）。
 const QStringList kKnownValueNames = {
     QStringLiteral("dsh-pet-standalone"),
     QStringLiteral("dsh-pet-standalone-webm"),

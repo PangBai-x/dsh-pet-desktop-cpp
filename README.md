@@ -1,12 +1,12 @@
-# dsh-pet-indesktop
+# dsh-pet-desktop-cpp
 
 <p align="center">
-  <a href="https://github.com/PangBai-x/dsh-pet-indesktop/releases"><img alt="版本" src="https://img.shields.io/github/v/release/PangBai-x/dsh-pet-indesktop?label=%E7%89%88%E6%9C%AC&color=blue"></a>
-  <a href="https://github.com/PangBai-x/dsh-pet-indesktop/releases"><img alt="总下载" src="https://img.shields.io/github/downloads/PangBai-x/dsh-pet-indesktop/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=brightgreen"></a>
-  <a href="https://github.com/PangBai-x/dsh-pet-indesktop"><img alt="Stars" src="https://img.shields.io/github/stars/PangBai-x/dsh-pet-indesktop?style=social"></a>
-  <a href="https://github.com/PangBai-x/dsh-pet-indesktop/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/PangBai-x/dsh-pet-indesktop?color=orange"></a>
-  <a href="https://github.com/PangBai-x/dsh-pet-indesktop"><img alt="Repo size" src="https://img.shields.io/github/repo-size/PangBai-x/dsh-pet-indesktop"></a>
-  <a href="https://github.com/PangBai-x/dsh-pet-indesktop/issues"><img alt="Issues" src="https://img.shields.io/github/issues/PangBai-x/dsh-pet-indesktop"></a>
+  <a href="https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases"><img alt="版本" src="https://img.shields.io/github/v/release/PangBai-x/dsh-pet-desktop-cpp?label=%E7%89%88%E6%9C%AC&color=blue"></a>
+  <a href="https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases"><img alt="总下载" src="https://img.shields.io/github/downloads/PangBai-x/dsh-pet-desktop-cpp/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=brightgreen"></a>
+  <a href="https://github.com/PangBai-x/dsh-pet-desktop-cpp"><img alt="Stars" src="https://img.shields.io/github/stars/PangBai-x/dsh-pet-desktop-cpp?style=social"></a>
+  <a href="https://github.com/PangBai-x/dsh-pet-desktop-cpp/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/PangBai-x/dsh-pet-desktop-cpp?color=orange"></a>
+  <a href="https://github.com/PangBai-x/dsh-pet-desktop-cpp"><img alt="Repo size" src="https://img.shields.io/github/repo-size/PangBai-x/dsh-pet-desktop-cpp"></a>
+  <a href="https://github.com/PangBai-x/dsh-pet-desktop-cpp/issues"><img alt="Issues" src="https://img.shields.io/github/issues/PangBai-x/dsh-pet-desktop-cpp"></a>
   <img alt="平台" src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%7C%20macOS%20%7C%20Linux-8A2BE2">
   <img alt="动画素材" src="https://img.shields.io/badge/%E5%8A%A8%E7%94%BB-dynamic%20animations-ff69b4">
 </p>
@@ -40,7 +40,7 @@
 
 > 本节为旧版 Python 发行物的历史下载说明；当前主线 C++ 版（`cpp/`）的构建与安装包生成见 [`cpp/README.md`](cpp/README.md) 与 `cpp/scripts/package_windows.py`。
 
-正式发布时请以 [Releases](https://github.com/PangBai-x/dsh-pet-indesktop/releases) 页面实际上传的文件为准。当前推荐下载的 Windows 产物如下：
+正式发布时请以 [Releases](https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases) 页面实际上传的文件为准。当前推荐下载的 Windows 产物如下：
 
 | 版本 | 安装包（setup.exe） | 绿色版（zip） | 适合场景 |
 |---|---|---|---|
@@ -53,7 +53,7 @@
 
 > 2026-12-18 起三端只发布 Chat 版（`webm-chat`）：无 Chat 版已删除，不再构建或发布。
 >
-> **macOS（Apple Silicon）**：产物为 `dsh-pet-standalone-webm-chat-macos-arm64.zip`（onedir .app），随 [Releases](https://github.com/PangBai-x/dsh-pet-indesktop/releases) 一同发布，从该页面下载即可；首次打开步骤见下文「macOS（Apple Silicon）」。
+> **macOS（Apple Silicon）**：产物为 `dsh-pet-standalone-webm-chat-macos-arm64.zip`（onedir .app），随 [Releases](https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases) 一同发布，从该页面下载即可；首次打开步骤见下文「macOS（Apple Silicon）」。
 >
 > **更早历史版本**：原作分叉点之前（v4.4.0 及更早，含 v4.3.x 整条发布线）的正式发布在本项目**不提供**；本项目只维护当前 C++ 主线与本仓库发布。
 >
@@ -96,7 +96,7 @@ Android 原生悬浮桌宠已提供本地测试版构建入口，支持 Android 
 
 ### macOS（Apple Silicon）
 
-1. **获取**：到 [Releases](https://github.com/PangBai-x/dsh-pet-indesktop/releases) 页面，在对应版本的 Assets 里下载 `dsh-pet-standalone-webm-chat-macos-arm64.zip`。若你手上的版本没有附 macOS 产物，请到 [Issues](https://github.com/PangBai-x/dsh-pet-indesktop/issues) 反馈——**不要自己去 Actions 页面点构建**，那是维护者发布流程的一部分。
+1. **获取**：到 [Releases](https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases) 页面，在对应版本的 Assets 里下载 `dsh-pet-standalone-webm-chat-macos-arm64.zip`。若你手上的版本没有附 macOS 产物，请到 [Issues](https://github.com/PangBai-x/dsh-pet-desktop-cpp/issues) 反馈——**不要自己去 Actions 页面点构建**，那是维护者发布流程的一部分。
 2. **解压**：得到 `dsh-pet-standalone-webm-chat.app`，可拖入「应用程序」文件夹。
 3. **首次打开**：应用未签名（ad-hoc codesign），Gatekeeper 会拦截——**右键 .app → 打开**，或终端执行：
    ```bash
@@ -111,7 +111,7 @@ Android 原生悬浮桌宠已提供本地测试版构建入口，支持 Android 
 
 ### Linux（x86_64）
 
-1. **获取**：到 [Releases](https://github.com/PangBai-x/dsh-pet-indesktop/releases) 页面，在对应版本的 Assets 里下载 `dsh-pet-standalone-webm-chat-linux-x86_64.zip`。若你手上的版本没有附 Linux 产物，请到 [Issues](https://github.com/PangBai-x/dsh-pet-indesktop/issues) 反馈——**不要自己去 Actions 页面点构建**，那是维护者发布流程的一部分。
+1. **获取**：到 [Releases](https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases) 页面，在对应版本的 Assets 里下载 `dsh-pet-standalone-webm-chat-linux-x86_64.zip`。若你手上的版本没有附 Linux 产物，请到 [Issues](https://github.com/PangBai-x/dsh-pet-desktop-cpp/issues) 反馈——**不要自己去 Actions 页面点构建**，那是维护者发布流程的一部分。
 2. **解压**：得到 `dsh-pet-standalone-webm-chat/` 目录，运行其中的同名二进制：
    ```bash
    unzip dsh-pet-standalone-webm-chat-linux-x86_64.zip
@@ -646,7 +646,7 @@ assets/characters/<character_id>/manifest.json
 
 ## 反馈与求助
 
-- **报告问题 / 提建议**：[GitHub Issues](https://github.com/PangBai-x/dsh-pet-indesktop/issues)。请附上版本号（「设置」侧栏底部与「设置 → 更新」都会显示当前版本）、系统与桌面环境、复现步骤；能附日志更好——日志是数据目录下的 `pet.log`（位置见 [数据目录](#数据目录)），提交前请扫一眼其中不含 API Key 等隐私内容（程序本身不会把 Key 写进日志）。
+- **报告问题 / 提建议**：[GitHub Issues](https://github.com/PangBai-x/dsh-pet-desktop-cpp/issues)。请附上版本号（「设置」侧栏底部与「设置 → 更新」都会显示当前版本）、系统与桌面环境、复现步骤；能附日志更好——日志是数据目录下的 `pet.log`（位置见 [数据目录](#数据目录)），提交前请扫一眼其中不含 API Key 等隐私内容（程序本身不会把 Key 写进日志）。
 - **备用下载渠道**：右键菜单 / 托盘菜单的「更新 / 帮助」下有「检查更新」「GitHub 项目页」「夸克网盘下载」（Windows 备用渠道）。
 - **先自查这三处**：[已知限制](#已知限制)、[AI 对话的常见错误码](#常见错误码说明)、[安装常见问题](#windows安装包setupexe)（找不到桌宠、自启不生效）。
 - **联网功能异常**（歌词取不到、语音不出声、更新检查失败）先看 [`docs/NETWORK-PROXY-AND-VPN-2026-09-22.md`](docs/NETWORK-PROXY-AND-VPN-2026-09-22.md)：系统代理 / VPN 对不同功能的影响不一样，文档里有 30 秒排查法。

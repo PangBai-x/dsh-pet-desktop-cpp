@@ -5,8 +5,8 @@
 ; 本文件不需要随版本改动。
 ; 编码约定与旧 Python 安装包一致：UTF-8 BOM + CRLF。
 
-#define MyAppNameEn "whale-pet-cpp"
-#define MyAppExeName "whale-pet-cpp.exe"
+#define MyAppNameEn "dsh-pet-desktop-cpp"
+#define MyAppExeName "dsh-pet-desktop-cpp.exe"
 #ifndef MyAppVersion
 #define MyAppVersion "0.0.0"
 #endif
@@ -15,7 +15,7 @@
 AppId={{4666F451-B2F2-4A32-ABCF-A66DE6BA1841}
 AppName={#MyAppNameEn}
 AppVersion={#MyAppVersion}
-AppVerName=whale-pet-cpp {#MyAppVersion}
+AppVerName=dsh-pet-desktop-cpp {#MyAppVersion}
 DefaultDirName={localappdata}\Programs\{#MyAppNameEn}
 DefaultGroupName={#MyAppNameEn}
 ; 按用户安装（不需要管理员权限），与桌宠个人软件定位一致。
@@ -72,14 +72,14 @@ begin
   Result := True;
   if not IsProcessRunning(ExeName) then
     exit;
-  Log('whale-pet-cpp: running instance detected, stopping: ' + ExeName);
+  Log('dsh-pet-desktop-cpp: running instance detected, stopping: ' + ExeName);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM "' + ExeName + '"',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   for Attempt := 1 to 20 do
   begin
     if not IsProcessRunning(ExeName) then
     begin
-      Log('whale-pet-cpp: running instance stopped');
+      Log('dsh-pet-desktop-cpp: running instance stopped');
       exit;
     end;
     Sleep(250);
@@ -89,7 +89,7 @@ begin
   Sleep(500);
   if IsProcessRunning(ExeName) then
   begin
-    Log('whale-pet-cpp: could not stop running instance: ' + ExeName);
+    Log('dsh-pet-desktop-cpp: could not stop running instance: ' + ExeName);
     Result := False;
   end;
 end;
@@ -142,7 +142,7 @@ begin
   CleanupExe := ExpandConstant('{app}\{#MyAppExeName}');
   if not FileExists(CleanupExe) then
   begin
-    Log('whale-pet-cpp uninstall cleanup skipped: executable not found: ' + CleanupExe);
+    Log('dsh-pet-desktop-cpp uninstall cleanup skipped: executable not found: ' + CleanupExe);
     exit;
   end;
 
@@ -163,12 +163,12 @@ begin
   if Purge then
   begin
     CleanupArgs := '--uninstall-cleanup --purge';
-    Log('whale-pet-cpp uninstall: personal data will NOT be kept (purge mode)');
+    Log('dsh-pet-desktop-cpp uninstall: personal data will NOT be kept (purge mode)');
   end
   else
   begin
     CleanupArgs := '--uninstall-cleanup';
-    Log('whale-pet-cpp uninstall: personal data will be kept');
+    Log('dsh-pet-desktop-cpp uninstall: personal data will be kept');
   end;
 
   WorkDir := ExpandConstant('{%TEMP}');
@@ -178,10 +178,10 @@ begin
           SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     if ResultCode = 0 then
-      Log('whale-pet-cpp uninstall cleanup finished (exit 0)')
+      Log('dsh-pet-desktop-cpp uninstall cleanup finished (exit 0)')
     else
     begin
-      Log('whale-pet-cpp uninstall cleanup failed for some steps (exit '
+      Log('dsh-pet-desktop-cpp uninstall cleanup failed for some steps (exit '
         + IntToStr(ResultCode) + ')');
       SuppressibleMsgBox('桌宠卸载清理未完全成功（退出码 '
         + IntToStr(ResultCode) + '）。开机自启、Claude hooks、DSH 桥接插件、'
@@ -192,7 +192,7 @@ begin
   end
   else
   begin
-    Log('whale-pet-cpp uninstall cleanup could not start: ' + SysErrorMessage(ResultCode));
+    Log('dsh-pet-desktop-cpp uninstall cleanup could not start: ' + SysErrorMessage(ResultCode));
     SuppressibleMsgBox('无法运行桌宠卸载清理程序：'
       + SysErrorMessage(ResultCode), mbError, MB_OK, IDOK);
   end;

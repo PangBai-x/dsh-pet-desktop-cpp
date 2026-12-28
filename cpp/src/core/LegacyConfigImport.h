@@ -12,7 +12,7 @@ namespace pet {
 
 /// 旧 Python 版 `config.json` 一次性导入（M4-T8）。
 ///
-/// 背景：C++ 版数据目录 `%APPDATA%/dsh-pet-cpp`（`cpp-config.json`）与旧版分目录并存；
+/// 背景：C++ 版数据目录 `%APPDATA%/dsh-pet-desktop-cpp`（`cpp-config.json`）与旧版分目录并存；
 /// 首次启动（`cpp-config.json` 尚不存在）时把旧版配置里的**非 LLM 功能键**按同名键
 /// 导入（键名与形状 M0 起就与旧 `config.json` 同形）。红线边界：
 /// - 档 / 绑定 / 记忆 / 模型等 AI 配置**不导入**（记忆 owner 是 DSH，红线 1/2/8；

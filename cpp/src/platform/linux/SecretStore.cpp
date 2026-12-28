@@ -1,6 +1,6 @@
 // 截图翻译凭据 Linux 实现（M4-T70）：libsecret / Secret Service（动态解析
 // libsecret-1.so.0，无编译期开发包依赖）。schema 以 service + ref 双属性定位，
-// 与 Windows Credential Manager 共用 service 名 `whale-pet-standalone`。
+// 与 Windows Credential Manager 共用 service 名 `dsh-pet-desktop-cpp`。
 // 无 D-Bus 会话 / 无 libsecret / 锁失败时退化为进程内内存兜底，
 // writeSecret 返回 false（设置页如实显示「仅在本次运行有效」），绝不假装已持久化。
 #include "platform/SecretStore.h"

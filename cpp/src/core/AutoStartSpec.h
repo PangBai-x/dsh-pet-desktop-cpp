@@ -8,9 +8,9 @@ namespace pet::autostart {
 /// Linux / macOS 开机自启配置文件的可移植规格生成（M4-T64）。
 /// 纯文本生成，不触碰系统；平台目录里的 AutoStart.cpp 负责落盘与 launchctl。
 
-inline constexpr char kDesktopId[] = "whale-pet-cpp.desktop";
-inline constexpr char kLaunchAgentLabel[] = "com.dsh-pet.whale-pet-cpp";
-inline constexpr char kLaunchAgentId[] = "com.dsh-pet.whale-pet-cpp.plist";
+inline constexpr char kDesktopId[] = "dsh-pet-desktop-cpp.desktop";
+inline constexpr char kLaunchAgentLabel[] = "com.dsh-pet.dsh-pet-desktop-cpp";
+inline constexpr char kLaunchAgentId[] = "com.dsh-pet.dsh-pet-desktop-cpp.plist";
 
 /// 旧版/历史自启项文件名（cleanupStaleEntries 只清理指向失效路径的已知项）。
 const QStringList &staleDesktopIds();

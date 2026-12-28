@@ -8,7 +8,7 @@
   3. `resources/rapidocr_models` 随包拷到 `deploy/resources/rapidocr_models`
      （exe 旁，`OcrService` 首选解析位），生成并校验 `SHA256SUMS`；
   4. 部署目录真实平台 `--self-test` 冒烟（要求 exit 0）；
-  5. Inno Setup（ISCC）编译安装包 → `cpp/build/package/whale-pet-cpp-<ver>-setup.exe`
+  5. Inno Setup（ISCC）编译安装包 → `cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe`
      （版本取自 cpp/CMakeLists.txt 的 project VERSION，经 /DMyAppVersion 注入）。
 
 用法：
@@ -85,7 +85,7 @@ def step_windeployqt(qt_bin: Path) -> None:
     run([
         qt_bin / "windeployqt.exe", "--release", "--no-translations",
         "--no-system-d3d-compiler", "--no-opengl-sw", "--dir", DEPLOY,
-        RELEASE / "whale-pet-cpp.exe",
+        RELEASE / "dsh-pet-desktop-cpp.exe",
     ])
     # Qt6::Sql 的 QSQLITE 驱动（OpenCode 只读事件库）：windeployqt 默认不随 exe 复制。
     sqlite_src = qt_bin.parent / "plugins" / "sqldrivers" / "qsqlite.dll"
@@ -99,7 +99,7 @@ def step_windeployqt(qt_bin: Path) -> None:
 
 def step_files(ffmpeg_root: Path, onnx_extract: Path) -> None:
     DEPLOY.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(RELEASE / "whale-pet-cpp.exe", DEPLOY / "whale-pet-cpp.exe")
+    shutil.copy2(RELEASE / "dsh-pet-desktop-cpp.exe", DEPLOY / "dsh-pet-desktop-cpp.exe")
     for name in FFMPEG_DLLS + ONNX_DLLS:
         src = RELEASE / name
         if not src.exists():
@@ -213,7 +213,7 @@ def step_assets() -> None:
 
 
 def step_selftest() -> None:
-    exe = DEPLOY / "whale-pet-cpp.exe"
+    exe = DEPLOY / "dsh-pet-desktop-cpp.exe"
     import tempfile
     with tempfile.TemporaryDirectory(prefix="pet-pkg-") as tmp:
         env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
@@ -231,9 +231,9 @@ def step_selftest() -> None:
 def step_installer(iscc: Path, version: str) -> Path:
     if not iscc.exists():
         die(f"ISCC 不存在：{iscc}（或用 --skip-installer 跳过安装包）")
-    iss = CPP_ROOT / "packaging" / "whale-pet-cpp.iss"
+    iss = CPP_ROOT / "packaging" / "dsh-pet-desktop-cpp.iss"
     run([iscc, f"/DMyAppVersion={version}", str(iss)])
-    out = BUILD / "package" / f"whale-pet-cpp-{version}-setup.exe"
+    out = BUILD / "package" / f"dsh-pet-desktop-cpp-{version}-setup.exe"
     if not out.exists():
         die(f"ISCC 成功但找不到安装包：{out}")
     return out
@@ -249,8 +249,8 @@ def main() -> None:
                     help="只组装 deploy（含模型与自检），不出安装包")
     args = ap.parse_args()
 
-    if not (RELEASE / "whale-pet-cpp.exe").exists():
-        die(f"先编译：{RELEASE / 'whale-pet-cpp.exe'} 不存在")
+    if not (RELEASE / "dsh-pet-desktop-cpp.exe").exists():
+        die(f"先编译：{RELEASE / 'dsh-pet-desktop-cpp.exe'} 不存在")
     version = read_cmake_version()
     print(f"[package] 版本 {version}")
 

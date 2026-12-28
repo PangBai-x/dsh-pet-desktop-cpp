@@ -2322,7 +2322,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.0"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.1"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -3306,29 +3306,29 @@ void TestCore::updaterVersionAndTrust() {
 
     // 资产 URL 信任：本仓库 https 直链放行；上游仓库/非 https/CDN 直链拒绝
     QVERIFY(pet::Updater::isTrustedAssetUrl(QStringLiteral(
-        "https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/v0.13.1/x.exe")));
+        "https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/v0.13.1/x.exe")));
     QVERIFY(!pet::Updater::isTrustedAssetUrl(QStringLiteral(
         "https://github.com/MerZlin/dsh-pet-indesktop/releases/download/v0.13.1/x.exe")));
     QVERIFY(!pet::Updater::isTrustedAssetUrl(QStringLiteral(
-        "http://github.com/PangBai-x/dsh-pet-indesktop/x.exe")));
+        "http://github.com/PangBai-x/dsh-pet-desktop-cpp/x.exe")));
     QVERIFY(!pet::Updater::isTrustedAssetUrl(QStringLiteral(
-        "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/x.exe")));
+        "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/x.exe")));
 
     // M4-T41：发布页归属校验（https + 本仓库路径）。
     QVERIFY(pet::Updater::isTrustedPageUrl(QStringLiteral(
-        "https://github.com/PangBai-x/dsh-pet-indesktop/releases/tag/v0.13.1")));
+        "https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/tag/v0.13.1")));
     QVERIFY(pet::Updater::isTrustedPageUrl(QStringLiteral(
-        "https://github.com/PangBai-x/dsh-pet-indesktop")));
+        "https://github.com/PangBai-x/dsh-pet-desktop-cpp")));
     QVERIFY(!pet::Updater::isTrustedPageUrl(QStringLiteral(
         "https://github.com/MerZlin/dsh-pet-indesktop/releases/tag/v4.4.0")));
     QVERIFY(!pet::Updater::isTrustedPageUrl(QStringLiteral(
-        "http://github.com/PangBai-x/dsh-pet-indesktop/releases")));
+        "http://github.com/PangBai-x/dsh-pet-desktop-cpp/releases")));
     QVERIFY(!pet::Updater::isTrustedPageUrl(QString()));
 
     // M4-T77：多镜像解析（url / urls / mirrors / browser_download_url）。
     const QJsonObject mirrors = QJsonDocument::fromJson(
-        R"({"url":"https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/v1/a.exe",
-            "urls":["https://mirror.example/a.exe","https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/v1/a.exe"],
+        R"({"url":"https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/v1/a.exe",
+            "urls":["https://mirror.example/a.exe","https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/v1/a.exe"],
             "mirrors":["https://mirror2.example/a.exe"]})").object();
     const QStringList gotUrls = pet::Updater::parseAssetUrls(mirrors);
     QCOMPARE(gotUrls.size(), 3);
@@ -3401,7 +3401,7 @@ void TestCore::updaterVersionAndTrust() {
 }
 
 void TestCore::autoStartRoundTrip() {
-    // 真实 HKCU 往返（值名 whale-pet-cpp 是本变体自己的，测完清除不影响旧变体）。
+    // 真实 HKCU 往返（值名 dsh-pet-desktop-cpp 是本变体自己的，测完清除不影响旧变体）。
     const bool wasEnabled = pet::AutoStart::isEnabled();
     if (wasEnabled)
         QVERIFY(pet::AutoStart::disable());
@@ -9033,11 +9033,11 @@ void TestCore::packRegistryParseAndTrust() {
     using namespace pet::packreg;
     // 可信 URL 白名单。
     QVERIFY(isTrustedPackUrl(QStringLiteral(
-        "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/packs-index.json")));
+        "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/packs-index.json")));
     QVERIFY(isTrustedPackUrl(QStringLiteral(
-        "https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/assets-v1/a.zip")));
+        "https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/assets-v1/a.zip")));
     QVERIFY(!isTrustedPackUrl(QStringLiteral(
-        "http://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/packs-index.json")));
+        "http://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/packs-index.json")));
     QVERIFY(!isTrustedPackUrl(QStringLiteral("https://evil.example.com/a.zip")));
     QVERIFY(!isTrustedPackUrl(QStringLiteral(
         "https://github.com/Other/repo/releases/download/v1/a.zip")));
@@ -9060,7 +9060,7 @@ void TestCore::packRegistryParseAndTrust() {
     const QJsonObject part{
         {QStringLiteral("name"), QStringLiteral("core")},
         {QStringLiteral("urls"), QJsonArray{QStringLiteral(
-            "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/pack.zip")}},
+            "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/pack.zip")}},
         {QStringLiteral("bytes"), 1024},
         {QStringLiteral("sha256"), QString::fromLatin1(sha)},
         {QStringLiteral("unpacked_bytes"), 2048},
@@ -9189,7 +9189,7 @@ void TestCore::packInstallDownloadVerifyAndUse() {
     const QByteArray digest = QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
     const PackPart part{
         QStringLiteral("core"),
-        {QStringLiteral("https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/p.zip")},
+        {QStringLiteral("https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/p.zip")},
         body.size(), QString::fromLatin1(digest), 0, QStringLiteral("鲸鱼娘.p.zip"), 1};
     const QString dlDir = QDir(tmp.path()).filePath(QStringLiteral("dl"));
     int calls = 0;
@@ -9783,7 +9783,7 @@ void TestCore::packsPanelWholePackAndLocalInstall() {
         PackPart part;
         part.name = QStringLiteral("full");
         part.urls = {QStringLiteral(
-            "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/x.zip")};
+            "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/x.zip")};
         part.bytes = zipBytes.size();
         part.sha256 = QString::fromLatin1(
             QCryptographicHash::hash(zipBytes, QCryptographicHash::Sha256).toHex());
@@ -10549,11 +10549,11 @@ void TestCore::runElevatedDecisionAndSettings() {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
     const QString cfgPath = QDir(tmp.path()).filePath(QStringLiteral("cpp-config.json"));
-    const QStringList argv{QStringLiteral("whale-pet-cpp.exe")};
+    const QStringList argv{QStringLiteral("dsh-pet-desktop-cpp.exe")};
     QVERIFY(!elevation::shouldRelaunchElevated(cfgPath, argv, false, false));  // 非 Windows
     QVERIFY(!elevation::shouldRelaunchElevated(cfgPath, argv, true, true));    // 已提权
     QVERIFY(!elevation::shouldRelaunchElevated(cfgPath, argv, false, true));   // 无配置
-    const QStringList flagged{QStringLiteral("whale-pet-cpp.exe"), Elevation::kAttemptFlag};
+    const QStringList flagged{QStringLiteral("dsh-pet-desktop-cpp.exe"), Elevation::kAttemptFlag};
     QVERIFY(!elevation::shouldRelaunchElevated(cfgPath, flagged, false, true));  // 防环标记
 
     QFile f(cfgPath);
@@ -12028,7 +12028,7 @@ void TestCore::collisionSettingsAndStreamCaptureMode() {
 void TestCore::posixAutostartAndAudioHelpers() {
     using namespace pet;
     // 1) XDG .desktop 规格与解析
-    const QString exe = QStringLiteral("C:/Program Files/Whale/whale-pet-cpp.exe");
+    const QString exe = QStringLiteral("C:/Program Files/Whale/dsh-pet-desktop-cpp.exe");
     const QString desktop = autostart::xdgDesktopContent(exe);
     QVERIFY(desktop.contains(QStringLiteral("[Desktop Entry]")));
     QVERIFY(desktop.contains(QStringLiteral("Type=Application")));
@@ -12278,12 +12278,12 @@ void TestCore::posixPlatformMapping() {
     QCOMPARE(posixaudio::macInputFormat(8000, 2).bytesPerFrame, 4u);
 
     // POSIX 凭据 service/target 与 Windows 同口径。
-    QCOMPARE(posixsecret::serviceName(), QStringLiteral("whale-pet-standalone"));
+    QCOMPARE(posixsecret::serviceName(), QStringLiteral("dsh-pet-desktop-cpp"));
     QCOMPARE(posixsecret::keyringTarget(QStringLiteral("translate.demo.secret")),
-             QStringLiteral("whale-pet-standalone:translate.demo.secret"));
+             QStringLiteral("dsh-pet-desktop-cpp:translate.demo.secret"));
     QVERIFY(posixsecret::keyringTarget(QString{}).isEmpty());
     QCOMPARE(posixsecret::schemaAttributePairs(QStringLiteral("r")),
-             QStringList({QStringLiteral("service"), QStringLiteral("whale-pet-standalone"),
+             QStringList({QStringLiteral("service"), QStringLiteral("dsh-pet-desktop-cpp"),
                           QStringLiteral("ref"), QStringLiteral("r")}));
 }
 
@@ -14037,10 +14037,10 @@ void TestCore::settingsProcessIsolationContract() {
         file.write(R"({"run_elevated":true})");
     }
     QVERIFY(!elevation::shouldRelaunchElevated(
-        cfgPath, QStringList{QStringLiteral("whale-pet-cpp.exe"), QStringLiteral("--settings")},
+        cfgPath, QStringList{QStringLiteral("dsh-pet-desktop-cpp.exe"), QStringLiteral("--settings")},
         false, true));
     QVERIFY(elevation::shouldRelaunchElevated(
-        cfgPath, QStringList{QStringLiteral("whale-pet-cpp.exe")}, false, true));
+        cfgPath, QStringList{QStringLiteral("dsh-pet-desktop-cpp.exe")}, false, true));
 }
 
 void TestCore::settingsSearchAliasesNoDuplicatesAndCoverage() {

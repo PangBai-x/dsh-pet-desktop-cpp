@@ -8,7 +8,7 @@ namespace pet::posixsecret {
 /// Linux(libsecret) / macOS(Keychain) 凭据存储的纯口径 helper（M4-T70）。
 /// 与 Windows Credential Manager 共用 service 名，方便跨变体读取旧密钥。
 
-/// 统一服务名 `whale-pet-standalone`。
+/// 统一服务名 `dsh-pet-desktop-cpp`。
 QString serviceName();
 
 /// `<service>:<ref>` 形态的条目名（与 Windows Credential Manager TargetName 一致）。

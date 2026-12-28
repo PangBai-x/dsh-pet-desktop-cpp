@@ -33,7 +33,7 @@ struct Options {
     QString homeDir;
     bool purge = false;
 
-    /// 只有该函数返回 true 才允许 --purge 删除 dataDir（默认仅允许 dsh-pet-cpp）。
+    /// 只有该函数返回 true 才允许 --purge 删除 dataDir（默认仅允许 dsh-pet-desktop-cpp）。
     std::function<bool(const QString &)> dataDirGuard;
 
     std::function<bool()> disableAutoStart;

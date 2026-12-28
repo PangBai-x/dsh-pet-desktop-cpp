@@ -34,7 +34,7 @@ struct ReleaseInfo {
 /// 后退出桌宠。
 ///
 /// 安全口径（与 Python 版一致）：更新资产 URL 只认 `https://github.com/
-/// PangBai-x/dsh-pet-indesktop/`；「打开下载页」只认本仓库 html_url——CDN
+/// PangBai-x/dsh-pet-desktop-cpp/`；「打开下载页」只认本仓库 html_url——CDN
 /// 旧清单里的上游地址一律回本仓库 Releases 页，防止把 fork 换回上游。
 class Updater : public QObject {
     Q_OBJECT

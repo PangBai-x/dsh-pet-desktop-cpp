@@ -8,7 +8,7 @@
 ///
 /// 密钥纪律：**绝不进 config.json**——只存系统钥匙串：
 /// - Windows：Credential Manager（CredWriteW/CredReadW/CredDeleteW，advapi32），
-///   条目名 `whale-pet-standalone:<ref>`（与旧 Python keyring 的
+///   条目名 `dsh-pet-desktop-cpp:<ref>`（与旧 Python keyring 的
 ///   `service:username` 形态一致，旧版存过的密钥可以直接读出来）；
 /// - Linux：libsecret / Secret Service（动态解析 libsecret-1.so.0，无 D-Bus 时
 ///   退化为内存兜底）；
@@ -24,7 +24,7 @@ QString secretRefFor(const QString &instanceId);
 
 /// DSH 连接口令的钥匙串引用名（M4-T77）：与旧 Python
 /// `pet/chat/models.py::DSH_TOKEN_REF = "dsh/token"` 一致，两版共用
-/// Windows 凭据管理器条目 `whale-pet-standalone:dsh/token`（旧版已迁进钥匙串的
+/// Windows 凭据管理器条目 `dsh-pet-desktop-cpp:dsh/token`（旧版已迁进钥匙串的
 /// 口令可被 C++ 直接读出，不再明文落 cpp-config.json）。
 /// 测试可用 PET_CPP_DSH_TOKEN_REF 隔离到临时条目。
 inline QString dshTokenRef() {

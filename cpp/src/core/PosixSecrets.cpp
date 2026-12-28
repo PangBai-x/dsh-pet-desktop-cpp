@@ -8,7 +8,7 @@
 
 namespace pet::posixsecret {
 
-QString serviceName() { return QStringLiteral("whale-pet-standalone"); }
+QString serviceName() { return QStringLiteral("dsh-pet-desktop-cpp"); }
 
 QString keyringTarget(const QString &ref) {
     if (ref.trimmed().isEmpty())

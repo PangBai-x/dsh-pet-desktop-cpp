@@ -1,5 +1,5 @@
-dsh-pet-indesktop（Whale Pet）/ 基于原作作品用 C++ 重构的鲸鱼娘桌宠
-Copyright (C) 2026 PangBai-x <https://github.com/PangBai-x/dsh-pet-indesktop>
+dsh-pet-desktop-cpp（鲸鱼娘桌宠）/ 基于原作作品用 C++ 重构的桌面宠物
+Copyright (C) 2026 PangBai-x <https://github.com/PangBai-x/dsh-pet-desktop-cpp>
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as published by
@@ -18,7 +18,7 @@ Additional attribution terms (GNU AGPL-3.0 section 7(b)):
 Any redistribution or derivative work must retain this NOTICE, the original
 copyright notices (including the MIT notice below), and a clear
 attribution to "PangBai-x/dsh-pet-indesktop"
-(https://github.com/PangBai-x/dsh-pet-indesktop) in its documentation or
+(https://github.com/PangBai-x/dsh-pet-indesktop — renamed to https://github.com/PangBai-x/dsh-pet-desktop-cpp) in its documentation or
 about/credits section. This attribution requirement does not restrict the
 rights granted by the AGPL beyond preserving notices and attributions.
 

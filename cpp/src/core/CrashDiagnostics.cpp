@@ -108,7 +108,7 @@ void writeCrashReport(const char *reason, quint64 address, void **frames, int fr
 #endif
     if (fd < 0)
         return;
-    writeStr(fd, "=== whale-pet-cpp crash report ===\n");
+    writeStr(fd, "=== dsh-pet-desktop-cpp crash report ===\n");
     writeStr(fd, "timestamp_epoch=");
     writeDec(fd, static_cast<quint64>(std::time(nullptr)));
     writeStr(fd, "\npid=");
@@ -237,7 +237,7 @@ void installHandlers(const QString &dataDir) {
         ::open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
 #endif
     if (fd >= 0) {
-        writeStr(fd, "=== whale-pet-cpp crash diagnostics start ===\n");
+        writeStr(fd, "=== dsh-pet-desktop-cpp crash diagnostics start ===\n");
 #ifdef Q_OS_WIN
         _close(fd);
 #else

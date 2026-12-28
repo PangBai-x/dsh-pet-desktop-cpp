@@ -1,6 +1,6 @@
 // 截图翻译凭据 Windows 实现（M4-T20）：Credential Manager（advapi32）。
 //
-// 条目名 `whale-pet-standalone:<ref>`（旧 Python keyring 的 service:username
+// 条目名 `dsh-pet-desktop-cpp:<ref>`（旧 Python keyring 的 service:username
 // 形态），凭据值按 UTF-16LE 存 Blob——与 keyring 写出的形态一致，旧版存过的
 // 密钥可以直接读出；读的时候再兜底试一次裸 ref（其他工具可能这么写）。
 //
@@ -20,7 +20,7 @@
 namespace pet::secret {
 namespace {
 
-const wchar_t kService[] = L"whale-pet-standalone";
+const wchar_t kService[] = L"dsh-pet-desktop-cpp";
 
 QString targetName(const QString &ref) {
     return QString::fromWCharArray(kService) + QStringLiteral(":") + ref;

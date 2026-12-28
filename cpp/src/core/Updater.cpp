@@ -28,13 +28,13 @@ namespace pet {
 
 namespace {
 
-const QString kUpdateRepo = QStringLiteral("PangBai-x/dsh-pet-indesktop");
+const QString kUpdateRepo = QStringLiteral("PangBai-x/dsh-pet-desktop-cpp");
 const QString kUpdateRepoUrl = QStringLiteral("https://github.com/") + kUpdateRepo;
 const QString kReleaseApi =
     QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(kUpdateRepo);
 // C++ 变体安装包资产名优先，旧 Python 变体名兼容一版（未发布时显式「没有可用安装包」）。
 const QStringList kInstallerNames = {
-    QStringLiteral("whale-pet-cpp-setup.exe"),
+    QStringLiteral("dsh-pet-desktop-cpp-setup.exe"),
     // M4-T77：不再兜底旧 Python 安装包名，避免把 Python 版静默装进 C++ 目录。
 };
 constexpr int kNotesLimit = 200;
@@ -159,7 +159,7 @@ void Updater::checkForUpdate() {
 void Updater::fetchGithubApi() {
     QNetworkRequest request(kReleaseApi);
     request.setRawHeader("accept", "application/vnd.github+json");
-    request.setRawHeader("user-agent", "whale-pet-cpp-updater");  // GitHub API 要求 UA
+    request.setRawHeader("user-agent", "dsh-pet-desktop-cpp-updater");  // GitHub API 要求 UA
     request.setTransferTimeout(15000);
     QNetworkReply *reply = m_nam.get(request);
     m_checkReply = reply;
@@ -200,7 +200,7 @@ void Updater::fetchUpdateJson(int index) {
     }
     m_updateJsonIndex = index;
     QNetworkRequest request(m_updateJsonUrls.at(index));
-    request.setRawHeader("user-agent", "whale-pet-cpp-updater");
+    request.setRawHeader("user-agent", "dsh-pet-desktop-cpp-updater");
     request.setTransferTimeout(15000);
     QNetworkReply *reply = m_nam.get(request);
     m_checkReply = reply;
@@ -333,7 +333,7 @@ void Updater::downloadAndInstall(const ReleaseInfo &release) {
     }
     urls = trusted;
 
-    const QString fileName = QStringLiteral("whale-pet-cpp-update.exe");
+    const QString fileName = QStringLiteral("dsh-pet-desktop-cpp-update.exe");
     const QString target = QDir(QDir::temp().absoluteFilePath(QStringLiteral("whale-pet-update")))
                                .absoluteFilePath(fileName);
     QDir().mkpath(QFileInfo(target).absolutePath());

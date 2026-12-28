@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 4.5.0
+    VERSION 4.5.1
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -506,7 +506,7 @@ endfunction()
 
 qt_add_executable(whale_pet_cpp WIN32 src/main.cpp)
 set_target_properties(whale_pet_cpp PROPERTIES
-    OUTPUT_NAME "whale-pet-cpp"
+    OUTPUT_NAME "dsh-pet-desktop-cpp"
     WIN32_EXECUTABLE TRUE
 )
 target_link_libraries(whale_pet_cpp PRIVATE pet_cpp_core)

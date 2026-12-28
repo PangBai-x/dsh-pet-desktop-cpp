@@ -8,7 +8,7 @@ namespace pet::autostart {
 
 const QStringList &staleDesktopIds() {
     static const QStringList ids{
-        QStringLiteral("whale-pet-cpp.desktop"),
+        QStringLiteral("dsh-pet-desktop-cpp.desktop"),
         QStringLiteral("dsh-pet-standalone.desktop"),
         QStringLiteral("whale-pet-standalone.desktop"),
     };
@@ -17,7 +17,7 @@ const QStringList &staleDesktopIds() {
 
 const QStringList &staleLaunchAgentIds() {
     static const QStringList ids{
-        QStringLiteral("com.dsh-pet.whale-pet-cpp.plist"),
+        QStringLiteral("com.dsh-pet.dsh-pet-desktop-cpp.plist"),
         QStringLiteral("com.dsh-pet.standalone.plist"),
         QStringLiteral("com.whalepet.standalone.plist"),
     };

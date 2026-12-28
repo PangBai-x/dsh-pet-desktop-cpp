@@ -1,5 +1,5 @@
 // 截图翻译凭据 macOS 实现（M4-T70）：Keychain Services（Security.framework）。
-// 条目：kSecClassGenericPassword + kSecAttrService=`whale-pet-standalone` +
+// 条目：kSecClassGenericPassword + kSecAttrService=`dsh-pet-desktop-cpp` +
 // kSecAttrAccount=`translate.<供应商实例>.secret`；与 Windows Credential Manager
 // 同 service 口径。Keychain 不可用（如未解锁/拒绝访问）时退化为进程内内存兜底，
 // writeSecret 返回 false，设置页如实显示「仅在本次运行有效」。

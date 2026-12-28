@@ -403,7 +403,7 @@ void TestAgentLink::agentLinkConfigClean() {
     QVERIFY(empty.value(QStringLiteral("custom_agents")).toArray().isEmpty());
 
     // 桥目录：dataDir 的父目录下 dsh-pet-bridge
-    const QString bridge = bridgeDirFor(QStringLiteral("C:/Users/x/AppData/Roaming/dsh-pet-cpp"));
+    const QString bridge = bridgeDirFor(QStringLiteral("C:/Users/x/AppData/Roaming/dsh-pet-desktop-cpp"));
     QVERIFY(bridge.endsWith(QStringLiteral("dsh-pet-bridge")));
     QVERIFY(bridge.contains(QStringLiteral("Roaming")));
 }

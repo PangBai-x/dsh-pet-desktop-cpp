@@ -1349,7 +1349,7 @@ bool AppController::start() {
     });
     connect(m_window, &PetWindow::githubProjectRequested, this, []() {
         QDesktopServices::openUrl(
-            QUrl(QStringLiteral("https://github.com/PangBai-x/dsh-pet-indesktop")));
+            QUrl(QStringLiteral("https://github.com/PangBai-x/dsh-pet-desktop-cpp")));
     });
     connect(m_window, &PetWindow::deepseekWebRequested, this, []() {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://chat.deepseek.com/")));

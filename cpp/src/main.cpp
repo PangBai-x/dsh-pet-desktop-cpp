@@ -282,7 +282,7 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     {
         const pet::packreg::PackPart part{
             QStringLiteral("core"),
-            {QStringLiteral("https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/x.zip")},
+            {QStringLiteral("https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/x.zip")},
             1, QString(64, QLatin1Char('0')), 0, QStringLiteral("x.zip"), 1};
         QString error;
         const QString got = pet::packinst::downloadPart(
@@ -1039,7 +1039,7 @@ int main(int argc, char *argv[]) {
     // 提高单图解码内存上限（4.4.195，旧版 pet/qt_image_limits.py）：只升不降。
     pet::applyImageAllocationLimit();
     QCoreApplication::setOrganizationName(QStringLiteral("PangBai-x"));
-    QCoreApplication::setApplicationName(QStringLiteral("dsh-pet-cpp"));
+    QCoreApplication::setApplicationName(QStringLiteral("dsh-pet-desktop-cpp"));
     QCoreApplication::setApplicationVersion(QStringLiteral(PET_CPP_VERSION));
 
     QCommandLineParser parser;
@@ -1104,7 +1104,7 @@ int main(int argc, char *argv[]) {
     // R37：崩溃取证挂在日志之后、任何业务之前；RAII 覆盖所有提前 return 分支。
     pet::crashdiag::Guard crashGuard(paths.dataDir);
 
-    qInfo().noquote() << QStringLiteral("whale-pet-cpp %1 启动 | %2")
+    qInfo().noquote() << QStringLiteral("dsh-pet-desktop-cpp %1 启动 | %2")
                              .arg(QStringLiteral(PET_CPP_VERSION), pet::platformDescription());
     qInfo().noquote() << "dataDir=" << paths.dataDir;
     qInfo().noquote() << "assetsDir=" << (paths.assetsDir.isEmpty() ? QStringLiteral("(未找到)") : paths.assetsDir);

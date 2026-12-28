@@ -56,7 +56,7 @@ void TestUninstallCleanup::credentialRefsCollectsDynamicProviders() {
 void TestUninstallCleanup::otherInstanceUsesAgentScansSiblings() {
     QTemporaryDir root;
     QVERIFY(root.isValid());
-    const QString ownDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-cpp"));
+    const QString ownDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp"));
     const QString otherDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-standalone"));
     QVERIFY(QDir().mkpath(ownDir));
     QVERIFY(QDir().mkpath(otherDir));
@@ -114,7 +114,7 @@ void TestUninstallCleanup::removeTreeHandlesReadOnlyAndRejectsSymlink() {
 void TestUninstallCleanup::keepModeOnlyRemovesGlobalIntegrations() {
     QTemporaryDir root;
     QVERIFY(root.isValid());
-    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-cpp"));
+    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp"));
     QVERIFY(QDir().mkpath(dataDir));
     makeFile(QDir(dataDir).filePath(QStringLiteral("cpp-config.json")), "{}");
 
@@ -144,7 +144,7 @@ void TestUninstallCleanup::keepModeOnlyRemovesGlobalIntegrations() {
 void TestUninstallCleanup::purgeModeRemovesEverything() {
     QTemporaryDir root;
     QVERIFY(root.isValid());
-    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-cpp"));
+    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp"));
     const QString tempDir = QDir(root.path()).filePath(QStringLiteral("temp"));
     QVERIFY(QDir().mkpath(dataDir));
     QVERIFY(QDir().mkpath(QDir(tempDir).filePath(QStringLiteral("dsh-pet-thumbs"))));
@@ -193,7 +193,7 @@ void TestUninstallCleanup::purgeModeRemovesEverything() {
 void TestUninstallCleanup::protectedAgentSkipsBridgeEvents() {
     QTemporaryDir root;
     QVERIFY(root.isValid());
-    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-cpp"));
+    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp"));
     QVERIFY(QDir().mkpath(dataDir));
     QVERIFY(QDir().mkpath(QDir(root.path()).filePath(QStringLiteral("dsh-pet-bridge"))));
 
@@ -243,13 +243,13 @@ void TestUninstallCleanup::failedStepMakesResultNotOk() {
     QVERIFY(!result.ok());
     QCOMPARE(result.steps.at(QStringLiteral("autostart")), StepState::Failed);
     QCOMPARE(result.steps.at(QStringLiteral("config_dir")), StepState::Failed);
-    QVERIFY(QFileInfo::exists(dataDir));  // 默认守卫拒绝删非 dsh-pet-cpp 目录
+    QVERIFY(QFileInfo::exists(dataDir));  // 默认守卫拒绝删非 dsh-pet-desktop-cpp 目录
 }
 
 void TestUninstallCleanup::resultRecordWrittenToExpectedPath() {
     QTemporaryDir root;
     QVERIFY(root.isValid());
-    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-cpp"));
+    const QString dataDir = QDir(root.path()).filePath(QStringLiteral("dsh-pet-desktop-cpp"));
     QVERIFY(QDir().mkpath(dataDir));
     Result result;
     result.steps[QStringLiteral("autostart")] = StepState::Ok;

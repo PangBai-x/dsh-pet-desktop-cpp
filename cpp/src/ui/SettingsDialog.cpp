@@ -2700,7 +2700,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         aboutForm->addRow(updateHint);
         auto *githubBtn = new QPushButton(QStringLiteral("GitHub 项目页"), aboutHost);
         connect(githubBtn, &QPushButton::clicked, this, []() {
-            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/PangBai-x/dsh-pet-indesktop")));
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/PangBai-x/dsh-pet-desktop-cpp")));
         });
         aboutForm->addRow(githubBtn);
 

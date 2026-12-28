@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 403 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 404 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -416,6 +416,7 @@
 | R71 / 12-28 · C++（Qt 6.12）重构 M4-T141——来源表述改为「基于原作作品用 C++ 重构」与作者账号去掉原作者链接（4.4.228） | 2026-12-28 | R71 来源表述改为基于原作作品用 C++ 重构与作者账号收口（4.4.228） | v4.4.228 |
 | R72 / 12-28 · C++（Qt 6.12）重构 M4-T142——统一产品版本号并从 4.5.0 开始（4.5.0） | 2026-12-28 | R72 统一产品版本号并从 4.5.0 开始（4.5.0） | — |
 | R72 / 12-28 · 两仓整体排查（4.5.0 线首轮）——版本/许可口径校准、NOTICE 署名与测试修正、用户名路径脱敏 | 2026-12-28 | R72 统一产品版本号并从 4.5.0 开始（4.5.0） | — |
+| R73 / 12-29 · C++（Qt 6.12）重构 M4-T143——仓库 / 应用 / 快捷方式 / 安装包 / 数据目录 / 凭据全量改名（4.5.1） | 2026-12-29 | R73 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3363,6 +3364,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **用户名路径脱敏**：`cpp/README.md`（2 处 → `$env:TEMP\...`）、`docs/CPP-REWRITE-AGENT-HANDOVER.md`（3 处 → `<临时目录>/...`）、`docs/PR-REPORT-CPP-REWRITE-M4-T8-4.4.96-2026-12-23.md`（1 处 → `%APPDATA%/...`）里的本机用户名路径改为通用写法；全树跟踪文件复扫无 `13307` 残留。
 - **主仓侧同轮（记主仓 `docs/pet-suite-changes.md`）**：`AGENTS.md` / `docs/DEVELOPMENT.md` / `README.md` / `pet-suite/package/README.md` / `docs/Linux部署教程.txt` 的插件版本（0.2.6 → 0.3.0）、直链、npm 404 复核、版本规则 `v4.5.N`、许可与历史重置口径校准；插件 `npm run build && npm test` 691/691。
 - **验证**：`ruff check pet tests scripts` 净；全量并行 `scripts/run_parallel_suite.py` 372 文件 / 7530 用例 **7515 passed / 0 failed / 15 skipped / 0 errors**（318.3 s）；`tests/test_packaging_keyring_notices.py` 19 passed；`scripts/ledger_index.py --check` 一致（72 轮 / 403 段）。版本保持 `4.5.0`，未打包、未发 Release。
+### ▌R73 · 仓库与产品统一改名为 dsh-pet-desktop-cpp（4.5.1）
+
+**R73 / 2026-12-29 追加：C++（Qt 6.12）重构 M4-T143——仓库 / 应用 / 快捷方式 / 安装包 / 数据目录 / 凭据全量改名（4.5.1）**。用户口径「仓库改名dsh-pet-desktop-cpp。应用名字、快捷方式、安装包等都用这个名字」→「连 GitHub 远端一起改」→「全部硬改成新名」→「先不打包」：
+
+- **远端与 origin**：GitHub `PangBai-x/dsh-pet-indesktop` 经 API 改名为 `PangBai-x/dsh-pet-desktop-cpp`（旧地址 301 重定向）；本地 `origin` URL 更新；`Updater.cpp` / `PackRegistry.cpp` / `AppController.cpp` / `SettingsDialog.cpp` / `main.cpp` 自检样例中的仓库地址同步新名。`NOTICE` §7(b) 历史署名 `"PangBai-x/dsh-pet-indesktop"` 按 AGPL 署名要求保留并注明已迁至新地址，版权行与项目标题改为新名。
+- **产品 / 安装 / 快捷方式**：`whale-pet-cpp` → `dsh-pet-desktop-cpp`，覆盖 `cpp/CMakeLists.txt` `OUTPUT_NAME`、`cpp/packaging/dsh-pet-desktop-cpp.iss`（`MyAppNameEn` / `MyAppExeName` / `AppVerName` / `DefaultDirName` / `DefaultGroupName` / 开始菜单快捷方式 / 卸载项 / `OutputBaseFilename`；`AppId` GUID 保留以便识别同一应用）、`dsh-pet-desktop-cpp.desktop`、`package_windows.py` / `package_posix.py`、`Updater` 安装/更新文件名与 UA、`CrashDiagnostics` 报告头、`main.cpp` 启动日志、`AutoStartSpec` / Win `AutoStart` 值名（旧 `whale-pet-cpp` 留在失效清理清单）。
+- **运行期标识硬改（不做旧兼容）**：数据目录 `%APPDATA%/dsh-pet-cpp` / `.dsh-pet-cpp` / `setApplicationName` / `UninstallCleanup::kOwnDataDirName` 与 purge 守卫统一为 `dsh-pet-desktop-cpp`；凭据服务名（Windows Credential Manager、libsecret、macOS Keychain）统一为 `dsh-pet-desktop-cpp`；`UninstallCleanup` 清理目录目标与凭据测试断言同步。旧 Python 版目录读取（`CharacterRoots` / `LegacyConfigImport`）仍按旧 Python 版目录名定位，不受影响。
+- **文档与版本**：根 `README.md` 标题与当前链接改新名（历史版本说明中的旧地址保留）；`cpp/README.md`、`AGENTS.md` 状态快照同步；版本 `4.5.0` → `4.5.1`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`test_core` 版本断言、`packaging/dsh-pet.iss`）。
+- **验证**：全量 Release 构建通过（产出 `dsh-pet-desktop-cpp.exe`）；12 套 QtTest **100% passed**；`dsh-pet-desktop-cpp --self-test` **OK**；README / NOTICE / 更新器相关 Python 测试 **84 passed / 1 skipped**；`scripts/ledger_index.py --check` 通过。按用户口径**未打包、未发 Release**；本地 `vendor/` 目录名因资源管理器占用未改（远端与产品名已统一），主仓文档按零改动约束未同步旧路径。
+
 ## ▌语音与视觉（桌宠 + 插件）
 
 

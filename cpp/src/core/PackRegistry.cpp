@@ -20,7 +20,7 @@ namespace pet::packreg {
 
 namespace {
 
-const QString kUpdateRepo = QStringLiteral("PangBai-x/dsh-pet-indesktop");
+const QString kUpdateRepo = QStringLiteral("PangBai-x/dsh-pet-desktop-cpp");
 const QStringList kTrustedHosts = {
     QStringLiteral("github.com"),
     QStringLiteral("objects.githubusercontent.com"),

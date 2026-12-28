@@ -210,8 +210,8 @@
 
 ### 数据目录（并存期刻意与 Python 版隔离）
 
-- Windows：`%APPDATA%\dsh-pet-cpp`（旧 Python 版是 `%APPDATA%\dsh-pet-standalone`）
-- 其它平台：`QStandardPaths::AppDataLocation`（org `PangBai-x`、app `dsh-pet-cpp`）
+- Windows：`%APPDATA%\dsh-pet-desktop-cpp`（旧 Python 版是 `%APPDATA%\dsh-pet-standalone`）
+- 其它平台：`QStandardPaths::AppDataLocation`（org `PangBai-x`、app `dsh-pet-desktop-cpp`）
 - 可用 `--data-dir <dir>` 或环境变量 `DSH_PET_CPP_DATA_DIR` 覆盖。
 
 素材目录解析顺序：`--assets-dir` > `DSH_PET_CPP_ASSETS` > 可执行文件旁 `assets/`
@@ -302,9 +302,9 @@ $env:PATH = "F:\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
 Get-Content "$env:TEMP\petcpp_test.txt"
 
 # 自检（离屏）
-.\build\Release\whale-pet-cpp.exe --self-test
+.\build\Release\dsh-pet-desktop-cpp.exe --self-test
 # 正常运行（真实桌面）
-.\build\Release\whale-pet-cpp.exe
+.\build\Release\dsh-pet-desktop-cpp.exe
 ```
 
 部署（M4-T9-1 起推荐一条龙脚本 `python cpp/scripts/package_windows.py`，见下文「Windows 打包一条龙」；
@@ -313,8 +313,8 @@ Get-Content "$env:TEMP\petcpp_test.txt"
 ```powershell
 $env:PATH = "F:\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
 windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw `
-  --dir build\deploy build\Release\whale-pet-cpp.exe
-Copy-Item build\Release\whale-pet-cpp.exe build\deploy\
+  --dir build\deploy build\Release\dsh-pet-desktop-cpp.exe
+Copy-Item build\Release\dsh-pet-desktop-cpp.exe build\deploy\
 Copy-Item build\Release\avcodec-62.dll, build\Release\avformat-62.dll, `
   build\Release\avutil-60.dll, build\Release\swscale-9.dll, `
   build\Release\swresample-6.dll build\deploy\
@@ -336,9 +336,9 @@ Copy-Item F:\onnxruntime\extract\ThirdPartyNotices.txt build\deploy\ONNXRuntime-
 
 流程：windeployqt → 主程序 + FFmpeg 5 DLL + ONNXRuntime 2 DLL → 许可随包（FFmpeg / ONNXRuntime /
 `THIRD_PARTY_NOTICES.md`）→ 模型随包 + `SHA256SUMS` 生成并逐行复核 → 部署真实平台 `--self-test`（99 PASS
-门禁）→ ISCC 编译 `cpp/packaging/whale-pet-cpp.iss`（版本从 CMake 读取经 `/DMyAppVersion` 注入）→
-`cpp/build/package/whale-pet-cpp-<ver>-setup.exe`（实测 0.13.0 = **92.1 MB** 含素材与裁剪 FFmpeg，lzma2/max 约 45 s）。
-安装包按用户安装（`{localappdata}\Programs\whale-pet-cpp`，免管理员，AGPL License 页，`CloseApplications=no`
+门禁）→ ISCC 编译 `cpp/packaging/dsh-pet-desktop-cpp.iss`（版本从 CMake 读取经 `/DMyAppVersion` 注入）→
+`cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe`（实测 0.13.0 = **92.1 MB** 含素材与裁剪 FFmpeg，lzma2/max 约 45 s）。
+安装包按用户安装（`{localappdata}\Programs\dsh-pet-desktop-cpp`，免管理员，AGPL License 页，`CloseApplications=no`
 ——RestartManager 查询在非交互/静默升级会卡死），与旧 Python 版目录互不覆盖。
 **素材随包**：`pet.catalog.CHARACTERS`（dafeiyu）的 videos 核心六类 + manifest + `assets/sounds/` + `icon.ico`
 ；**frameseq（~1.5 GB）不随包，改由 R66 首跑自动供给（后台低优先级、每轮预算、`PET_FRAMESEQ=0` 可禁用）；events 已由 M4-T82 并入随机动作池**。
@@ -348,7 +348,7 @@ Copy-Item F:\onnxruntime\extract\ThirdPartyNotices.txt build\deploy\ONNXRuntime-
 127.6 → 92.1 MB）；三链回归全绿（webm alpha 走 libvpx-vp9 + 新 mp3 fixture + wav）；ONNXRuntime
 19.6 MB 为官方 CPU-only 最小形态，暂不动。见上文「裁剪构建」。
 
-**部署目录口径（2026-12-23 起）**：以后里程碑直接更新 `cpp/build/deploy`（覆盖 `whale-pet-cpp.exe` 与新增 DLL），
+**部署目录口径（2026-12-23 起）**：以后里程碑直接更新 `cpp/build/deploy`（覆盖 `dsh-pet-desktop-cpp.exe` 与新增 DLL），
 不再新建 `deploy-m3bN` 副本；`build/deploy-m3b1` / `build/deploy-m3b2` 已删除。部署目录自检**不要**设
 `QT_QPA_PLATFORM=offscreen`（部署目录无 `qoffscreen.dll`，会 exit 127），直接跑真实 Windows 平台。
 
@@ -422,7 +422,7 @@ cpp/
 ├─ scripts/
 │  └─ package_windows.py  # Windows 打包一条龙（windeployqt/DLL/许可/模型 SHA256/自检门禁/ISCC，M4-T9-1）
 └─ packaging/
-   └─ whale-pet-cpp.iss   # Inno Setup 模板（按用户安装；版本由脚本注入，不随版本改）
+   └─ dsh-pet-desktop-cpp.iss   # Inno Setup 模板（按用户安装；版本由脚本注入，不随版本改）
 ```
 
 ## 路线图
@@ -441,7 +441,7 @@ cpp/
 | M3c-2 | 本地 OCR（`OcrService`：ONNXRuntime C++ 1.32.0 + `resources/rapidocr_models` det/cls/rec，RapidOCR 预处理/DB 后处理/CTC 复刻，阅读行与提示词对齐旧 Python）、看看屏幕（`pet-screen`）/ 截图提问（`pet-shot`）热键/右键/托盘全链（截主屏 → OCR → 附截图与 OCR 文本发 DSH → 气泡 + 朗读）、ONNXRuntime 许可随包与自检 91 项 | ✅ 4.4.94 |
 | M4-T7 | 平台层按平台拆分：公共头留 `platform/`（调用方 include 不变）、win 实现原样迁入 `platform/win/`（内容零改动）、`platform/linux|macos/` 显式失败桩、CMake `PET_PLATFORM_SOURCES` 按平台选源、截屏下沉 `ScreenCapture`（AppController 一行委托） | ✅ 4.4.95 |
 | M4-T8 | 旧版 `config.json` 一次性导入：首次启动（`cpp-config.json` 不存在）按候选优先级（`whale-pet-standalone-*` → `dsh-pet-standalone` → 旧版 webm-chat 变体）发现旧文件，复用 `Config::fromJson` 同一套容错解析导入功能键（50 键清单）、原子落盘、显式日志；**档/绑定/记忆等 AI 配置不导入（红线 1/2/8）、旧文件只读** | ✅ 4.4.96 |
-| M4-T9-1 | Windows 打包链：`cpp/scripts/package_windows.py` 一条龙（windeployqt → 主程序/DLL → 许可随包 → OCR 模型随包 + SHA256SUMS → 内置角色核心素材随包 → 部署自检 99 PASS 门禁 → ISCC 版本注入）、`cpp/packaging/whale-pet-cpp.iss`（按用户安装/lzma2/max/CloseApplications=no），安装包 127.6 MB / 部署 258.2 MB；静默安装→装位自检→卸载生命周期实测通过 | ✅ 4.4.97 |
+| M4-T9-1 | Windows 打包链：`cpp/scripts/package_windows.py` 一条龙（windeployqt → 主程序/DLL → 许可随包 → OCR 模型随包 + SHA256SUMS → 内置角色核心素材随包 → 部署自检 99 PASS 门禁 → ISCC 版本注入）、`cpp/packaging/dsh-pet-desktop-cpp.iss`（按用户安装/lzma2/max/CloseApplications=no），安装包 127.6 MB / 部署 258.2 MB；静默安装→装位自检→卸载生命周期实测通过 | ✅ 4.4.97 |
 | M4-T9-2 | FFmpeg 自编译裁剪（MSYS2 UCRT64 + libvpx，`--disable-everything` 白名单）：五件套 126 → **约 7 MB**、部署 258.2 → **140.9 MB**、安装包 127.6 → **92.1 MB**；三链解码回归全绿（webm alpha + 新 mp3 fixture + wav）；ONNXRuntime 暂不动 | ✅ 4.4.98 |
 | M4-T10 | 7 项周边功能移植：开机自启（HKCU 变体隔离+失效清理）、桌面通知、趣图弹窗、弹弓+扔蛋彩蛋、文件投喂、live 半表达（在线心跳+仲裁+合并窗）、角色包导入、自动更新器（trusted URL+SHA-256）；overlay 拓扑推迟 | ✅ 4.4.99 |
 | M4-T11 | 三界面二次元样式：右键/托盘菜单、AI 对话窗、设置窗；配色自适应角色（manifest theme_color 优先，大肥鱼蓝白/小克橙白）；消息气泡化；新 `ui/UiTheme` | ✅ 4.4.100 |
@@ -636,7 +636,7 @@ cpp/
 **本机已核（2026-12-26，4.4.192 / 0.15.92）**
 
 - 全量编译 `cmake --build cpp/build --config Release --parallel` 全绿；12 套 QtTest **291 passed / 0 failed / 4 skipped**（143/9/12/12/13/18/12/15/27/9/11/10，用 `-o <file>` 取结果）。
-- 部署目录真实平台自检：`unset QT_QPA_PLATFORM && ./cpp/build/deploy/whale-pet-cpp.exe --data-dir <tmp> --self-test` **124 PASS / OK**（离屏变量会让部署自检以 rc=127/0xC0000409 异常退出，真实平台运行即正常）。
+- 部署目录真实平台自检：`unset QT_QPA_PLATFORM && ./cpp/build/deploy/dsh-pet-desktop-cpp.exe --data-dir <tmp> --self-test` **124 PASS / OK**（离屏变量会让部署自检以 rc=127/0xC0000409 异常退出，真实平台运行即正常）。
 - 跨平台静态核查：Windows 专有头 / API 全部由 `#ifdef Q_OS_WIN` 包裹（`AppController.cpp`、`PackLock.cpp`，`platform/win/` 由 CMake 按平台选择）；`PackLock` 的 POSIX `flock` 分支齐备；`CMakeLists.txt` 源文件清单 167/167 与磁盘 `.cpp` 一一对应；版本锚点 `pet/__init__.py` 4.4.192、`cpp/CMakeLists.txt` 0.15.92、生成头 `ClientVersion.h`、`test_core.cpp` 版本断言 0.15.92、`AGENTS.md`、`cpp/README.md` 全一致；本轮新增核心文件无 `TODO` / `FIXME` / `qDebug` 残留。
 
 **待真机验收（需目标环境，勿标已完成）**
@@ -644,7 +644,7 @@ cpp/
 1. macOS（含 Apple Silicon）：手动触发 `.github/workflows/cpp-build-platforms.yml`（`source_ref` 填 main SHA），再按 `QT_QPA_PLATFORM=offscreen python3 cpp/scripts/package_posix.py --platform macos --qt-bin "$QT_ROOT_DIR/bin" --skip-appimage` 编译、打包并跑部署自检；Linux 用同一 workflow 的 `ubuntu-22.04` 矩阵项。
 2. Windows UAC：管理员权限游戏 / 进程的 Raw Input 与低级键盘钩子热键、`run_elevated` 提权路径。
 3. 在线角色包真下载：`PacksPanel` 整包下载、缺分件修复重下、磁盘空间预检、并发目录锁、装完删压缩包、`PET_PACK_DIR` 覆盖与本地 zip 安装（需真实在线清单源与网络）。
-4. Inno 一键更新：`cpp/packaging/whale-pet-cpp.iss` 安装 / 覆盖更新 / 卸载清理 / 安装前停进程（需真实安装器环境）。
+4. Inno 一键更新：`cpp/packaging/dsh-pet-desktop-cpp.iss` 安装 / 覆盖更新 / 卸载清理 / 安装前停进程（需真实安装器环境）。
 5. OBS / 直播姬捕获：主窗 + 气泡 + 快速对话 + 头顶透明余量的捕获观感，以及多屏混合 DPI / HDR 下的 `captureAllScreens` 拼接效果。
 6. 多 Agent 真联动：DSH + pet-suite 桥接的真实事件、审批排队、动作链与模型失败提醒。
 

@@ -4,9 +4,9 @@
 与 `package_windows.py` 共用版本读取、模型 SHA256 校验与素材随包逻辑，
 按目标平台组装运行目录并发放产物：
 
-  Linux  : cpp/build/package/whale-pet-cpp-<ver>-linux-x86_64.tar.gz（保底）
-           cpp/build/package/whale-pet-cpp-<ver>-x86_64.AppImage（装了 linuxdeploy 时）
-  macOS  : cpp/build/package/whale-pet-cpp-<ver>-macos-<arch>.dmg / .zip
+  Linux  : cpp/build/package/dsh-pet-desktop-cpp-<ver>-linux-x86_64.tar.gz（保底）
+           cpp/build/package/dsh-pet-desktop-cpp-<ver>-x86_64.AppImage（装了 linuxdeploy 时）
+  macOS  : cpp/build/package/dsh-pet-desktop-cpp-<ver>-macos-<arch>.dmg / .zip
 
 用法：
   python3 cpp/scripts/package_posix.py [--platform linux|macos] [--qt-bin PATH]
@@ -35,7 +35,7 @@ CPP_ROOT = pw.CPP_ROOT
 BUILD = pw.BUILD
 DEPLOY = BUILD / "deploy_posix"
 PACKAGE = BUILD / "package"
-DESKTOP = CPP_ROOT / "packaging" / "whale-pet-cpp.desktop"
+DESKTOP = CPP_ROOT / "packaging" / "dsh-pet-desktop-cpp.desktop"
 
 
 def run(cmd: list[str | Path], *, env: dict[str, str] | None = None) -> None:
@@ -85,13 +85,13 @@ def step_deploy_common() -> None:
     if DEPLOY.exists():
         shutil.rmtree(DEPLOY)
     DEPLOY.mkdir(parents=True, exist_ok=True)
-    exe = BUILD / "Release" / "whale-pet-cpp"
+    exe = BUILD / "Release" / "dsh-pet-desktop-cpp"
     if not exe.exists():
-        exe = BUILD / "whale-pet-cpp"
+        exe = BUILD / "dsh-pet-desktop-cpp"
     if not exe.exists():
-        pw.die("找不到构建产物 whale-pet-cpp")
-    shutil.copy2(exe, DEPLOY / "whale-pet-cpp")
-    os.chmod(DEPLOY / "whale-pet-cpp", 0o755)
+        pw.die("找不到构建产物 dsh-pet-desktop-cpp")
+    shutil.copy2(exe, DEPLOY / "dsh-pet-desktop-cpp")
+    os.chmod(DEPLOY / "dsh-pet-desktop-cpp", 0o755)
 
     # 复用 Windows 打包脚本的模型校验与素材随包（只改 DEPLOY 指向）。
     pw.DEPLOY = DEPLOY
@@ -117,7 +117,7 @@ def step_deploy_common() -> None:
 
 
 def step_selftest() -> None:
-    exe = DEPLOY / "whale-pet-cpp"
+    exe = DEPLOY / "dsh-pet-desktop-cpp"
     with tempfile.TemporaryDirectory(prefix="pet-posix-pkg-") as tmp:
         env = dict(os.environ)
         env["QT_QPA_PLATFORM"] = "offscreen"
@@ -139,7 +139,7 @@ def step_linux(qt_bin: Path, version: str, skip_appimage: bool) -> None:
         "export LD_LIBRARY_PATH=\"$DIR/lib:${LD_LIBRARY_PATH:-}\"\n"
         "export QT_PLUGIN_PATH=\"$DIR/plugins:${QT_PLUGIN_PATH:-}\"\n"
         "export QT_QPA_PLATFORM_PLUGIN_PATH=\"$DIR/plugins/platforms:${QT_QPA_PLATFORM_PLUGIN_PATH:-}\"\n"
-        "exec \"$DIR/whale-pet-cpp\" \"$@\"\n",
+        "exec \"$DIR/dsh-pet-desktop-cpp\" \"$@\"\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -169,9 +169,9 @@ def step_linux(qt_bin: Path, version: str, skip_appimage: bool) -> None:
         shutil.copytree(qt_plugins, DEPLOY / "plugins", dirs_exist_ok=True)
 
     arch = platform.machine() or "x86_64"
-    tarball = PACKAGE / f"whale-pet-cpp-{version}-linux-{arch}.tar.gz"
+    tarball = PACKAGE / f"dsh-pet-desktop-cpp-{version}-linux-{arch}.tar.gz"
     with tarfile.open(tarball, "w:gz") as tf:
-        tf.add(DEPLOY, arcname="whale-pet-cpp")
+        tf.add(DEPLOY, arcname="dsh-pet-desktop-cpp")
     print("[posix-pkg] 已生成：", tarball)
 
     if skip_appimage:
@@ -186,17 +186,17 @@ def step_linux(qt_bin: Path, version: str, skip_appimage: bool) -> None:
     if appdir.exists():
         shutil.rmtree(appdir)
     shutil.copytree(DEPLOY, appdir / "usr")
-    shutil.copy2(DESKTOP, appdir / "whale-pet-cpp.desktop")
+    shutil.copy2(DESKTOP, appdir / "dsh-pet-desktop-cpp.desktop")
     icon = pw.REPO_ROOT / "assets" / "icon.ico"
-    shutil.copy2(icon, appdir / "whale-pet-cpp.ico")
+    shutil.copy2(icon, appdir / "dsh-pet-desktop-cpp.ico")
     env = dict(os.environ)
     env["LD_LIBRARY_PATH"] = str(appdir / "usr" / "lib")
     env["QT_PLUGIN_PATH"] = str(appdir / "usr" / "plugins")
-    env["OUTPUT"] = str(PACKAGE / f"whale-pet-cpp-{version}-x86_64.AppImage")
+    env["OUTPUT"] = str(PACKAGE / f"dsh-pet-desktop-cpp-{version}-x86_64.AppImage")
     env["ARCH"] = "x86_64"
-    run([linuxdeploy, "--appdir", appdir, "--executable", appdir / "usr" / "whale-pet-cpp",
-         "--desktop-file", appdir / "whale-pet-cpp.desktop",
-         "--icon-file", appdir / "whale-pet-cpp.ico", "--plugin", "qt", "--output", "appimage"],
+    run([linuxdeploy, "--appdir", appdir, "--executable", appdir / "usr" / "dsh-pet-desktop-cpp",
+         "--desktop-file", appdir / "dsh-pet-desktop-cpp.desktop",
+         "--icon-file", appdir / "dsh-pet-desktop-cpp.ico", "--plugin", "qt", "--output", "appimage"],
         env=env)
     print("[posix-pkg] 已生成：", env["OUTPUT"])
 
@@ -204,7 +204,7 @@ def step_linux(qt_bin: Path, version: str, skip_appimage: bool) -> None:
 def step_macos(qt_bin: Path, version: str) -> None:
     PACKAGE.mkdir(parents=True, exist_ok=True)
     arch = platform.machine() or "arm64"
-    app = PACKAGE / "whale-pet-cpp.app"
+    app = PACKAGE / "dsh-pet-desktop-cpp.app"
     if app.exists():
         shutil.rmtree(app)
     contents = app / "Contents"
@@ -212,25 +212,25 @@ def step_macos(qt_bin: Path, version: str) -> None:
     resources = contents / "Resources"
     macos.mkdir(parents=True)
     resources.mkdir(parents=True)
-    shutil.copy2(DEPLOY / "whale-pet-cpp", macos / "whale-pet-cpp")
-    os.chmod(macos / "whale-pet-cpp", 0o755)
+    shutil.copy2(DEPLOY / "dsh-pet-desktop-cpp", macos / "dsh-pet-desktop-cpp")
+    os.chmod(macos / "dsh-pet-desktop-cpp", 0o755)
     shutil.copytree(DEPLOY / "assets", resources / "assets")
     shutil.copytree(DEPLOY / "resources", resources / "resources")
     if (DEPLOY / "integrations").is_dir():
         shutil.copytree(DEPLOY / "integrations", resources / "integrations")
     for f in DEPLOY.iterdir():
-        if f.is_file() and f.name != "whale-pet-cpp":
+        if f.is_file() and f.name != "dsh-pet-desktop-cpp":
             shutil.copy2(f, resources / f.name)
     (contents / "Info.plist").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
         '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
         '<plist version="1.0"><dict>\n'
-        '  <key>CFBundleName</key><string>whale-pet-cpp</string>\n'
+        '  <key>CFBundleName</key><string>dsh-pet-desktop-cpp</string>\n'
         '  <key>CFBundleIdentifier</key><string>cn.whalepet.cpp</string>\n'
         f'  <key>CFBundleShortVersionString</key><string>{version}</string>\n'
         f'  <key>CFBundleVersion</key><string>{version}</string>\n'
-        '  <key>CFBundleExecutable</key><string>whale-pet-cpp</string>\n'
+        '  <key>CFBundleExecutable</key><string>dsh-pet-desktop-cpp</string>\n'
         '  <key>CFBundlePackageType</key><string>APPL</string>\n'
         '  <key>LSUIElement</key><true/>\n'
         '</dict></plist>\n',
@@ -242,13 +242,13 @@ def step_macos(qt_bin: Path, version: str) -> None:
         run([macdeployqt, app, "-dmg"])
     else:
         print("[posix-pkg] 未找到 macdeployqt：仅生成未含 Qt 框架的 .app/.zip")
-    dmg = PACKAGE / f"whale-pet-cpp-{version}-macos-{arch}.dmg"
+    dmg = PACKAGE / f"dsh-pet-desktop-cpp-{version}-macos-{arch}.dmg"
     if not dmg.exists():
         hdiutil = shutil.which("hdiutil")
         if hdiutil:
-            run([hdiutil, "create", "-volname", f"whale-pet-cpp-{version}",
+            run([hdiutil, "create", "-volname", f"dsh-pet-desktop-cpp-{version}",
                  "-srcfolder", app, "-ov", "-format", "UDZO", dmg])
-    zip_path = PACKAGE / f"whale-pet-cpp-{version}-macos-{arch}.zip"
+    zip_path = PACKAGE / f"dsh-pet-desktop-cpp-{version}-macos-{arch}.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in app.rglob("*"):
             if f.is_file() or f.is_symlink():

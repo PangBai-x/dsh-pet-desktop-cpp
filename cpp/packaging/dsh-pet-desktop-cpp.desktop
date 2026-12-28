@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=whale-pet-cpp
+Name=dsh-pet-desktop-cpp
 GenericName=Desktop Pet
 Comment=Whale Pet C++ (Qt 6)
-Exec=whale-pet-cpp
-Icon=whale-pet-cpp
+Exec=dsh-pet-desktop-cpp
+Icon=dsh-pet-desktop-cpp
 Terminal=false
 Categories=Utility;
 StartupNotify=false

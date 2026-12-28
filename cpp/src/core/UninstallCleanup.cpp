@@ -32,7 +32,7 @@ namespace {
 
 constexpr const char *kResultLogName = "uninstall-cleanup.log";
 constexpr const char *kPurgeResultLogName = "whale-pet-uninstall-cleanup.log";
-constexpr const char *kOwnDataDirName = "dsh-pet-cpp";
+constexpr const char *kOwnDataDirName = "dsh-pet-desktop-cpp";
 constexpr const char *kBridgeDirName = "dsh-pet-bridge";
 
 const QStringList &staticCredentialRefs() {
@@ -167,7 +167,7 @@ bool otherInstanceUsesAgent(const QString &dataDir, const QString &agentKey) {
     const QStringList siblingDirPatterns = {
         QStringLiteral("dsh-pet-standalone*"),
         QStringLiteral("whale-pet-standalone*"),
-        QStringLiteral("dsh-pet-cpp*"),
+        QStringLiteral("dsh-pet-desktop-cpp*"),
     };
     const QDir::Filters dirFilters = QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable;
     for (const QFileInfo &sibling : parent.entryInfoList(siblingDirPatterns, dirFilters)) {
@@ -321,7 +321,7 @@ Result run(const Options &opts) {
                    : StepState::Failed);
     }
 
-    result.lines.append(QStringLiteral("whale-pet-cpp 卸载清理结果（%1）：")
+    result.lines.append(QStringLiteral("dsh-pet-desktop-cpp 卸载清理结果（%1）：")
                             .arg(o.purge ? QStringLiteral("彻底清理，不保留配置")
                                          : QStringLiteral("保留配置")));
     for (const auto &[key, state] : result.steps)
