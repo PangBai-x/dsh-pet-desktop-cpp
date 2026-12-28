@@ -6,7 +6,7 @@
 ## Remote 布局（本仓库根，工作区里在 `vendor/dsh-pet-indesktop/`）
 
 ```
-origin    = https://github.com/PangBai-x/dsh-pet-indesktop  ← 我们自己的仓库（2026-12-16 起已公开）；只往这里推，只推 main、不推标签
+origin    = https://github.com/PangBai-x/dsh-pet-desktop-cpp  ← 我们自己的仓库（2026-12-29 由 dsh-pet-indesktop 改名；本地目录仍为 vendor/dsh-pet-indesktop）；只往这里推，只推 main、不推标签
 upstream  = 原作仓库（本地仅作历史溯源；只 fetch 做对比，永不 merge、永不 push）
 ```
 

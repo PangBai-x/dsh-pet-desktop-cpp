@@ -19,7 +19,7 @@
   `default.zip`）：上传 Release 时资产用规范 ASCII 名（如
   `dafeiyu-2.0.0-base-640x360.full.zip`），清单 `file` 字段仍写中文显示名，
   下载地址 `urls` 指 Release 上的 ASCII 资产名（例如
-  `https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/assets-v1/dafeiyu-2.0.0-base-640x360.full.zip`）。
+  `https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/assets-v1/dafeiyu-2.0.0-base-640x360.full.zip`）。
 - 货架 = **GitHub Release**（放 zip 大包）+ **仓库 main 分支的 `packs-index.json`**（清单）。
   用户的设置页每次打开时拉清单，**发新包不需要用户更新桌宠版本**（除非 §4 的情形）。
 - 每个分件有**三条下载地址**（GitHub 直连 + 两条镜像），断流自动换线 + 断点续传，
@@ -53,7 +53,7 @@ python scripts/build_character_pack.py --character dafeiyu --version 2.0.0
 python scripts/merge_pack_archives.py dist-packs/dafeiyu-2.0.0-base-640x360.*.zip `
     --out dist-packs --index packs-index.json `
     --name "鲸鱼娘女仆标清2.0.zip" `
-    --url-base "https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/assets-v1"
+    --url-base "https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/assets-v1"
 ```
 
 `--name` 省略时按发布约定出 `<id>-<ver>-<variant>-<WxH>.full.zip`。给了中文名时
@@ -113,10 +113,10 @@ git push
 
 用户端看到的是 main 分支上的清单（经 jsdelivr 分发）。**jsdelivr 有小时级缓存**，
 刚 push 不一定立刻生效，急用的话手动 purge：
-`https://purge.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/packs-index.json`
+`https://purge.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/packs-index.json`
 
 **清单地址归本仓库**（R23 / 2026-12-15 起）：`DEFAULT_REGISTRY_URLS` 指
-`PangBai-x/dsh-pet-indesktop`，不再跟上游走。
+`PangBai-x/dsh-pet-desktop-cpp`，不再跟上游走。
 
 ## 4. 什么时候用户需要更新桌宠版本（app_min）
 
@@ -151,7 +151,7 @@ git push
 
 ## 7. 发完自验（5 分钟）
 
-1. 浏览器打开 `https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-indesktop@main/packs-index.json`，
+1. 浏览器打开 `https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/packs-index.json`，
    能看到新包条目、且 `parts[0].file` 是**整包名**（看不到 = 清单没 push 或缓存没刷）。
 2. 桌宠设置 → 桌宠 → 角色与素材：**卡片标题就是那个压缩包名**、只有一个
    「下载（N MB）」按钮，没有「分件明细」（不是这样 = 客户端还是旧版）。

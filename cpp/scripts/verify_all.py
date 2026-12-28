@@ -288,7 +288,7 @@ def main() -> int:
             return 1
         rc, seconds, pass_count, out = run_selftest(app, env)
         timings.append(("self-test", seconds))
-        if rc != 0 or f"[self-test] OK" not in out:
+        if rc != 0 or "[self-test] OK" not in out:
             log("self-test", f"失败（{seconds:.1f}s，rc={rc}）")
             for line in out.splitlines():
                 if "[self-test] FAIL" in line:

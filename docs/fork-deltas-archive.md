@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 408 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 409 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -421,6 +421,7 @@
 | R74 / 12-29 · C++（Qt 6.12）重构 M4-T144——全新独立桌宠，移除旧版升级兼容（4.5.2） | 2026-12-29 | R74 移除全部旧 Python 版兼容逻辑（4.5.2） | — |
 | R75 / 12-29 · C++（Qt 6.12）重构 M4-T145——全量验证从约 7 分钟压到 95 秒（4.5.3） | 2026-12-29 | R75 全量验证提速：并行构建 / 预编译头 / 分组并行测试（4.5.3） | — |
 | R76 / 12-29 · C++（Qt 6.12）重构 M4-T146——增量全量验证 + 主程序自检提速（4.5.4） | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
+| R76 / 12-29 · 整体排查（4.5.4 / R74–R76 落地后）——ruff F541 与快照发布状态校准 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3419,6 +3420,13 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **自检提速**：`runSelfTest` 改为提前构造唯一的 `PetWindow window`，`const CharacterLibrary &library = window.library()` 直接复用主窗素材索引（去掉独立 `CharacterLibrary::load()` 的重复加载），`captureWindow` / `schedulerWindow` 由重复构造改为 `window` 的引用别名；检查项与 112 条 PASS 数量不变。自检耗时 **2.4s → 0.92–0.94s**（两次 939 ms / 923 ms）。
 - **文档与版本**：`cpp/README.md`「全量验证一键脚本」加速段与现状行/路线表更新（M4-T146）；版本 `4.5.3` → `4.5.4`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`test_core` 版本断言、`packaging/dsh-pet.iss`）。
 - **验证**：`verify_all.py --clean` 全量 4.5.4 验证通过；未打包、未发 Release。
+
+**R76 / 2026-12-29 追加：整体排查（4.5.4 / R74–R76 落地后）——ruff F541 与快照发布状态校准**。用户口径「整体检查两个项目，看有没有不对照和残留」。
+
+- **修正 2 处**：① `cpp/scripts/verify_all.py:291` 的 `f"[self-test] OK"` 无占位 f-string（ruff F541）→ 改普通字符串，`ruff check .` 恢复全净、`py_compile` 通过；② `AGENTS.md` Status snapshot 里「4.5.1 not packaged yet」在版本已到 4.5.4 时滞后 → 改为「4.5.1–4.5.4 not packaged yet」（next 仍为打包并真机验收 4.5.4）。
+- **核对通过**：版本 `pet/__init__.py` = `cpp/CMakeLists.txt` = `packaging/dsh-pet.iss` = **4.5.4**；R74–R76 仅改 `pet/__init__.py` 版本号、未动 Python 套件，pytest 基线 7515 passed / 15 skipped（收集 7530）仍有效；C++ 侧 12 套 QtTest 313 passed / 4 skipped、自检 112 PASS（4.5.3 / 4.5.4 实测）；插件 0.3.0（Node 26 复跑 691/691）、宿主钉 DSH 0.4.0-rc.1；标签 18 个 `v*` + `assets-v1` / `desktop-pet`；174 份 PR 报告全部登记 `docs/INDEX.md`；docs 329 份 / 18MB / `INDEX.md` 约 271KB 与 AGENTS 阅读纪律一致；主仓 §9 实证表 #76 与 AGENTS 一致；两仓 Markdown 相对链接 0 失效、`git diff --check` 干净；`test_pr_report_discipline.py` + `test_ci_workflows.py` **413 passed**。
+- **状态**：上轮 R73 的 8 处改名同步文档改动尚未提交（主仓 5 文件 / 桌宠仓 `UPSTREAM.md`、`docs/PACK-PUBLISHING.md`、`docs/CPP-REWRITE-AGENT-HANDOVER.md` 3 文件）；桌宠仓 `AGENTS.md` 与台账已随 R74–R76 落地提交。
+- **遗留关闭**：用户裁定补录——新建 `docs/PR-REPORT-CPP-4.5.2-4.5.4-2026-12-29.md`（已登记 `docs/INDEX.md`），三笔提交合并三份证据：逐文件 numstat（实现 40 / 测试 4 / 文档 12 文件次，+526 / −1125 行）、性能实测（clean 构建 218→78s、QtTest 95→15s、clean 全量 94.9s、增量全量 17–31.4s、自检 2.4→0.93s）、实机记录（12 套 QtTest 313 passed / 4 skipped + 112 PASS；无法自动验证项如实注明）。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

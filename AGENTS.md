@@ -254,7 +254,7 @@ permission rather than treating errno 1 as a product failure.
   data dir `%APPDATA%/dsh-pet-desktop-cpp` (hard rename, no legacy compatibility);
   C++ installer built locally via cpp/scripts/package_windows.py →
   `cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe` — 4.5.0 local build
-  115.5 MB on 2026-12-29, not published; 4.5.1 not packaged yet);
+  115.5 MB on 2026-12-29, not published; 4.5.1–4.5.4 not packaged yet);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
   C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T145 full verification speedup `/MP` + PCH + `cpp/scripts/verify_all.py` (clean full run 95s, 4.5.3); M4-T146 self-test reuses one PetWindow (0.93s, 112 PASS) with default slow-check timing (4.5.4); fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
