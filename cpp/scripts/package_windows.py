@@ -216,6 +216,13 @@ def step_assets() -> None:
         print(f"[package] 彩蛋图片池随包：big_blue_fat_fish（{got / (1 << 20):.1f} MB）")
     else:
         die("彩蛋图片池缺失：assets/big_blue_fat_fish（趣图/配图功能依赖）")
+    # R80：角色配图池文件夹分类——xiaoke（xiaoke 系）/ other（未指定角色）/
+    # General（所有角色共用池，互动-图片目录默认值）。
+    for pool in ("xiaoke", "other", "General"):
+        pool_src = REPO_ROOT / "assets" / pool
+        if pool_src.is_dir():
+            shutil.copytree(pool_src, assets_root / pool)
+            print(f"[package] 角色配图池随包：{pool}")
     for fname in ("icon.ico",):
         icon = REPO_ROOT / "assets" / fname
         if icon.exists():

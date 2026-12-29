@@ -379,6 +379,16 @@ QList<TranslationProvider> parseTranslationProviders(const QJsonValue &value) {
     return entries;
 }
 
+/// R80：旧默认图池值（big_blue_fat_fish）迁到通用池 General；其它值原样保留。
+QString migrateLegacyPoolDir(const QString &value) {
+    const QString v = value.trimmed();
+    const QString lower = v.toLower();
+    if (lower == QLatin1String("assets/big_blue_fat_fish")
+        || lower == QLatin1String("big_blue_fat_fish"))
+        return QStringLiteral("assets/General");
+    return v;
+}
+
 }  // namespace
 
 Config Config::fromJson(const QJsonObject &obj) {
@@ -422,10 +432,14 @@ Config Config::fromJson(const QJsonObject &obj) {
                 .trimmed()
                 .left(500);
         if (cfg.menuEasterEggImageDir.isEmpty())
-            cfg.menuEasterEggImageDir = QStringLiteral("assets/big_blue_fat_fish");
+            cfg.menuEasterEggImageDir = QStringLiteral("assets/General");
+        cfg.menuEasterEggImageDir = migrateLegacyPoolDir(cfg.menuEasterEggImageDir);
         cfg.menuEasterEggTitle =
             obj.value(QStringLiteral("menu_easter_egg_title")).toString().trimmed().left(40);
         if (cfg.menuEasterEggTitle.isEmpty())
+            cfg.menuEasterEggTitle = QStringLiteral("厉害了我的宝");
+        // R80：旧默认标题「厉害了我的鲸」迁到新默认「厉害了我的宝」（旧配置同样生效）。
+        if (cfg.menuEasterEggTitle == QStringLiteral("厉害了我的鲸"))
             cfg.menuEasterEggTitle = QStringLiteral("厉害了我的宝");
         cfg.menuEasterEggHint =
             obj.value(QStringLiteral("menu_easter_egg_hint")).toString().trimmed().left(20);
@@ -460,8 +474,11 @@ Config Config::fromJson(const QJsonObject &obj) {
         cfg.systemNotificationsEnabled =
             obj.value(QStringLiteral("system_notifications_enabled")).toBool(true);
         cfg.edgeProbeEnabled = obj.value(QStringLiteral("edge_probe_enabled")).toBool(false);
-        cfg.selfTalkImageDir =
-            obj.value(QStringLiteral("self_talk_image_dir")).toString().trimmed().left(500);
+        // 缺键 = 默认通用池 General（所有角色共用，按角色自动补专属池）；
+        // 显式空串 = 用户清空目录，保持纯文本意图。
+        if (obj.contains(QStringLiteral("self_talk_image_dir")))
+            cfg.selfTalkImageDir = migrateLegacyPoolDir(
+                obj.value(QStringLiteral("self_talk_image_dir")).toString().trimmed().left(500));
         cfg.selfTalkImageChance =
             qBound(0, obj.value(QStringLiteral("self_talk_image_chance")).toInt(30), 100);
         cfg.selfTalkImageScale =

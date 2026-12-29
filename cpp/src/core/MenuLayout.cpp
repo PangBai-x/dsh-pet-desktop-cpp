@@ -116,7 +116,9 @@ bool isDroppedAction(const QString &id)
 
 QString cleanAlias(const QJsonValue &value)
 {
-    return value.toString().trimmed().left(40);
+    const QString alias = value.toString().trimmed().left(40);
+    // R80：旧默认标题「厉害了我的鲸」迁到「厉害了我的宝」（旧布局覆写同样生效）。
+    return alias == QStringLiteral("厉害了我的鲸") ? QStringLiteral("厉害了我的宝") : alias;
 }
 
 QString cleanNodeId(const QJsonValue &value)

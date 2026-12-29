@@ -1403,9 +1403,12 @@ void PetWindow::paintEvent(QPaintEvent * /*event*/) {
 }
 
 void PetWindow::refreshTrayIcon() {
-    // R79：按当前角色包优先取专属图标（用户包 → 内置角色目录 → 角色预览图），
-    // 最后回退全局 assets/icon.ico；切换角色后托盘图标随之变化。
+    // R80：角色配图池目录（big_blue_fat_fish / xiaoke / other）的 icon.ico|png 优先；
+    // 用户角色包 → 内置 characters/<id> → dafeiyu 系沿用全局 icon.ico → 角色预览图 →
+    // 全局 icon.ico。切换角色后窗口/托盘图标随之变化。
     const QString cid = m_cfg.character.trimmed().toLower();
+    const QString poolName = funentry::characterPoolName(m_cfg.character);
+    const QString family = funentry::characterFamilyName(m_cfg.character);
     QStringList candidates;
     if (!m_userDataDir.isEmpty() && !cid.isEmpty()) {
         const QString base = QDir(m_userDataDir).filePath(QStringLiteral("characters/") + cid);
@@ -1419,31 +1422,47 @@ void PetWindow::refreshTrayIcon() {
     }
     if (!m_assetsDir.isEmpty()) {
         if (!cid.isEmpty()) {
+            const QString pool = QDir(m_assetsDir).filePath(poolName);
+            candidates << QDir(pool).filePath(QStringLiteral("icon.ico"))
+                       << QDir(pool).filePath(QStringLiteral("icon.png"));
             const QString base = QDir(m_assetsDir).filePath(QStringLiteral("characters/") + cid);
             candidates << QDir(base).filePath(QStringLiteral("icon.ico"))
                        << QDir(base).filePath(QStringLiteral("icon.png"));
-            // dafeiyu 沿用既有待机封面图标（全局 icon.ico），保持原有观感。
-            if (cid == QLatin1String("dafeiyu"))
+            // dafeiyu 系沿用既有全局图标（assets/icon.ico），保持原有观感。
+            if (family == QLatin1String("dafeiyu"))
                 candidates << QDir(m_assetsDir).filePath(QStringLiteral("icon.ico"));
             candidates << QDir(m_assetsDir)
-                              .filePath(QStringLiteral("pack_previews/") + cid
+                              .filePath(QStringLiteral("pack_previews/") + family
                                         + QStringLiteral(".png"));
         }
         candidates << QDir(m_assetsDir).filePath(QStringLiteral("icon.ico"));
     }
     QPixmap icon;
+    QIcon multiSizeIcon;
     for (const QString &path : candidates) {
         if (!QFileInfo::exists(path))
             continue;
+        // .ico 走 QIcon 加载以保留全部尺寸（16–256），托盘 / 窗口图标按需取最优尺寸。
+        QIcon candidateIcon(path);
+        if (!candidateIcon.isNull()) {
+            multiSizeIcon = candidateIcon;
+            icon = candidateIcon.pixmap(256, 256);
+            if (!icon.isNull())
+                break;
+        }
         icon.load(path);
         if (!icon.isNull())
             break;
     }
     m_icon = icon;
-    setWindowIcon(m_icon.isNull() ? QIcon() : QIcon(m_icon));
+    m_trayIcon = multiSizeIcon.isNull() ? (icon.isNull() ? QIcon() : QIcon(icon))
+                                        : multiSizeIcon;
+    setWindowIcon(m_trayIcon);
 }
 
 QIcon PetWindow::trayIcon() const {
+    if (!m_trayIcon.isNull())
+        return m_trayIcon;
     if (!m_icon.isNull())
         return QIcon(m_icon);
     return style()->standardIcon(QStyle::SP_ComputerIcon);
@@ -2626,20 +2645,26 @@ void PetWindow::scheduleSelfTalk(bool afterDisplay) {
 // ---- 气泡配图（M4-T11R，旧 pick_self_talk_choice / self_talk_image_* 口径）----
 
 void PetWindow::refreshSelfTalkImages() {
-    // R79：按当前角色包分流配图池（旧全局 big_blue_fat_fish 只属于 dafeiyu），
-    // 显式自定义的非默认目录仍尊重；找不到该角色专属池则纯文本，不混用其它角色素材。
-    const QString dir = funentry::characterImageDir(
-        m_cfg.selfTalkImageDir, m_assetsDir, m_userDataDir, m_cfg.character);
-    if (dir == m_selfTalkImageDirCache)
+    // R80：配图按文件夹分类分流——dafeiyu 系 → big_blue_fat_fish，xiaoke 系 → xiaoke，
+    // 未指定 → other；General 为所有角色共用池。显式自定义非默认目录仍尊重。
+    const QStringList dirs =
+        funentry::characterImageDirs(m_cfg.selfTalkImageDir, m_assetsDir, m_cfg.character);
+    const QString key = dirs.join(QLatin1Char('\n'));
+    if (key == m_selfTalkImageDirCache)
         return;
-    m_selfTalkImageDirCache = dir;
+    m_selfTalkImageDirCache = key;
     m_selfTalkImages.clear();
-    const QFileInfoList entries = QDir(dir).entryInfoList(
-        {QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
-         QStringLiteral("*.webp"), QStringLiteral("*.gif"), QStringLiteral("*.bmp")},
-        QDir::Files, QDir::Name);
-    for (const QFileInfo &entry : entries)
-        m_selfTalkImages.append(entry.absoluteFilePath());
+    for (const QString &dir : dirs) {
+        const QFileInfoList entries = QDir(dir).entryInfoList(
+            {QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
+             QStringLiteral("*.webp"), QStringLiteral("*.gif"), QStringLiteral("*.bmp")},
+            QDir::Files, QDir::Name | QDir::LocaleAware);
+        for (const QFileInfo &entry : entries) {
+            const QString path = entry.absoluteFilePath();
+            if (!m_selfTalkImages.contains(path))
+                m_selfTalkImages.append(path);
+        }
+    }
 }
 
 bool PetWindow::maybeShowSelfTalkImage(int durationMs) {
@@ -3570,7 +3595,7 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
             // + 右侧「请点击」提示的 QWidgetAction；标题/提示/头像可配置，enabled 关
             // 时本项已从 available 里剔除。
             const QString avatar = funentry::characterAvatarPath(
-                m_cfg.menuEasterEggAvatar, m_assetsDir, m_userDataDir, m_cfg.character);
+                m_cfg.menuEasterEggAvatar, m_assetsDir, m_cfg.character);
             const QString title =
                 node.alias.isEmpty() ? m_cfg.menuEasterEggTitle : node.alias;
             QColor foreground;

@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 413 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 414 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -426,6 +426,7 @@
 | R77 / 12-29 · C++（Qt 6.12）重构 M4-T147——未安装 DSH 直接提示不装（4.5.5） | 2026-12-29 | R77 未安装 DSH 直接提示不装（4.5.5） | — |
 | R78 / 12-30 · 打包产物去冗余与防呆（复打 4.5.5，不 bump 版本） | 2026-12-30 | R78 打包产物去冗余与防呆（4.5.5 复打，不 bump 版本） | — |
 | R79 / 12-30 · 五项用户需求一轮落地（4.5.6）——彩蛋入口改名、配图/头像按角色包隔离、托盘图标跟随角色、菜单尺寸收紧（另含 dafeiyu 2.0.0 生效判定） | 2026-12-30 | R79 彩蛋/气泡配图按角色包隔离、托盘图标随角色与菜单收紧（4.5.6） | — |
+| R80 / 12-30 · 四项用户需求一轮落地（4.5.7）——菜单旧标题迁移、dafeiyu 系共用 big_blue_fat_fish、配图文件夹分类（big_blue_fat_fish / xiaoke / other / General）、xiaoke 多尺寸托盘图标 | 2026-12-30 | R80 配图池文件夹分类、旧配置迁移与 xiaoke 多尺寸托盘图标（4.5.7） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3469,6 +3470,17 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **⑤ 菜单尺寸收紧**：`MenuAppearance.h` 默认 `cornerRadius 12→10`、`uiFontSize 13→12`；`UiTheme.cpp` `menuStyleSheet` 行内边距 `vPad` 2/3/5→1/2/4、分隔线 `sepMargin` 3/4/6→2/3/5，角色主题与浅/深/跟随系统两套 QSS 图标槽位 18→16px、item padding/圆角/外边距/右箭头/滚动条全部收紧；`OjingjingMenuEntry.cpp` 彩蛋首项 39×224→34×200、头像 27→23、标题宽 105→92、配件 54×20→48×18、圆角 9→8、内边距同步收紧。
 - **测试与验证**：`test_core` 新增 `characterScopedFunAssetsAndTrayIcon`（配图/头像角色隔离与不跨包回落、菜单默认 10/12、QSS `icon-size: 16px`、切换角色 `trayIcon()` 变化）；既有 `menuAppearanceCleanAndStyle` 默认圆角断言 12→10 并补 `uiFontSize 12`；`contextMenuIconsAndCheckLayer` 图标槽位断言 18→16；全量 Release 构建通过；`verify_all.py --skip-build --skip-selftest` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.6`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）；`scripts/ledger_index.py --check` 一致。按用户口径**未打包、未发 Release**。
 - **遗留（如实登记）**：菜单缩小后的观感、切换角色托盘图标/彩蛋头像的肉眼确认待真机验收。
+
+### ▌R80 · 配图池文件夹分类、旧配置迁移与 xiaoke 多尺寸托盘图标（4.5.7）
+
+**R80 / 2026-12-30 追加：四项用户需求一轮落地（4.5.7）——菜单旧标题迁移、dafeiyu 系共用 big_blue_fat_fish、配图文件夹分类（big_blue_fat_fish / xiaoke / other / General）、xiaoke 多尺寸托盘图标**。用户口径（2026-12-30）：「1、桌宠右键菜单还是显示的厉害了我的鲸 2、big_blue_fat_fish文件夹只要是dafeiyu都可以用，例如dafeiyu-2.0.0 3、新增一个xiaoke文件夹，xiaoke的角色包就用这里面的图片。新增一个other，没有指定的就用这里面的。新增General文件夹所有角色包都可以使用这里面的图片，并且把互动-图片目录的路径设置为这个。这个分类比之前你做的好的话，就放弃之前你的改动 4、xiaoke的系统托盘图标太小，与dafeiyu图标不一致」：
+
+- **① 菜单仍显示「厉害了我的鲸」（根因 + 迁移）**：旧版把默认标题写进了 `%APPDATA%/dsh-pet-desktop-cpp/cpp-config.json`（`menu_easter_egg_title: 厉害了我的鲸`），4.5.6 只改代码默认值，已保存配置仍读旧值。`Config::fromJson` 把旧默认标题映射为「厉害了我的宝」（空值仍回落新默认）；`MenuLayout::cleanAlias` 同步把旧布局覆写里的同名 alias 迁到新名。
+- **② 文件夹分类（替换 R79 的包目录扫描）**：`core/FunEntry` 重写——`characterPoolName` / `characterFamilyName` / `characterPoolDir` / `generalPoolDir` / `otherPoolDir` / `characterImageDirs` / `characterImageDir` / `characterAvatarPath`（去掉 userDataRoot 参数）。dafeiyu 系（id 前缀 `dafeiyu`，含 `dafeiyu-2.0.0`，兼容旧别名 `shenshen`）→ `assets/big_blue_fat_fish`；xiaoke 系（前缀 `xiaoke`）→ `assets/xiaoke`；其它未指定角色 → `assets/other`；`assets/General` 为所有角色共用池。默认值（空 / `assets/General` / 旧默认 `assets/big_blue_fat_fish`）→ 角色池（有图时）+ General（有图时）合并；角色池与 General 都无图时回落 other；显式自定义非默认目录只认该目录，失效纯文本不跨角色回落。头像：用户自定义优先，dafeiyu 系保持 `big_blue_fat_fish/ojingjing.jpg`，其余取角色池首图 → `pack_previews/<族名>.png` → 全局 `icon.ico`。
+- **③ 默认值与素材目录**：`Config` 默认 `selfTalkImageDir` / `menuEasterEggImageDir` 改为 `assets/General`，`fromJson` 把旧默认值 `assets/big_blue_fat_fish` / `big_blue_fat_fish` 迁到 `assets/General`（显式空串仍 = 纯文本）；设置页占位与提示文案同步。新增 `assets/xiaoke/`（`小克-Q版高清原图.png` 复制自 `assets/characters/xiaoke/artwork/` + `README.md`）、`assets/other/README.md`、`assets/General/README.md`；`.gitignore` 放行三个新目录；`package_windows.py::step_assets` 随包复制 xiaoke / other / General。`PetWindow::refreshSelfTalkImages` 改为多目录合并去重加载（缓存键 = 目录列表）；`FunImageWindows::open` 新增 `QStringList` 重载，`AppController::openFunImages` 传 `characterImageDirs`。
+- **④ xiaoke 托盘图标太小（根因 + 修复）**：旧候选落到 `pack_previews/xiaoke.png`（384×216 的 16:9 预览图，QIcon 缩进方形托盘槽后角色只占约半高）。新增 `assets/xiaoke/icon.ico`（由 1254×1254 原图生成 16/20/24/32/40/48/64/96/128/256 十档 32bpp，与 `assets/icon.ico` 同规格）；`PetWindow::refreshTrayIcon` 候选加角色池目录 `icon.ico|png` 优先；新增 `QIcon m_trayIcon` 成员，`refreshTrayIcon` 用 `QIcon(path)` 保留 .ico 全部尺寸（`m_icon` 仍存 256×256 pixmap 供无动画回退绘制），`trayIcon()` / `setWindowIcon` 返回多尺寸图标。
+- **测试与验证**：`test_core` 新增 `characterPoolFoldersAndTrayIcon`（dafeiyu 系含 dafeiyu-2.0.0 → big_blue_fat_fish、xiaoke 系 → xiaoke、未指定 → other、General 并入、显式自定义/失效、旧标题/旧目录/旧 alias 迁移、无图回落预览图/全局图标、`assets/xiaoke/icon.ico` 与切换角色后 `trayIcon().availableSizes()` 含 256/16）；既有默认目录断言更新为 `assets/General`（含设置页默认显示）。全量 Release 构建通过；`verify_all.py --skip-build --skip-selftest` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.7`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：`assets/other`、`assets/General` 目前只有说明文件（无图片），放入图片后即生效（General 对所有角色并入，other 给未指定角色）；改前启动的旧桌宠进程需退出重开才会加载新 exe 与迁移后的配置。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

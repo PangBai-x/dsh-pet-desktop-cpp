@@ -58,9 +58,10 @@ struct Config {
     /// 右键菜单「来点趣图」彩蛋开关（M4-T10-3，旧版键 menu_easter_egg.enabled，默认开）。
     bool menuEasterEggEnabled = true;
     /// 趣图弹窗图片目录（4.4.105，旧版键 menu_easter_egg.image_dir，C++ 平铺为
-    /// menu_easter_egg_image_dir，默认 assets/big_blue_fat_fish）：相对路径兼容
-    /// 旧写法（assets/ 前缀按内置 assets 根解析），失效回退内置彩蛋池。
-    QString menuEasterEggImageDir = QStringLiteral("assets/big_blue_fat_fish");
+    /// menu_easter_egg_image_dir，默认 assets/General 共用池；R80 按角色池文件夹分流：
+    /// dafeiyu 系 big_blue_fat_fish / xiaoke 系 xiaoke / 未指定 other + General）：
+    /// 相对路径兼容旧写法（assets/ 前缀按内置 assets 根解析）。
+    QString menuEasterEggImageDir = QStringLiteral("assets/General");
     /// 彩蛋入口标题（M4-T29，旧版 menu_easter_egg.title，默认「厉害了我的宝」，
     /// 清洗后 ≤40 字；空/非法回落默认）。
     QString menuEasterEggTitle = QStringLiteral("厉害了我的宝");
@@ -113,8 +114,10 @@ struct Config {
     double selfTalkMinInterval = 20.0;
     double selfTalkMaxInterval = 60.0;
     /// 气泡配图（旧版键同名；M4-T11R）：自言自语/点击回应掷骰出图（纯图气泡），
-    /// 否则出文本。dir 空 = 内置彩蛋池（assets/big_blue_fat_fish）。
-    QString selfTalkImageDir;
+    /// 否则出文本。默认通用池 assets/General（所有角色共用；R80 按角色池文件夹分流：
+    /// dafeiyu 系 big_blue_fat_fish / xiaoke 系 xiaoke / 未指定 other）；
+    /// 用户显式清空目录 = 纯文本。
+    QString selfTalkImageDir = QStringLiteral("assets/General");
     int selfTalkImageChance = 30;   ///< 配图概率 0-100（旧版默认 30）
     int selfTalkImageScale = 100;   ///< 配图显示尺寸 50-300（100 = 默认基准宽）
     /// 气泡文字缩放（M4-T24，旧版键 bubble_text_scale，50–300 百分比，默认 100）：

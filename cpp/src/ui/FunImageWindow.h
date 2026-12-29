@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QStringList>
 #include <QWidget>
 
 class QLabel;
@@ -49,9 +50,13 @@ class FunImageWindows : public QObject {
 public:
     explicit FunImageWindows(QObject *parent = nullptr);
 
-    /// 从 imageDir（默认 assets/big_blue_fat_fish）随机选一张开新窗；
-    /// 打开前唤回全部旧窗前台。无可用图片返回 false（显式失败不静默）。
+    /// 从 imageDir 随机选一张开新窗；打开前唤回全部旧窗前台。
+    /// 无可用图片返回 false（显式失败不静默）。
     bool open(const QString &imageDir, const QString &title);
+
+    /// 多目录版本（R80）：按目录顺序合并可读图片（去重）后随机选一张。
+    /// 角色池 + General 共用池由 core/FunEntry::characterImageDirs 解析。
+    bool open(const QStringList &imageDirs, const QString &title);
 
     /// 唤回全部窗前台（旧版 restore_ojingjing_windows 口径）。
     void restoreAll();

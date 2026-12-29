@@ -1005,7 +1005,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         // 气泡配图（M4-T11R，旧版自言自语/点击回应共读同三项）
         m_selfTalkImageDir = new QLineEdit(talkHost);
         m_selfTalkImageDir->setPlaceholderText(
-            QStringLiteral("留空 = 内置彩蛋图片池（big_blue_fat_fish）"));
+            QStringLiteral("默认 assets/General 共用池（按角色自动补专属池："
+                           "dafeiyu 系 big_blue_fat_fish / xiaoke 系 xiaoke / 未指定 other）"));
         m_selfTalkImageDir->setText(current.selfTalkImageDir);
         talkForm->addRow(QStringLiteral("图片目录"), m_selfTalkImageDir);
         auto *imageParamsRow = new QWidget(talkHost);
@@ -1275,7 +1276,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_funImageDir = new QLineEdit(eggDirRow);
         m_funImageDir->setObjectName(QStringLiteral("eggImageDirEdit"));
         m_funImageDir->setPlaceholderText(
-            QStringLiteral("留空或失效 = 内置彩蛋图片池（big_blue_fat_fish）"));
+            QStringLiteral("默认 assets/General 共用池（按角色自动补专属池）"));
         m_funImageDir->setText(current.menuEasterEggImageDir);
         auto *eggDirBrowse = new QPushButton(QStringLiteral("选择文件夹…"), eggDirRow);
         eggDirBrowse->setAutoDefault(false);

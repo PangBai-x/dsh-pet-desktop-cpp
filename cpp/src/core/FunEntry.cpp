@@ -1,7 +1,5 @@
 #include "core/FunEntry.h"
 
-#include "core/CharacterPack.h"
-
 #include <QDir>
 #include <QFileInfo>
 
@@ -14,6 +12,11 @@ const QStringList kImageFilters = {
     QStringLiteral("*.png"),  QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
     QStringLiteral("*.webp"), QStringLiteral("*.gif"), QStringLiteral("*.bmp"),
 };
+
+const QString kDafeiyuPool = QStringLiteral("big_blue_fat_fish");
+const QString kXiaokePool = QStringLiteral("xiaoke");
+const QString kOtherPool = QStringLiteral("other");
+const QString kGeneralPool = QStringLiteral("General");
 
 QString firstImageIn(const QString &directory) {
     if (directory.isEmpty())
@@ -32,11 +35,36 @@ QString canonicalCharacterId(const QString &characterId) {
     return id.isEmpty() ? QStringLiteral("dafeiyu") : id;
 }
 
-bool isLegacyGlobalPool(const QString &value, const QString &legacyPath) {
+bool isDafeiyuFamily(const QString &cid) {
+    return cid.startsWith(QStringLiteral("dafeiyu")) || cid == QLatin1String("shenshen");
+}
+
+bool isXiaokeFamily(const QString &cid) {
+    return cid.startsWith(QStringLiteral("xiaoke"));
+}
+
+bool samePath(const QString &a, const QString &b) {
+    return QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0;
+}
+
+/// 默认值（空 / General / 旧默认 big_blue_fat_fish）→ 按角色自动分流；
+/// 其余值 = 用户显式自定义目录（只认该目录）。
+bool isAutoPoolValue(const QString &value, const QString &assetsRoot) {
     const QString v = value.trimmed();
-    return v.isEmpty() || v == QStringLiteral("assets/big_blue_fat_fish")
-           || v == QStringLiteral("big_blue_fat_fish") || v == legacyPath
-           || QDir::cleanPath(v) == QDir::cleanPath(legacyPath);
+    if (v.isEmpty())
+        return true;
+    const QString lower = v.toLower();
+    if (lower == QLatin1String("assets/general") || lower == QLatin1String("general"))
+        return true;
+    if (lower == QLatin1String("assets/big_blue_fat_fish")
+        || lower == QLatin1String("big_blue_fat_fish"))
+        return true;
+    if (!assetsRoot.isEmpty()) {
+        if (samePath(v, QDir(assetsRoot).filePath(kGeneralPool))
+            || samePath(v, QDir(assetsRoot).filePath(kDafeiyuPool)))
+            return true;
+    }
+    return false;
 }
 
 }  // namespace
@@ -46,7 +74,7 @@ QString builtinAvatarPath(const QString &assetsDir) {
 }
 
 QString legacyGlobalPoolPath(const QString &assetsRoot) {
-    return QDir(assetsRoot).filePath(QStringLiteral("big_blue_fat_fish"));
+    return QDir(assetsRoot).filePath(kDafeiyuPool);
 }
 
 QString legacyGlobalAvatarPath(const QString &assetsRoot) {
@@ -73,7 +101,7 @@ QString resolveFunAsset(const QString &value, const QString &assetsRoot,
 }
 
 QString resolveImageDir(const QString &value, const QString &assetsRoot) {
-    const QString builtin = QDir(assetsRoot).filePath(QStringLiteral("big_blue_fat_fish"));
+    const QString builtin = QDir(assetsRoot).filePath(kDafeiyuPool);
     const QString text = value.trimmed();
     if (text.isEmpty())
         return builtin;
@@ -84,67 +112,93 @@ QString resolveImageDir(const QString &value, const QString &assetsRoot) {
     return QFileInfo::exists(byBase) ? byBase : builtin;
 }
 
-QString characterImageDir(const QString &value, const QString &assetsRoot,
-                          const QString &userDataRoot, const QString &characterId) {
-    const QString legacy = legacyGlobalPoolPath(assetsRoot);
-    // 用户显式自定义目录（非旧全局 dafeiyu 池）仍尊重；失效则纯文本，绝不跨角色回落。
-    if (!isLegacyGlobalPool(value, legacy)) {
-        const QString custom = resolveFunAsset(value, assetsRoot, QString());
-        return (!custom.isEmpty() && QFileInfo(custom).isDir()) ? custom : QString();
-    }
+QString characterPoolName(const QString &characterId) {
     const QString cid = canonicalCharacterId(characterId);
-    QStringList candidates;
-    if (!userDataRoot.isEmpty()) {
-        const QString base = QDir(userDataRoot).filePath(QStringLiteral("characters/") + cid);
-        const QString pack = charpack::activeVersionDir(base);
-        if (!pack.isEmpty()) {
-            candidates << QDir(pack).filePath(QStringLiteral("artwork"))
-                       << QDir(pack).filePath(QStringLiteral("images"));
-        }
-        candidates << QDir(base).filePath(QStringLiteral("artwork"))
-                   << QDir(base).filePath(QStringLiteral("images"));
+    if (isDafeiyuFamily(cid))
+        return kDafeiyuPool;
+    if (isXiaokeFamily(cid))
+        return kXiaokePool;
+    return kOtherPool;
+}
+
+QString characterFamilyName(const QString &characterId) {
+    const QString cid = canonicalCharacterId(characterId);
+    if (isDafeiyuFamily(cid))
+        return QStringLiteral("dafeiyu");
+    if (isXiaokeFamily(cid))
+        return QStringLiteral("xiaoke");
+    return cid;
+}
+
+QString characterPoolDir(const QString &assetsRoot, const QString &characterId) {
+    return QDir(assetsRoot).filePath(characterPoolName(characterId));
+}
+
+QString generalPoolDir(const QString &assetsRoot) {
+    return QDir(assetsRoot).filePath(kGeneralPool);
+}
+
+QString otherPoolDir(const QString &assetsRoot) {
+    return QDir(assetsRoot).filePath(kOtherPool);
+}
+
+QStringList characterImageDirs(const QString &value, const QString &assetsRoot,
+                               const QString &characterId) {
+    // 显式自定义的非默认目录：只认它；失效返回空（纯文本），绝不跨角色回落。
+    if (!isAutoPoolValue(value, assetsRoot)) {
+        const QString custom = resolveFunAsset(value, assetsRoot, QString());
+        if (!custom.isEmpty() && QFileInfo(custom).isDir())
+            return {custom};
+        return {};
     }
-    if (!assetsRoot.isEmpty()) {
-        const QString base = QDir(assetsRoot).filePath(QStringLiteral("characters/") + cid);
-        candidates << QDir(base).filePath(QStringLiteral("artwork"))
-                   << QDir(base).filePath(QStringLiteral("images"))
-                   << QDir(base).filePath(QStringLiteral("fun"));
-        // 旧全局 big_blue_fat_fish 图池只属于 dafeiyu；xiaoke 等不回落到这里。
-        if (cid == QLatin1String("dafeiyu"))
-            candidates << legacy;
-    }
-    for (const QString &candidate : candidates) {
-        if (!firstImageIn(candidate).isEmpty())
-            return candidate;
-    }
-    return {};
+    const QString pool = characterPoolDir(assetsRoot, characterId);
+    const QString general = generalPoolDir(assetsRoot);
+    const QString other = otherPoolDir(assetsRoot);
+    QStringList dirs;
+    if (!firstImageIn(pool).isEmpty())
+        dirs << pool;
+    if (!firstImageIn(general).isEmpty() && !dirs.contains(general))
+        dirs << general;
+    if (dirs.isEmpty() && !firstImageIn(other).isEmpty() && !dirs.contains(other))
+        dirs << other;
+    return dirs;
+}
+
+QString characterImageDir(const QString &value, const QString &assetsRoot,
+                          const QString &characterId) {
+    const QStringList dirs = characterImageDirs(value, assetsRoot, characterId);
+    return dirs.isEmpty() ? QString() : dirs.first();
 }
 
 QString characterAvatarPath(const QString &value, const QString &assetsRoot,
-                            const QString &userDataRoot, const QString &characterId) {
+                            const QString &characterId) {
     const QString legacyAvatar = legacyGlobalAvatarPath(assetsRoot);
     const QString text = value.trimmed();
     const bool legacyDefault =
-        text.isEmpty() || text == QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg")
-        || text == legacyAvatar;
+        text.isEmpty()
+        || text.compare(QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"),
+                        Qt::CaseInsensitive) == 0
+        || text.compare(QStringLiteral("big_blue_fat_fish/ojingjing.jpg"),
+                        Qt::CaseInsensitive) == 0
+        || samePath(text, legacyAvatar);
     if (!legacyDefault) {
         const QString custom = resolveFunAsset(text, assetsRoot, QString());
         if (!custom.isEmpty() && QFileInfo(custom).isFile())
             return custom;
     }
     const QString cid = canonicalCharacterId(characterId);
-    // dafeiyu 保持既有头像 ojingjing.jpg，不因排序变化改观感。
-    if (cid == QLatin1String("dafeiyu")) {
-        const QString classic = legacyGlobalAvatarPath(assetsRoot);
-        if (QFileInfo::exists(classic))
-            return classic;
+    // dafeiyu 系保持既有头像 ojingjing.jpg 观感。
+    if (isDafeiyuFamily(cid) && QFileInfo::exists(legacyAvatar))
+        return legacyAvatar;
+    const QStringList dirs = characterImageDirs(QString(), assetsRoot, characterId);
+    for (const QString &dir : dirs) {
+        const QString first = firstImageIn(dir);
+        if (!first.isEmpty())
+            return first;
     }
-    const QString first = firstImageIn(
-        characterImageDir(QString(), assetsRoot, userDataRoot, cid));
-    if (!first.isEmpty())
-        return first;
-    const QString preview =
-        QDir(assetsRoot).filePath(QStringLiteral("pack_previews/") + cid + QStringLiteral(".png"));
+    const QString preview = QDir(assetsRoot).filePath(
+        QStringLiteral("pack_previews/") + characterFamilyName(characterId)
+        + QStringLiteral(".png"));
     if (QFileInfo::exists(preview))
         return preview;
     // 最后兜底用产品全局图标，绝不取其它角色的头像/素材。

@@ -575,8 +575,9 @@ private slots:
     void legacyParityRound68D3();
     // 4.5.5 未安装 DSH 直接提示不装（不补空壳 profile、不跑 pnpm）
     void dshMissingGuard();
-    // 4.5.6 彩蛋/气泡配图按角色包隔离 + 托盘图标跟随角色 + 菜单尺寸收紧
-    void characterScopedFunAssetsAndTrayIcon();
+    // 4.5.6/4.5.7 配图文件夹分类（big_blue_fat_fish / xiaoke / other / General）、
+    // 托盘图标跟随角色、菜单尺寸收紧与旧配置迁移
+    void characterPoolFoldersAndTrayIcon();
 };
 
 void TestCore::initTestCase() {
@@ -728,12 +729,16 @@ void TestCore::configSelfTalkFieldsRoundTrip() {
     QCOMPARE(cfg.selfTalkTexts.size(), 5);
     QCOMPARE(cfg.selfTalkDurationSeconds, 300.0);
 
-    // 4.4.105：趣图目录空值回落默认内置池（旧版 menu_easter_egg.image_dir）。
+    // 4.4.105 / R80：趣图目录空值回落默认通用池 General（旧默认 big_blue_fat_fish 也迁到 General）。
     QCOMPARE(pet::Config::fromJson(QJsonObject()).menuEasterEggImageDir,
-             QStringLiteral("assets/big_blue_fat_fish"));
+             QStringLiteral("assets/General"));
     QCOMPARE(pet::Config::fromJson(QJsonObject{{QStringLiteral("menu_easter_egg_image_dir"), QStringLiteral("  ")}})
                  .menuEasterEggImageDir,
-             QStringLiteral("assets/big_blue_fat_fish"));
+             QStringLiteral("assets/General"));
+    QCOMPARE(pet::Config::fromJson(QJsonObject{{QStringLiteral("menu_easter_egg_image_dir"),
+                                                QStringLiteral("assets/big_blue_fat_fish")}})
+                 .menuEasterEggImageDir,
+             QStringLiteral("assets/General"));
 }
 
 void TestCore::characterLibraryIndexesClips() {
@@ -2326,7 +2331,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.6"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.7"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -6876,7 +6881,7 @@ void TestCore::easterEggEntryAndAnimationMenu() {
         QCOMPARE(title->text(), QStringLiteral("厉害了我的宝"));
         QCOMPARE(hint->text(), QStringLiteral("请点击"));
         QCOMPARE(avatar->text(), QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"));
-        QCOMPARE(dir->text(), QStringLiteral("assets/big_blue_fat_fish"));
+        QCOMPARE(dir->text(), QStringLiteral("assets/General"));
         enabled->setChecked(false);
         QVERIFY(!title->isEnabled());
         enabled->setChecked(true);
@@ -17505,7 +17510,7 @@ void TestCore::dshMissingGuard() {
     QVERIFY(dshbridge::hasDshInstalled(home, false));
 }
 
-void TestCore::characterScopedFunAssetsAndTrayIcon() {
+void TestCore::characterPoolFoldersAndTrayIcon() {
     using namespace pet;
 
     QTemporaryDir dir;
@@ -17519,55 +17524,101 @@ void TestCore::characterScopedFunAssetsAndTrayIcon() {
     };
 
     const QString assets = dir.filePath(QStringLiteral("assets"));
-    const QString legacyPool = funentry::legacyGlobalPoolPath(assets);
-    // 旧全局池（只属 dafeiyu）+ 小克自己的图 + 预览图 + 全局图标 + 自定义池
-    QVERIFY(putFile(QDir(legacyPool).filePath(QStringLiteral("ojingjing.jpg")), "j"));
-    QVERIFY(putFile(QDir(legacyPool).filePath(QStringLiteral("fun1.png")), "p"));
-    const QString xiaokeArt = QDir(assets).filePath(QStringLiteral("characters/xiaoke/artwork"));
-    QVERIFY(putFile(QDir(xiaokeArt).filePath(QStringLiteral("x1.png")), "p"));
+    const QString dafeiyuPool = QDir(assets).filePath(QStringLiteral("big_blue_fat_fish"));
+    const QString xiaokePool = QDir(assets).filePath(QStringLiteral("xiaoke"));
+    const QString otherPool = QDir(assets).filePath(QStringLiteral("other"));
+    const QString generalPool = QDir(assets).filePath(QStringLiteral("General"));
+    QVERIFY(putFile(QDir(dafeiyuPool).filePath(QStringLiteral("ojingjing.jpg")), "j"));
+    QVERIFY(putFile(QDir(dafeiyuPool).filePath(QStringLiteral("fun1.png")), "p"));
+    QVERIFY(putFile(QDir(xiaokePool).filePath(QStringLiteral("x1.png")), "p"));
+    QVERIFY(putFile(QDir(otherPool).filePath(QStringLiteral("o1.png")), "p"));
     QVERIFY(putFile(QDir(assets).filePath(QStringLiteral("pack_previews/mita.png")), "p"));
     QVERIFY(putFile(QDir(assets).filePath(QStringLiteral("icon.ico")), "i"));
     const QString customPool = QDir(assets).filePath(QStringLiteral("custom_pool"));
     QVERIFY(putFile(QDir(customPool).filePath(QStringLiteral("c1.png")), "p"));
 
-    // 1) 配图目录按角色隔离：默认（旧全局池）只给 dafeiyu；xiaoke 取自己的包；
-    //    无图角色为空串（纯文本），绝不跨角色回落。
-    QCOMPARE(funentry::characterImageDir(QString(), assets, QString(), QStringLiteral("dafeiyu")),
-             legacyPool);
-    QCOMPARE(funentry::characterImageDir(QStringLiteral("assets/big_blue_fat_fish"), assets,
-                                         QString(), QStringLiteral("dafeiyu")),
-             legacyPool);
-    QCOMPARE(funentry::characterImageDir(QStringLiteral("big_blue_fat_fish"), assets, QString(),
-                                         QStringLiteral("dafeiyu")),
-             legacyPool);
-    QCOMPARE(funentry::characterImageDir(QString(), assets, QString(), QStringLiteral("xiaoke")),
-             xiaokeArt);
-    QCOMPARE(funentry::characterImageDir(QStringLiteral("assets/big_blue_fat_fish"), assets,
-                                         QString(), QStringLiteral("xiaoke")),
-             xiaokeArt);
-    QVERIFY(funentry::characterImageDir(QString(), assets, QString(), QStringLiteral("mita"))
-                .isEmpty());
-    // 显式自定义目录仍尊重；失效时纯文本，不回落 dafeiyu。
-    QCOMPARE(funentry::characterImageDir(QStringLiteral("custom_pool"), assets, QString(),
-                                         QStringLiteral("xiaoke")),
-             customPool);
-    QVERIFY(funentry::characterImageDir(QStringLiteral("missing_pool"), assets, QString(),
-                                        QStringLiteral("xiaoke"))
-                .isEmpty());
+    // 1) 文件夹分类：dafeiyu 系（含 dafeiyu-2.0.0）→ big_blue_fat_fish；xiaoke 系 → xiaoke；
+    //    未指定 → other；General 共用池所有角色可用（有图时并入）。
+    QCOMPARE(funentry::characterPoolName(QStringLiteral("dafeiyu")),
+             QStringLiteral("big_blue_fat_fish"));
+    QCOMPARE(funentry::characterPoolName(QStringLiteral("dafeiyu-2.0.0")),
+             QStringLiteral("big_blue_fat_fish"));
+    QCOMPARE(funentry::characterPoolName(QStringLiteral("xiaoke")), QStringLiteral("xiaoke"));
+    QCOMPARE(funentry::characterPoolName(QStringLiteral("xiaoke-1.0.0")),
+             QStringLiteral("xiaoke"));
+    QCOMPARE(funentry::characterPoolName(QStringLiteral("mita")), QStringLiteral("other"));
+    QCOMPARE(funentry::characterImageDirs(QString(), assets, QStringLiteral("dafeiyu")),
+             QStringList({dafeiyuPool}));
+    QCOMPARE(funentry::characterImageDirs(QStringLiteral("assets/General"), assets,
+                                          QStringLiteral("dafeiyu-2.0.0")),
+             QStringList({dafeiyuPool}));
+    QCOMPARE(funentry::characterImageDirs(QStringLiteral("assets/big_blue_fat_fish"), assets,
+                                          QStringLiteral("xiaoke")),
+             QStringList({xiaokePool}));
+    QCOMPARE(funentry::characterImageDirs(QString(), assets, QStringLiteral("mita")),
+             QStringList({otherPool}));
+    // 默认值 = assets/General（互动-图片目录 / 弹窗图片目录）。
+    QCOMPARE(Config::defaults().selfTalkImageDir, QStringLiteral("assets/General"));
+    QCOMPARE(Config::defaults().menuEasterEggImageDir, QStringLiteral("assets/General"));
+    // General 有图时所有角色并入（角色池在前，General 在后）。
+    QVERIFY(putFile(QDir(generalPool).filePath(QStringLiteral("g1.png")), "p"));
+    QCOMPARE(funentry::characterImageDirs(QString(), assets, QStringLiteral("dafeiyu")),
+             QStringList({dafeiyuPool, generalPool}));
+    QCOMPARE(funentry::characterImageDirs(QString(), assets, QStringLiteral("xiaoke")),
+             QStringList({xiaokePool, generalPool}));
+    QCOMPARE(funentry::characterImageDirs(QString(), assets, QStringLiteral("mita")),
+             QStringList({otherPool, generalPool}));
+    // 显式自定义目录只认该目录；失效返回空（纯文本，不跨角色回落）。
+    QCOMPARE(funentry::characterImageDirs(QStringLiteral("custom_pool"), assets,
+                                          QStringLiteral("xiaoke")),
+             QStringList({customPool}));
+    QVERIFY(funentry::characterImageDirs(QStringLiteral("missing_pool"), assets,
+                                         QStringLiteral("xiaoke")).isEmpty());
 
-    // 2) 头像：dafeiyu 保持 ojingjing.jpg；xiaoke 不用 dafeiyu 头像；无图角色用预览图 / 全局图标。
+    // 2) 头像：dafeiyu 系保持 ojingjing.jpg；xiaoke / other 用各自池首图，不借 dafeiyu 头像。
     const QString legacyAvatar = funentry::legacyGlobalAvatarPath(assets);
-    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QString(), QStringLiteral("dafeiyu")),
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QStringLiteral("dafeiyu")),
+             legacyAvatar);
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QStringLiteral("dafeiyu-2.0.0")),
              legacyAvatar);
     QCOMPARE(funentry::characterAvatarPath(QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"),
-                                           assets, QString(), QStringLiteral("xiaoke")),
-             QDir(xiaokeArt).filePath(QStringLiteral("x1.png")));
-    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QString(), QStringLiteral("mita")),
+                                           assets, QStringLiteral("xiaoke")),
+             QDir(xiaokePool).filePath(QStringLiteral("x1.png")));
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QStringLiteral("mita")),
+             QDir(otherPool).filePath(QStringLiteral("o1.png")));
+
+    // 3) 旧配置迁移：已保存的旧默认标题「厉害了我的鲸」→「厉害了我的宝」；
+    //    旧默认目录 big_blue_fat_fish → General；显式清空仍为纯文本。
+    QCOMPARE(Config::fromJson(QJsonObject{{QStringLiteral("menu_easter_egg_title"),
+                                           QStringLiteral("厉害了我的鲸")}})
+                 .menuEasterEggTitle,
+             QStringLiteral("厉害了我的宝"));
+    QCOMPARE(Config::fromJson(QJsonObject{{QStringLiteral("self_talk_image_dir"),
+                                           QStringLiteral("assets/big_blue_fat_fish")}})
+                 .selfTalkImageDir,
+             QStringLiteral("assets/General"));
+    QCOMPARE(Config::fromJson(QJsonObject{}).selfTalkImageDir, QStringLiteral("assets/General"));
+    QVERIFY(Config::fromJson(QJsonObject{{QStringLiteral("self_talk_image_dir"), QString()}})
+                .selfTalkImageDir.isEmpty());
+    const QJsonObject legacyLayout = QJsonDocument::fromJson(
+        R"({"nodes":[{"type":"action","id":"ojingjing","alias":"厉害了我的鲸"}]})").object();
+    const QList<menulayout::Node> layoutNodes =
+        menulayout::parseNodes(menulayout::sanitizeOverride(legacyLayout));
+    QVERIFY(!layoutNodes.isEmpty());
+    QCOMPARE(layoutNodes.first().alias, QStringLiteral("厉害了我的宝"));
+
+    // 4) 无图回落：角色池 / General 无图时回落 other；全空用预览图 / 全局图标。
+    QVERIFY(QFile::remove(QDir(xiaokePool).filePath(QStringLiteral("x1.png"))));
+    QVERIFY(QFile::remove(QDir(generalPool).filePath(QStringLiteral("g1.png"))));
+    QCOMPARE(funentry::characterImageDirs(QString(), assets, QStringLiteral("xiaoke")),
+             QStringList({otherPool}));
+    QVERIFY(QFile::remove(QDir(otherPool).filePath(QStringLiteral("o1.png"))));
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QStringLiteral("mita")),
              QDir(assets).filePath(QStringLiteral("pack_previews/mita.png")));
-    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QString(), QStringLiteral("nobody")),
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QStringLiteral("nobody")),
              QDir(assets).filePath(QStringLiteral("icon.ico")));
 
-    // 3) 菜单默认外观收紧（圆角 10 / 字号 12），QSS 图标槽位 16。
+    // 5) 菜单默认外观收紧（圆角 10 / 字号 12），QSS 图标槽位 16。
     const MenuAppearance defaults = MenuAppearance::defaults();
     QCOMPARE(defaults.cornerRadius, 10);
     QCOMPARE(defaults.uiFontSize, 12);
@@ -17576,25 +17627,26 @@ void TestCore::characterScopedFunAssetsAndTrayIcon() {
     QVERIFY(qss.contains(QStringLiteral("icon-size: 16px")));
     QVERIFY(!qss.contains(QStringLiteral("icon-size: 18px")));
 
-    // 4) 切换角色后窗口/托盘图标跟随角色包（用户角色目录 icon.png 优先于全局 icon.ico）。
+    // 6) 托盘图标：仓库素材里 xiaoke 有方形多尺寸 icon.ico；切换角色后托盘图标变化。
     const QString repoAssets = QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
-    const QString userData = dir.filePath(QStringLiteral("userdata"));
-    const QString userIcon = QDir(userData).filePath(QStringLiteral("characters/xiaoke/icon.png"));
-    QVERIFY(QDir().mkpath(QFileInfo(userIcon).absolutePath()));
-    QImage iconImage(32, 32, QImage::Format_ARGB32);
-    iconImage.fill(QColor(255, 120, 0));
-    QVERIFY(iconImage.save(userIcon));
+    const QIcon xiaokeIcon(QDir(repoAssets).filePath(QStringLiteral("xiaoke/icon.ico")));
+    QVERIFY(!xiaokeIcon.isNull());
+    QVERIFY(xiaokeIcon.availableSizes().contains(QSize(256, 256)));
+    QVERIFY(xiaokeIcon.availableSizes().contains(QSize(16, 16)));
     {
-        PetWindow window(repoAssets, nullptr, userData);
+        PetWindow window(repoAssets);
         Config cfg;
         cfg.character = QStringLiteral("dafeiyu");
         window.applyConfig(cfg);
-        const qint64 dafeiyuKey = window.trayIcon().cacheKey();
         QVERIFY(!window.trayIcon().isNull());
+        const qint64 dafeiyuKey = window.trayIcon().cacheKey();
         cfg.character = QStringLiteral("xiaoke");
         window.applyConfig(cfg);
         QVERIFY(!window.trayIcon().isNull());
         QVERIFY(window.trayIcon().cacheKey() != dafeiyuKey);
+        // xiaoke 托盘图标为方形多尺寸 ico（16–256），与 dafeiyu 观感一致。
+        QVERIFY(window.trayIcon().availableSizes().contains(QSize(256, 256)));
+        QVERIFY(window.trayIcon().availableSizes().contains(QSize(16, 16)));
     }
 }
 

@@ -495,6 +495,7 @@ private:
     QString m_assetsDir;
     QString m_userDataDir;  ///< 用户角色包根（M4-T10-7；CharacterLibrary 搜索顺序第一位）
     QPixmap m_icon;
+    QIcon m_trayIcon;  ///< R80：多尺寸图标（.ico 保留 16–256 全部尺寸，托盘/窗口图标一致）
     Config m_cfg;
     QuietService *m_quiet = nullptr;  ///< 免打扰运行态（M4-T18，控制器注入，不拥有）
     CharacterLibrary m_library;

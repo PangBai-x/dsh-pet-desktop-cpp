@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 namespace pet {
 namespace funentry {
@@ -21,22 +22,42 @@ QString resolveFunAsset(const QString &value, const QString &assetsRoot,
 /// 尝试内置 assets 根下同名目录。
 QString resolveImageDir(const QString &value, const QString &assetsRoot);
 
-/// 旧全局默认图池 / 头像（属 dafeiyu 专属，不再跨角色共享）。
+/// 旧全局默认图池 / 头像（big_blue_fat_fish，属 dafeiyu 系角色）。
 QString legacyGlobalPoolPath(const QString &assetsRoot);
 QString legacyGlobalAvatarPath(const QString &assetsRoot);
 
-/// 按角色解析气泡配图 / 彩蛋图片目录（R79）：用户显式自定义的非默认目录仍尊重，
-/// 否则只取当前角色包自己的图片目录（用户包 → 内置角色 artwork/images →
-/// dafeiyu 专属 big_blue_fat_fish → 该角色 pack_previews 单图），
-/// 绝不让其它角色回落到 dafeiyu 的图池。找不到返回空串。
-QString characterImageDir(const QString &value, const QString &assetsRoot,
-                          const QString &userDataRoot, const QString &characterId);
+/// 角色配图池文件夹名（assets 根下，R80 文件夹分类）：
+/// - dafeiyu / dafeiyu-2.0.0 …（dafeiyu 系，含旧别名 shenshen）→ `big_blue_fat_fish`
+/// - xiaoke / xiaoke-* …（xiaoke 系）→ `xiaoke`
+/// - 其它未指定角色 → `other`
+/// `General` 是共用池（所有角色可用），不在这里返回。
+QString characterPoolName(const QString &characterId);
+/// 角色族名（头像预览 `pack_previews/<族名>.png` 用）：dafeiyu / xiaoke / 规范角色 id。
+QString characterFamilyName(const QString &characterId);
+/// 角色配图池目录（`<assetsRoot>/<池名>`）。
+QString characterPoolDir(const QString &assetsRoot, const QString &characterId);
+/// 共用池目录（`<assetsRoot>/General`，所有角色可用，默认「互动-图片目录」）。
+QString generalPoolDir(const QString &assetsRoot);
+/// 兜底池目录（`<assetsRoot>/other`，未指定角色用）。
+QString otherPoolDir(const QString &assetsRoot);
 
-/// 按角色解析彩蛋入口头像（R79）：用户显式自定义的非默认头像仍尊重，
-/// 否则取当前角色专属图片目录的首图 / 该角色预览图 / 全局 icon.ico，
-/// 绝不让非 dafeiyu 角色使用 dafeiyu 的 ojingjing.jpg。
+/// 按角色解析配图目录列表（R80）：
+/// - 显式自定义的非默认目录：只返回该目录（存在时），失效返回空（纯文本，不回落）；
+/// - 默认值（空 / General / 旧默认 big_blue_fat_fish）：角色专属池（有图时）+
+///   General 共用池（有图时）；两者都没图时回落 other（有图时）。
+/// 没有任何可用目录返回空列表。
+QStringList characterImageDirs(const QString &value, const QString &assetsRoot,
+                               const QString &characterId);
+
+/// 单目录版本（趣图弹窗 / 兼容调用）：取 characterImageDirs 的首个；空 = 无可用图片。
+QString characterImageDir(const QString &value, const QString &assetsRoot,
+                          const QString &characterId);
+
+/// 按角色解析彩蛋入口头像（R80）：用户显式自定义的非默认头像仍尊重；
+/// dafeiyu 系保持 `big_blue_fat_fish/ojingjing.jpg` 观感；其余角色取角色配图目录首图
+/// → `pack_previews/<族名>.png` → 全局 `icon.ico`，绝不让其它角色借用 dafeiyu 头像。
 QString characterAvatarPath(const QString &value, const QString &assetsRoot,
-                            const QString &userDataRoot, const QString &characterId);
+                            const QString &characterId);
 
 }  // namespace funentry
 }  // namespace pet

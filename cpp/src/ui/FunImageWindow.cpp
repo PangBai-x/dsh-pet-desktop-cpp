@@ -2,8 +2,8 @@
 // 口径：frameless + 置顶 + 半透明白卡片（圆角 16 / 边框 #d8d8d8）+ 图片
 // KeepAspectRatio 平滑缩放 + 关闭/全部关闭按钮；可拖拽；窗尺寸 side+36 ×
 // side+82（Cocoa 注释见旧版）；级联偏移 (count % 7) * 24 居中堆叠；
-// 图片目录支持 jpg/jpeg/png/webp/bmp/gif/tif/tiff，目录失效回退内置
-// big_blue_fat_fish（旧版 popup_image_paths 口径）。
+// 图片目录支持 jpg/jpeg/png/webp/bmp/gif/tif/tiff；目录按角色池分流
+// （R80：big_blue_fat_fish / xiaoke / other + General 共用池）。
 
 #include "ui/FunImageWindow.h"
 
@@ -24,7 +24,7 @@ namespace pet {
 
 namespace {
 
-/// 内置彩蛋图目录名（相对 assets 根；与旧版 fallback 一致）。
+/// 内置彩蛋图目录名（相对 assets 根；旧版 fallback 一致）。
 const QString kFallbackDir = QStringLiteral("big_blue_fat_fish");
 const QStringList kSupportedSuffixes = {
     QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
@@ -160,8 +160,18 @@ void FunImageWindows::forget(FunImageWindow *window) {
 }
 
 bool FunImageWindows::open(const QString &imageDir, const QString &title) {
+    return open(QStringList{imageDir}, title);
+}
+
+bool FunImageWindows::open(const QStringList &imageDirs, const QString &title) {
     // 目录失效回退由调用方处理（先试配置目录再试内置彩蛋池，旧版口径）
-    const QStringList paths = readableImagePaths(imageDir);
+    QStringList paths;
+    for (const QString &dir : imageDirs) {
+        for (const QString &path : readableImagePaths(dir)) {
+            if (!paths.contains(path))
+                paths.append(path);
+        }
+    }
     if (paths.isEmpty())
         return false;
     // 随机选一张；QRandomGenerator 全局实例

@@ -3465,16 +3465,17 @@ void AppController::openFunImages() {
     if (m_funWindows == nullptr)
         m_funWindows = new FunImageWindows(this);
     const Config &cfg = m_config.config();
-    // 4.4.105：读旧版 menu_easter_egg.image_dir 键；4.4.124（M4-T29）目录/标题
-    // 解析收口到 core/FunEntry（相对路径按内置 assets 根，失效回退内置彩蛋池）。
-    const QString dir = funentry::characterImageDir(
-        cfg.menuEasterEggImageDir, m_paths.assetsDir, m_paths.dataDir, cfg.character);
+    // 4.4.105：读旧版 menu_easter_egg.image_dir 键；R80：按角色池文件夹分流
+    // （dafeiyu 系 → big_blue_fat_fish / xiaoke 系 → xiaoke / 未指定 → other，
+    // General 为所有角色共用池），显式自定义非默认目录仍尊重。
+    const QStringList dirs = funentry::characterImageDirs(
+        cfg.menuEasterEggImageDir, m_paths.assetsDir, cfg.character);
     const QString title = cfg.menuEasterEggTitle.isEmpty()
                               ? QStringLiteral("厉害了我的宝")
                               : cfg.menuEasterEggTitle;
-    if (!m_funWindows->open(dir, title)) {
+    if (!m_funWindows->open(dirs, title)) {
         showBubble(QStringLiteral("没有可读取的彩蛋图片。"));
-        qWarning().noquote() << "趣图彩蛋：没有可读取的图片，目录" << dir;
+        qWarning().noquote() << "趣图彩蛋：没有可读取的图片，目录" << dirs;
     }
 }
 
