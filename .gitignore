@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 
+# 旧版 Python 桌宠代码：仅保留在本地工作区 python/（与 cpp/ 同级）作对照，
+# 不再入库；本仓库以后只提交 C++ 版本 cpp/（及共享 assets / docs / 打包配置）
+python/
+
 # 运行时产物
 tmp_appdata/
 tests/_tmp_*/

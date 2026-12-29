@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 420 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 421 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -433,6 +433,7 @@
 | R84 / 12-30 · 纠正 R82/R83 的误判，改从素材侧修复（4.5.11） | 2026-12-30 | R84 xiaoke 提起头顶缺失真正根因（拖拽源素材平切）与无效钳制回退（4.5.11） | — |
 | R85 / 12-30 · 排查用户截图里的「桌宠 · 保存失败：设置保存失败：保存配置文件失败 …/cpp-config.json：拒绝访问」通知 | 2026-12-30 | R85 配置保存偶发「拒绝访问」有界重试（4.5.12） | — |
 | R86 / 12-30 · 撤销 M4-T153 的拖拽动作自动替换 | 2026-12-30 | R86 按用户裁定改回 xiaoke 原拖拽动作（4.5.13） | — |
+| R87 / 12-30 · 仓库结构收口 | 2026-12-30 | R87 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3545,6 +3546,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - 删除 `CharacterLibrary::replaceCroppedDragClip()` 及其在 `loadWebmTree` / `loadFromPack` 的调用；xiaoke 恢复使用包内原「拖拽悬空_临时版_原片头发出框」，中段头顶平切暂不处理，后续如需彻底修复应由上游提供未裁切源片并更新角色包。
 - `test_core` 将 `xiaokeCroppedDragClipReplaced` 改为 `xiaokeOriginalDragClipKept`（断言保留原拖拽片名）；M4-T154 配置保存有界重试、M4-T151 对话窗改动与 M4-T150 配图池目录改名均保留。
 - **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.13`；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+
+### ▌R87 · 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14）
+
+**R87 / 2026-12-30 追加：仓库结构收口**。用户口径（2026-12-30）：「1、工作区把旧版的也放到python文件夹里，和cpp文件夹同级。2、删除已经提交的旧版桌宠代码，以后只提交cpp版本的」：
+
+- **① 本地工作区布局**：新建与 `cpp/` 同级的 `python/`，把旧版 Python 桌宠代码整体迁入：`pet/`、`tests/`、`tools/`、`android/`、`scripts/`（保留台账索引脚本 `scripts/ledger_index.py` 在根）、PyInstaller `*.spec`、`pyproject.toml`、`pytest.ini`、`requirements.txt`、`run.bat`、`注意事项.txt`，以及 5 个仅测 Python 版的 `.github/workflows/`（build-linux/macos/windows、pr-test、republish-assets；仅保留 C++ 的 `cpp-build-platforms.yml`）。`resources/rapidocr_models` 因 `OcrService` 与 `package_windows.py` 依赖，留在根目录共享。
+- **② git 删除与防再提交**：`.gitignore` 新增 `python/`；把旧版路径从 git 索引移除（本地 `python/` 文件不受影响），本仓库今后只提交 `cpp/` 主线及共享 `assets/`（C++ 运行期读取）、`docs/`（台账与说明）、`packaging/`、`integrations/`、`packs-index.json`（CDN 角色包索引）、`scripts/ledger_index.py` 与 `cpp-build-platforms.yml`。
+- **③ 文档同步**：`AGENTS.md` 状态快照标明 Python 版仅本地 `python/`、pytest 7517 baseline 为历史口径；`cpp/README.md` 顶部与开发约定同步；版本同步 `4.5.14`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）。
+- **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
