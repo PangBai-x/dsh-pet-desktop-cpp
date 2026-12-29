@@ -27,6 +27,7 @@
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <QSaveFile>
+#include <QThread>
 
 namespace pet {
 
@@ -921,15 +922,25 @@ bool ConfigStore::save() const {
     const QJsonObject payload = (exists && m_hasBaseline)
                                     ? configlock::mergeConfigChanges(m_baseline, local, latest)
                                     : local;
-    QSaveFile file(m_filePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        m_lastError = QStringLiteral("无法写入配置文件 %1：%2").arg(m_filePath, file.errorString());
-        return false;
-    }
-    file.write(QJsonDocument(payload).toJson(QJsonDocument::Indented));
-    if (!file.commit()) {
-        m_lastError = QStringLiteral("保存配置文件失败 %1：%2").arg(m_filePath, file.errorString());
-        return false;
+    const QByteArray bytes = QJsonDocument(payload).toJson(QJsonDocument::Indented);
+    // Windows 上外部读取进程 / 杀软扫描会让 QSaveFile 的原子替换偶发「拒绝访问」
+    // （ERROR_ACCESS_DENIED → PermissionError）；有界短退避重试，避免误弹保存失败通知。
+    QString commitError;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        QSaveFile file(m_filePath);
+        if (!file.open(QIODevice::WriteOnly)) {
+            m_lastError = QStringLiteral("无法写入配置文件 %1：%2").arg(m_filePath, file.errorString());
+            return false;
+        }
+        file.write(bytes);
+        if (file.commit())
+            break;
+        commitError = file.errorString();
+        if (file.error() != QFileDevice::PermissionsError || attempt == 2) {
+            m_lastError = QStringLiteral("保存配置文件失败 %1：%2").arg(m_filePath, commitError);
+            return false;
+        }
+        QThread::msleep(40 * (attempt + 1));
     }
     m_baseline = payload;
     m_hasBaseline = true;
