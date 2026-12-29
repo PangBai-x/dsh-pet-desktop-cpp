@@ -87,14 +87,24 @@ def step_windeployqt(qt_bin: Path) -> None:
         "--no-system-d3d-compiler", "--no-opengl-sw", "--dir", DEPLOY,
         RELEASE / "dsh-pet-desktop-cpp.exe",
     ])
-    # Qt6::Sql 的 QSQLITE 驱动（OpenCode 只读事件库）：windeployqt 默认不随 exe 复制。
-    sqlite_src = qt_bin.parent / "plugins" / "sqldrivers" / "qsqlite.dll"
-    if not sqlite_src.exists():
-        die(f"找不到 Qt SQLite 驱动：{sqlite_src}")
-    sqlite_dst = DEPLOY / "plugins" / "sqldrivers"
+    # Qt6::Sql 的 QSQLITE 驱动（OpenCode 只读事件库）：Qt6 默认插件搜索路径是 exe
+    # 目录下的 `sqldrivers/`（不是 `plugins/sqldrivers/`）。只保留 qsqlite.dll，
+    # 剔除 windeployqt 默认带进来的其余 5 个未用 SQL 驱动和旧脚本重复拷的 plugins 副本。
+    sqlite_dst = DEPLOY / "sqldrivers"
     sqlite_dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(sqlite_src, sqlite_dst / "qsqlite.dll")
-    print("[package] SQLite 驱动已随包：plugins/sqldrivers/qsqlite.dll")
+    sqlite_file = sqlite_dst / "qsqlite.dll"
+    if not sqlite_file.exists():
+        sqlite_src = qt_bin.parent / "plugins" / "sqldrivers" / "qsqlite.dll"
+        if not sqlite_src.exists():
+            die(f"找不到 Qt SQLite 驱动：{sqlite_src}")
+        shutil.copy2(sqlite_src, sqlite_file)
+    for stale in sqlite_dst.glob("*"):
+        if stale.is_file() and stale.name.lower() != "qsqlite.dll":
+            stale.unlink()
+    redundant = DEPLOY / "plugins" / "sqldrivers"
+    if redundant.exists():
+        shutil.rmtree(redundant)
+    print("[package] SQLite 驱动已随包：sqldrivers/qsqlite.dll（仅保留 Qt6 加载路径）")
 
 
 def step_files(ffmpeg_root: Path, onnx_extract: Path) -> None:
@@ -187,8 +197,10 @@ def step_assets() -> None:
         bridge_dst = DEPLOY / "integrations" / "dsh-pet-bridge"
         if bridge_dst.exists():
             shutil.rmtree(bridge_dst)
-        shutil.copytree(bridge_src, bridge_dst)
-        print("[package] DSH 桥接插件随包：integrations/dsh-pet-bridge")
+        shutil.copytree(bridge_src, bridge_dst,
+                        ignore=shutil.ignore_patterns("verify_import.mjs",
+                                                      "__pycache__", "*.pyc"))
+        print("[package] DSH 桥接插件随包：integrations/dsh-pet-bridge（仅运行文件）")
     # 对话窗内置背景壁纸（M4-T32：builtin:* 主题从 assets/chat/<file> 读取）。
     chat_assets = REPO_ROOT / "assets" / "chat"
     if chat_assets.is_dir():

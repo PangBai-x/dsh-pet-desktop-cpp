@@ -424,6 +424,7 @@
 | R76 / 12-29 · 整体排查（4.5.4 / R74–R76 落地后）——ruff F541 与快照发布状态校准 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 | R76 / 12-29 · 整体排查（4.5.4 / R76 后）——敏感字清理、文档计数、快照发布状态与旧名残留校验 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 | R77 / 12-29 · C++（Qt 6.12）重构 M4-T147——未安装 DSH 直接提示不装（4.5.5） | 2026-12-29 | R77 未安装 DSH 直接提示不装（4.5.5） | — |
+| R78 / 12-30 · 打包产物去冗余与防呆（复打 4.5.5，不 bump 版本） | 2026-12-30 | R78 打包产物去冗余与防呆（4.5.5 复打，不 bump 版本） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3446,6 +3447,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **前置检测纯函数（`core/DshBridge.{h,cpp}`）**：新增 `hasDshProfile(dshHome)`（`<dshHome>/profiles` 下至少一个非占位真实 profile）、`detectDshOnline()`（候选回环端口 19387/3001/3080/38080 + `DSH_PORT`，或桌面端进程）、`hasDshInstalled(dshHome, dshOnline)`（`dshOnline || hasDshProfile`）、`missingDshHint()`（「未检测到本机安装或运行 DSH，已跳过联动安装。请先安装并启动 DSH（仅装 Node/pnpm 不算），再开启 DSH 联动。」）。`ensureProfile()` 新建的空壳 `package.json` 带 `xDshPetPlaceholder: true`；旧版本补出的空壳（无标记但 `cordis.patch.yml` 仍是桌宠占位模板且无 `pnpm-lock.yaml` / `node_modules`，读文件用 `QIODevice::Text` 归一 CRLF）同样不算真实 DSH。
 - **安装与开关双门**：`installBridge()` 增可选末参 `dshOnline`，开头 `if (!hasDshInstalled(home, dshOnline)) return {false, missingDshHint()}`——不解析 pnpm、不补空壳 profile、不跑 `pnpm add`。`AppController::onDshBridgeToggle(true)` 在用户确认一键安装前同步检测 `detectDshOnline()` + `hasDshInstalled()`，无 DSH 时 `qWarning` + 6s 气泡直接提示 `missingDshHint()` + `rollbackDshBridgeConfig(false)`，不弹「正在安装 DSH 桥接插件…」、不进后台线程；已实测在线结果透传给后台 `installBridge()`，避免重复探测与 `AgentEventMonitor::m_dshOnline` 初值 true 造成的误判。
 - **测试与验证**：`test_core` 新增 `dshMissingGuard`（完全无 DSH 时返回提示且 runner 0 次调用、不建 `profiles`；占位标记空壳与旧空壳均判未安装；有 `pnpm-lock.yaml` 的真实 profile 判已安装），既有 `dshBridgeInstallAndUninstall` 等三处安装调用显式传 `dshOnline=true` 模拟真实 DSH；全量构建通过；十二套 QtTest **338 passed / 0 failed / 4 skipped**；部署目录真实平台 `dsh-pet-desktop-cpp --self-test` **112 PASS / OK**；版本四处同步 `pet/__init__.py` 4.5.5、`cpp/CMakeLists.txt` 4.5.5、`packaging/dsh-pet.iss` 4.5.5、`test_core` 请求头断言 4.5.5。未打包、未发 Release；真机安装/卸载联动仍待验收。
+
+### ▌R78 · 打包产物去冗余与防呆（4.5.5 复打，不 bump 版本）
+
+**R78 / 2026-12-30 追加：打包产物去冗余与防呆（复打 4.5.5，不 bump 版本）**。用户口径「做吧」（承接「打包的内容没有多余的产物吧」与「整个项目检查清理」的核对结论）：
+
+- **打包脚本（`cpp/scripts/package_windows.py`）**：`step_windeployqt` 改为只在 Qt6 默认加载路径 `<deploy>/sqldrivers/` 保证 `qsqlite.dll` 存在，剔除 windeployqt 默认带入的 5 个未用 SQL 驱动（`qsqlibase` / `qsqlmimer` / `qsqloci` / `qsqlodbc` / `qsqlpsql`，约 0.58 MB）与旧脚本重复拷到 `plugins/sqldrivers/qsqlite.dll`（1.95 MB，Qt6 默认不搜索该路径）；`step_assets` 复制桥接插件时用 `ignore_patterns` 排除 `verify_import.mjs` / `__pycache__` / `*.pyc`，仅带 `index.js` / `cordis.patch.yml` / `package.json` 三个运行文件。
+- **安装包防呆（`cpp/packaging/dsh-pet-desktop-cpp.iss`）**：`[Files]` 主行加 `Excludes: "*.tmp,*.part,*.log,*.pdb,*.converting.lock,assets\characters\*\frameseq\*"`，即使 deploy 残留临时/半成品或首跑供给世代也不打进安装包。
+- **两仓清理（仅被忽略的构建/临时产物，不动源码与并行在途改动）**：清 `dist-onedir/`（3671 MB 旧 Python 打包产物）、`build-onedir/`（234 MB）、`cpp/build/deploy/assets/characters/dafeiyu/frameseq/`（63.5 MB 含 `.tmp`/`.part`/`.converting.lock` 半成品）、旧 4.5.4 安装包（116 MB）、测试输出与主仓 `.pytest_cache` / `.ruff_cache` / `logs/`；`vendor/` 8582 MB → 4497 MB，合计释放约 4.1 GB。保留 `.venv` / `dist-packs`（角色包上架资产）/ 4.5.5 安装包 / `cpp/build/compare`（并行 UI 对比证据）。
+- **复打与验证**：`CODEBUDDY_SAFE_DELETE_ENABLED=0 python cpp/scripts/package_windows.py` 全流程通过（模型 SHA256 校验、部署自检 **112 PASS / exit 0**、ISCC 6.7.3 编译成功）；新包 `cpp/build/package/dsh-pet-desktop-cpp-4.5.5-setup.exe` 121,041,504 B（115.4 MiB，较旧包减 933,428 B）；ISCC 压缩清单确认仅 `sqldrivers\qsqlite.dll` 一个驱动、桥接仅 3 个运行文件、无 `plugins\sqldrivers` 与临时/frameseq 文件；部署目录 198 文件 / 168.1 MB；`ruff check` + `py_compile` 净，台账校验一致。**未发 Release、未推 tag**；安装包真机安装/覆盖/卸载仍待验收。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

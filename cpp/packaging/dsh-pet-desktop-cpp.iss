@@ -37,7 +37,8 @@ RestartApplications=no
 ; 安装前提示：旧 Python 版桌宠与本包数据目录隔离，并存不冲突。
 
 [Files]
-Source: "..\build\deploy\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; Excludes 防呆：即使 deploy 残留临时/半成品或首跑 frameseq 世代，也不打进安装包
+Source: "..\build\deploy\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "*.tmp,*.part,*.log,*.pdb,*.converting.lock,assets\characters\*\frameseq\*"
 
 [Icons]
 Name: "{group}\{#MyAppNameEn}"; Filename: "{app}\{#MyAppExeName}"
