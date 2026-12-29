@@ -11,10 +11,10 @@ namespace pet {
 
 namespace {
 
-constexpr int kAvatarSize = 27;
-constexpr int kTitleWidth = 105;
-constexpr int kAccessoryWidth = 54;
-constexpr int kAccessoryHeight = 20;
+constexpr int kAvatarSize = 23;
+constexpr int kTitleWidth = 92;
+constexpr int kAccessoryWidth = 48;
+constexpr int kAccessoryHeight = 18;
 
 QPixmap circlePhoto(const QString &path) {
     if (path.isEmpty())
@@ -48,13 +48,13 @@ OjingjingMenuEntry::OjingjingMenuEntry(const QString &title, const QString &hint
                                        const QColor &hover, const QFont &font, QWidget *parent)
     : QWidget(parent),
       m_avatar(circlePhoto(avatarPath)),
-      m_title(title.trimmed().isEmpty() ? QStringLiteral("厉害了我的鲸") : title.trimmed().left(40)),
+      m_title(title.trimmed().isEmpty() ? QStringLiteral("厉害了我的宝") : title.trimmed().left(40)),
       m_hint(hint.trimmed().isEmpty() ? QStringLiteral("请点击") : hint.trimmed().left(20)),
       m_foreground(foreground),
       m_hover(hover),
       m_entryFont(font) {
-    setFixedHeight(39);
-    setMinimumWidth(224);
+    setFixedHeight(34);
+    setMinimumWidth(200);
     setCursor(Qt::PointingHandCursor);
     setMouseTracking(true);
 }
@@ -66,15 +66,15 @@ void OjingjingMenuEntry::paintEvent(QPaintEvent *event) {
     if (m_hovered) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(m_hover);
-        painter.drawRoundedRect(QRectF(0, 0, width(), height()), 9, 9);
+        painter.drawRoundedRect(QRectF(0, 0, width(), height()), 8, 8);
     }
 
-    const int avatarX = 8;
+    const int avatarX = 6;
     const int avatarY = (height() - kAvatarSize) / 2;
     if (!m_avatar.isNull())
         painter.drawPixmap(QPointF(avatarX, avatarY), m_avatar);
 
-    const int titleX = avatarX + kAvatarSize + 6;
+    const int titleX = avatarX + kAvatarSize + 5;
     painter.setFont(m_entryFont);
     painter.setPen(m_foreground);
     const QString titleText =
@@ -83,7 +83,7 @@ void OjingjingMenuEntry::paintEvent(QPaintEvent *event) {
                      Qt::AlignVCenter | Qt::AlignLeft, titleText);
 
     // 右侧提示：手型指针轮廓 + 短提示（54×20，旧版 ClickAccessory 口径）。
-    const QRectF accessory(width() - 8 - kAccessoryWidth, (height() - kAccessoryHeight) / 2.0,
+    const QRectF accessory(width() - 6 - kAccessoryWidth, (height() - kAccessoryHeight) / 2.0,
                            kAccessoryWidth, kAccessoryHeight);
     QColor accessoryColor = m_foreground;
     accessoryColor.setAlpha(150);
@@ -109,8 +109,8 @@ void OjingjingMenuEntry::paintEvent(QPaintEvent *event) {
     painter.setFont(hintFont);
     painter.setPen(accessoryColor);
     const QString hintText =
-        QFontMetrics(hintFont).elidedText(m_hint, Qt::ElideRight, 39);
-    painter.drawText(QRectF(ox + 15, oy, 39, kAccessoryHeight),
+        QFontMetrics(hintFont).elidedText(m_hint, Qt::ElideRight, 34);
+    painter.drawText(QRectF(ox + 14, oy, 34, kAccessoryHeight),
                      Qt::AlignVCenter | Qt::AlignLeft, hintText);
 }
 
@@ -130,7 +130,7 @@ void OjingjingMenuEntry::showEvent(QShowEvent *event) {
     QWidget::showEvent(event);
     QRect r = rect();
     if (r.isEmpty())
-        r = QRect(0, 0, 224, 39);
+        r = QRect(0, 0, 200, 34);
     m_hovered = r.contains(mapFromGlobal(QCursor::pos()));
     update();
 }

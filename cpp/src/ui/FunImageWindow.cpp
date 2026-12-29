@@ -1,4 +1,4 @@
-// 「厉害了我的鲸」趣图弹窗（M4-T10-3，移植自旧 Python `pet/fun_image_popup.py`）。
+// 「厉害了我的宝」趣图弹窗（M4-T10-3，移植自旧 Python `pet/fun_image_popup.py`）。
 // 口径：frameless + 置顶 + 半透明白卡片（圆角 16 / 边框 #d8d8d8）+ 图片
 // KeepAspectRatio 平滑缩放 + 关闭/全部关闭按钮；可拖拽；窗尺寸 side+36 ×
 // side+82（Cocoa 注释见旧版）；级联偏移 (count % 7) * 24 居中堆叠；
@@ -57,7 +57,7 @@ QStringList readableImagePaths(const QString &directory) {
 FunImageWindow::FunImageWindow(const QString &imagePath, const QString &title,
                                QWidget *parent)
     : QWidget(parent) {
-    setWindowTitle(title.isEmpty() ? QStringLiteral("厉害了我的鲸") : title);
+    setWindowTitle(title.isEmpty() ? QStringLiteral("厉害了我的宝") : title);
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setAttribute(Qt::WA_DeleteOnClose, true);
     setAttribute(Qt::WA_TranslucentBackground, true);

@@ -426,7 +426,7 @@ Config Config::fromJson(const QJsonObject &obj) {
         cfg.menuEasterEggTitle =
             obj.value(QStringLiteral("menu_easter_egg_title")).toString().trimmed().left(40);
         if (cfg.menuEasterEggTitle.isEmpty())
-            cfg.menuEasterEggTitle = QStringLiteral("厉害了我的鲸");
+            cfg.menuEasterEggTitle = QStringLiteral("厉害了我的宝");
         cfg.menuEasterEggHint =
             obj.value(QStringLiteral("menu_easter_egg_hint")).toString().trimmed().left(20);
         if (cfg.menuEasterEggHint.isEmpty())

@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 411 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 413 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -425,6 +425,7 @@
 | R76 / 12-29 · 整体排查（4.5.4 / R76 后）——敏感字清理、文档计数、快照发布状态与旧名残留校验 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 | R77 / 12-29 · C++（Qt 6.12）重构 M4-T147——未安装 DSH 直接提示不装（4.5.5） | 2026-12-29 | R77 未安装 DSH 直接提示不装（4.5.5） | — |
 | R78 / 12-30 · 打包产物去冗余与防呆（复打 4.5.5，不 bump 版本） | 2026-12-30 | R78 打包产物去冗余与防呆（4.5.5 复打，不 bump 版本） | — |
+| R79 / 12-30 · 五项用户需求一轮落地（4.5.6）——彩蛋入口改名、配图/头像按角色包隔离、托盘图标跟随角色、菜单尺寸收紧（另含 dafeiyu 2.0.0 生效判定） | 2026-12-30 | R79 彩蛋/气泡配图按角色包隔离、托盘图标随角色与菜单收紧（4.5.6） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3456,6 +3457,18 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **安装包防呆（`cpp/packaging/dsh-pet-desktop-cpp.iss`）**：`[Files]` 主行加 `Excludes: "*.tmp,*.part,*.log,*.pdb,*.converting.lock,assets\characters\*\frameseq\*"`，即使 deploy 残留临时/半成品或首跑供给世代也不打进安装包。
 - **两仓清理（仅被忽略的构建/临时产物，不动源码与并行在途改动）**：清 `dist-onedir/`（3671 MB 旧 Python 打包产物）、`build-onedir/`（234 MB）、`cpp/build/deploy/assets/characters/dafeiyu/frameseq/`（63.5 MB 含 `.tmp`/`.part`/`.converting.lock` 半成品）、旧 4.5.4 安装包（116 MB）、测试输出与主仓 `.pytest_cache` / `.ruff_cache` / `logs/`；`vendor/` 8582 MB → 4497 MB，合计释放约 4.1 GB。保留 `.venv` / `dist-packs`（角色包上架资产）/ 4.5.5 安装包 / `cpp/build/compare`（并行 UI 对比证据）。
 - **复打与验证**：`CODEBUDDY_SAFE_DELETE_ENABLED=0 python cpp/scripts/package_windows.py` 全流程通过（模型 SHA256 校验、部署自检 **112 PASS / exit 0**、ISCC 6.7.3 编译成功）；新包 `cpp/build/package/dsh-pet-desktop-cpp-4.5.5-setup.exe` 121,041,504 B（115.4 MiB，较旧包减 933,428 B）；ISCC 压缩清单确认仅 `sqldrivers\qsqlite.dll` 一个驱动、桥接仅 3 个运行文件、无 `plugins\sqldrivers` 与临时/frameseq 文件；部署目录 198 文件 / 168.1 MB；`ruff check` + `py_compile` 净，台账校验一致。**未发 Release、未推 tag**；安装包真机安装/覆盖/卸载仍待验收。
+
+### ▌R79 · 彩蛋/气泡配图按角色包隔离、托盘图标随角色与菜单收紧（4.5.6）
+
+**R79 / 2026-12-30 追加：五项用户需求一轮落地（4.5.6）——彩蛋入口改名、配图/头像按角色包隔离、托盘图标跟随角色、菜单尺寸收紧（另含 dafeiyu 2.0.0 生效判定）**。用户口径（2026-12-30）：「1、把桌宠右键菜单厉害了我的鲸改成厉害了我的宝 2、气泡图片、彩蛋按角色包分开，不要出现dafeiyu用到其他角色包的图片素材，其他比如xiaoke不要用到dafeiyu的素材 3、切换角色后，托盘图标没有变化 4、判断dafeiyu2.0.0是否生效 5、托盘右键菜单、桌宠右键菜单适当缩小，现在太大了」：
+
+- **① 彩蛋入口改名（22 处）**：`Config.{h,cpp}` 默认 `menuEasterEggTitle`、`MenuLayout.cpp` 动作注册表、`FunImageWindow.{h,cpp}` 标题/空标题回退、`OjingjingMenuEntry.cpp` 空标题回退、`AppController.{h,cpp}` 注释与空标题回退、`SettingsDialog.cpp` 空标题回退、`PetWindow.h` 注释、`test_core.cpp` 9 处断言，统一「厉害了我的鲸」→「厉害了我的宝」。Python 版 `pet/` 未动（只改 C++ 主线）。
+- **② 配图 / 头像按角色包隔离（`core/FunEntry.{h,cpp}`）**：新增 `legacyGlobalPoolPath` / `legacyGlobalAvatarPath` / `characterImageDir` / `characterAvatarPath`。旧全局池（空值、`assets/big_blue_fat_fish`、`big_blue_fat_fish`、绝对 legacy 路径）只属 dafeiyu：dafeiyu 仍用旧池，其他角色只取自己角色包（用户包 `active.json` 活动版本 `artwork`/`images` → 用户角色目录 `artwork`/`images` → 内置 `characters/<id>/artwork|images|fun`），找不到返回空串 = 纯文本，**绝不回落到 dafeiyu 图池**；用户显式自定义的非默认目录仍尊重，失效则纯文本。头像：用户自定义优先；dafeiyu 保持 `ojingjing.jpg` 观感；其余角色取自己首图 → `pack_previews/<id>.png` → 全局 `icon.ico`，不再用 dafeiyu 头像。接入 `PetWindow::refreshSelfTalkImages`（气泡配图）、`PetWindow::showContextMenu` 彩蛋头像、`AppController::openFunImages`（趣图弹窗）。
+- **③ 托盘图标跟随角色**：`PetWindow::refreshTrayIcon()` 按候选序加载当前角色图标（用户包活动版本 `icon.ico`/`icon.png` → 用户角色目录 → 内置 `characters/<id>` →（dafeiyu）全局 `icon.ico` 保持原观感 → `pack_previews/<id>.png` → 全局 `assets/icon.ico`），构造与 `applyConfig` 均调用；`AppController::applySettingsInternal` 在 `m_window->applyConfig` 后 `m_tray->setIcon(m_window->trayIcon())`，切换角色后托盘图标即时变化。
+- **④ dafeiyu 2.0.0 生效判定（实测）**：`%APPDATA%/dsh-pet-desktop-cpp/characters/dafeiyu/active.json` = `{"use":"2.0.0-base-640x360"}`，包内 `character.json`（640×360，clips 指向 `anim/` 七类）与 `anim/` 完整；`CharacterLibrary::load` 先扫用户数据目录，`activeVersionDir` 命中后走 `loadFromPack` 帧序列。运行日志 `pet-cpp-6000.log` 00:58:11 切回 dafeiyu、00:58:16 打印「帧序列供给跳过：当前素材不是传统 videos 树：…/characters/dafeiyu/2.0.0-base-640x360」（该行取 `library().videosDir()`）→ 加载源已是 2.0.0 帧序列包而非内置 webm 树（00:49 首次启动时包尚未装完、active.json 未写，跑的是内置树并在供给转换）。结论：**2.0.0 已生效**；若日志出现 `assets/characters/dafeiyu/videos` 或「帧序列供给开始检查」则仍是内置树。
+- **⑤ 菜单尺寸收紧**：`MenuAppearance.h` 默认 `cornerRadius 12→10`、`uiFontSize 13→12`；`UiTheme.cpp` `menuStyleSheet` 行内边距 `vPad` 2/3/5→1/2/4、分隔线 `sepMargin` 3/4/6→2/3/5，角色主题与浅/深/跟随系统两套 QSS 图标槽位 18→16px、item padding/圆角/外边距/右箭头/滚动条全部收紧；`OjingjingMenuEntry.cpp` 彩蛋首项 39×224→34×200、头像 27→23、标题宽 105→92、配件 54×20→48×18、圆角 9→8、内边距同步收紧。
+- **测试与验证**：`test_core` 新增 `characterScopedFunAssetsAndTrayIcon`（配图/头像角色隔离与不跨包回落、菜单默认 10/12、QSS `icon-size: 16px`、切换角色 `trayIcon()` 变化）；既有 `menuAppearanceCleanAndStyle` 默认圆角断言 12→10 并补 `uiFontSize 12`；`contextMenuIconsAndCheckLayer` 图标槽位断言 18→16；全量 Release 构建通过；`verify_all.py --skip-build --skip-selftest` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.6`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）；`scripts/ledger_index.py --check` 一致。按用户口径**未打包、未发 Release**。
+- **遗留（如实登记）**：菜单缩小后的观感、切换角色托盘图标/彩蛋头像的肉眼确认待真机验收。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

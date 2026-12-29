@@ -61,9 +61,9 @@ struct Config {
     /// menu_easter_egg_image_dir，默认 assets/big_blue_fat_fish）：相对路径兼容
     /// 旧写法（assets/ 前缀按内置 assets 根解析），失效回退内置彩蛋池。
     QString menuEasterEggImageDir = QStringLiteral("assets/big_blue_fat_fish");
-    /// 彩蛋入口标题（M4-T29，旧版 menu_easter_egg.title，默认「厉害了我的鲸」，
+    /// 彩蛋入口标题（M4-T29，旧版 menu_easter_egg.title，默认「厉害了我的宝」，
     /// 清洗后 ≤40 字；空/非法回落默认）。
-    QString menuEasterEggTitle = QStringLiteral("厉害了我的鲸");
+    QString menuEasterEggTitle = QStringLiteral("厉害了我的宝");
     /// 彩蛋入口右侧提示（旧版 menu_easter_egg.hint，默认「请点击」，≤20 字）。
     QString menuEasterEggHint = QStringLiteral("请点击");
     /// 彩蛋入口圆形头像（旧版 menu_easter_egg.avatar，默认内置 ojingjing.jpg；

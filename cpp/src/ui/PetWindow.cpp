@@ -1,5 +1,6 @@
 #include "ui/PetWindow.h"
 #include "core/CharacterAlias.h"
+#include "core/CharacterPack.h"
 #include "core/MenuLayout.h"
 
 #include <QApplication>
@@ -898,9 +899,7 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     m_probeTimer->setInterval(33);  // 边缘探头 ~30Hz 驱动（M4-T28）
     connect(m_probeTimer, &QTimer::timeout, this, &PetWindow::onEdgeProbeTick);
 
-    const QString iconPath = QDir(m_assetsDir).filePath(QStringLiteral("icon.ico"));
-    if (!m_assetsDir.isEmpty() && QFileInfo::exists(iconPath))
-        m_icon = QPixmap(iconPath);
+    refreshTrayIcon();
 
     connect(m_player, &ClipPlayer::frameReady, this, &PetWindow::onClipFrame);
     connect(m_player, &ClipPlayer::clipFinished, this, &PetWindow::onClipFinished);
@@ -1127,6 +1126,7 @@ QString PetWindow::runtimeDisabledReason(const QString &actionId, const Config &
 
 void PetWindow::applyConfig(const Config &cfg) {
     m_cfg = cfg;
+    refreshTrayIcon();  // R79：角色切换时窗口/托盘图标跟随角色包
     // 桌宠窗口整体不透明度（M4-T24，旧版 pet_opacity 10–100，100 = 不透明）。
     setWindowOpacity(qBound(10, cfg.petOpacity, 100) / 100.0);
     // 气泡文字缩放（M4-T24，旧版 bubble_text_scale 50–300%）。
@@ -1400,6 +1400,47 @@ void PetWindow::paintEvent(QPaintEvent * /*event*/) {
             }
         }
     }
+}
+
+void PetWindow::refreshTrayIcon() {
+    // R79：按当前角色包优先取专属图标（用户包 → 内置角色目录 → 角色预览图），
+    // 最后回退全局 assets/icon.ico；切换角色后托盘图标随之变化。
+    const QString cid = m_cfg.character.trimmed().toLower();
+    QStringList candidates;
+    if (!m_userDataDir.isEmpty() && !cid.isEmpty()) {
+        const QString base = QDir(m_userDataDir).filePath(QStringLiteral("characters/") + cid);
+        const QString pack = charpack::activeVersionDir(base);
+        if (!pack.isEmpty()) {
+            candidates << QDir(pack).filePath(QStringLiteral("icon.ico"))
+                       << QDir(pack).filePath(QStringLiteral("icon.png"));
+        }
+        candidates << QDir(base).filePath(QStringLiteral("icon.ico"))
+                   << QDir(base).filePath(QStringLiteral("icon.png"));
+    }
+    if (!m_assetsDir.isEmpty()) {
+        if (!cid.isEmpty()) {
+            const QString base = QDir(m_assetsDir).filePath(QStringLiteral("characters/") + cid);
+            candidates << QDir(base).filePath(QStringLiteral("icon.ico"))
+                       << QDir(base).filePath(QStringLiteral("icon.png"));
+            // dafeiyu 沿用既有待机封面图标（全局 icon.ico），保持原有观感。
+            if (cid == QLatin1String("dafeiyu"))
+                candidates << QDir(m_assetsDir).filePath(QStringLiteral("icon.ico"));
+            candidates << QDir(m_assetsDir)
+                              .filePath(QStringLiteral("pack_previews/") + cid
+                                        + QStringLiteral(".png"));
+        }
+        candidates << QDir(m_assetsDir).filePath(QStringLiteral("icon.ico"));
+    }
+    QPixmap icon;
+    for (const QString &path : candidates) {
+        if (!QFileInfo::exists(path))
+            continue;
+        icon.load(path);
+        if (!icon.isNull())
+            break;
+    }
+    m_icon = icon;
+    setWindowIcon(m_icon.isNull() ? QIcon() : QIcon(m_icon));
 }
 
 QIcon PetWindow::trayIcon() const {
@@ -2585,28 +2626,10 @@ void PetWindow::scheduleSelfTalk(bool afterDisplay) {
 // ---- 气泡配图（M4-T11R，旧 pick_self_talk_choice / self_talk_image_* 口径）----
 
 void PetWindow::refreshSelfTalkImages() {
-    QString dir = m_cfg.selfTalkImageDir.trimmed();
-    if (dir.isEmpty()) {
-        // 旧版 _resolve_self_talk_image_dir：空配置 = 纯文本，不回落内置图库。
-        dir.clear();
-    } else {
-        const QFileInfo rawInfo(dir);
-        if (rawInfo.isAbsolute()) {
-            // 用户显式外部目录被删除 → 纯文本（意图就是不要再看图）。
-            if (!rawInfo.isDir())
-                dir.clear();
-        } else {
-            // 相对路径（内置 assets）兼容便携包迁移，按 assets 根解析。
-            const QString resolved = QDir(m_assetsDir).filePath(dir);
-            if (QFileInfo(resolved).isDir()) {
-                dir = resolved;
-            } else {
-                const QString byBase =
-                    QDir(m_assetsDir).filePath(QFileInfo(dir).fileName());
-                dir = QFileInfo(byBase).isDir() ? byBase : QString();
-            }
-        }
-    }
+    // R79：按当前角色包分流配图池（旧全局 big_blue_fat_fish 只属于 dafeiyu），
+    // 显式自定义的非默认目录仍尊重；找不到该角色专属池则纯文本，不混用其它角色素材。
+    const QString dir = funentry::characterImageDir(
+        m_cfg.selfTalkImageDir, m_assetsDir, m_userDataDir, m_cfg.character);
     if (dir == m_selfTalkImageDirCache)
         return;
     m_selfTalkImageDirCache = dir;
@@ -3546,9 +3569,8 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
             // 彩蛋入口（M4-T29，旧版 fun_entry.OjingjingMenuEntry）：圆形头像 + 标题
             // + 右侧「请点击」提示的 QWidgetAction；标题/提示/头像可配置，enabled 关
             // 时本项已从 available 里剔除。
-            const QString avatar = funentry::resolveFunAsset(
-                m_cfg.menuEasterEggAvatar, m_assetsDir,
-                funentry::builtinAvatarPath(m_assetsDir));
+            const QString avatar = funentry::characterAvatarPath(
+                m_cfg.menuEasterEggAvatar, m_assetsDir, m_userDataDir, m_cfg.character);
             const QString title =
                 node.alias.isEmpty() ? m_cfg.menuEasterEggTitle : node.alias;
             QColor foreground;

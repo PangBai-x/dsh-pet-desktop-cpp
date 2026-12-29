@@ -168,8 +168,10 @@ public:
     void restorePosition(const QPoint &saved);
     /// 回到主屏右下角（保留边距）。
     void resetToDefaultCorner();
-    /// 托盘/窗口图标（assets/icon.ico；缺失时走回退图标）。
+    /// 托盘/窗口图标（按当前角色包专属图标优先，缺失回退全局 assets/icon.ico）。
     QIcon trayIcon() const;
+    /// 按当前角色刷新窗口图标（切换角色时由 applyConfig 调用；控制器同步托盘图标）。
+    void refreshTrayIcon();
     QPoint suggestedPosition() const { return m_suggestedPos; }
     QString assetsDir() const { return m_assetsDir; }
     QString userDataDir() const { return m_userDataDir; }
@@ -272,7 +274,7 @@ signals:
     /// 右键菜单「网络信息」入口（M4-T37）。
     void networkInfoRequested();
     void chatRequested();
-    /// 右键菜单「来点趣图」（M4-T10-3，「厉害了我的鲸」彩蛋窗）。
+    /// 右键菜单「来点趣图」（M4-T10-3，「厉害了我的宝」彩蛋窗）。
     void funImagesRequested();
     /// 右键菜单「看看屏幕 / 截图提问」（M3c-2）。
     void lookScreenRequested();

@@ -575,6 +575,8 @@ private slots:
     void legacyParityRound68D3();
     // 4.5.5 未安装 DSH 直接提示不装（不补空壳 profile、不跑 pnpm）
     void dshMissingGuard();
+    // 4.5.6 彩蛋/气泡配图按角色包隔离 + 托盘图标跟随角色 + 菜单尺寸收紧
+    void characterScopedFunAssetsAndTrayIcon();
 };
 
 void TestCore::initTestCase() {
@@ -2324,7 +2326,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.5"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.6"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -4075,7 +4077,7 @@ void TestCore::menuLayoutResolve() {
     QCOMPARE(defaultLabel(QStringLiteral("modern_settings")), QStringLiteral("桌宠设置"));
     QCOMPARE(defaultLabel(QStringLiteral("voice_chime_toggle")), QStringLiteral("语音报时"));
 
-    // 默认布局：无覆写 → source=default，首项厉害了我的鲸，含现代设置与退出
+    // 默认布局：无覆写 → source=default，首项厉害了我的宝，含现代设置与退出
     const Resolved dflt = resolve(QJsonObject(), all);
     QCOMPARE(dflt.source, QStringLiteral("default"));
     QVERIFY(dflt.diagnostics.isEmpty());
@@ -4259,7 +4261,8 @@ void TestCore::menuAppearanceCleanAndStyle() {
     using pet::MenuAppearance;
     const MenuAppearance defaults = MenuAppearance::defaults();
     QCOMPARE(defaults.theme, QStringLiteral("theme"));
-    QCOMPARE(defaults.cornerRadius, 12);
+    QCOMPARE(defaults.cornerRadius, 10);
+    QCOMPARE(defaults.uiFontSize, 12);
     QCOMPARE(defaults.opacity, 0.94);
 
     // 旧版默认形状（theme=system）能读入；范围钳制 / 非法颜色回落 / 未知枚举回落
@@ -4402,7 +4405,7 @@ void TestCore::menuLayoutEditorOperations() {
     QVERIFY(editor.layoutOverride().isEmpty());  // 默认布局 → 无覆写
     QVERIFY(editor.previewWidget()->topLevelItemCount() > 0);
 
-    // 选中第 0 项（厉害了我的鲸）→ 隐藏 → 覆写非空、该项 visible=false
+    // 选中第 0 项（厉害了我的宝）→ 隐藏 → 覆写非空、该项 visible=false
     QTreeWidget *tree = editor.treeWidget();
     tree->setCurrentItem(tree->topLevelItem(0));
     editor.toggleSelectedVisible();
@@ -4416,7 +4419,7 @@ void TestCore::menuLayoutEditorOperations() {
     // 预览里被隐藏的项不出现
     bool previewHasOjingjing = false;
     for (int i = 0; i < editor.previewWidget()->topLevelItemCount(); ++i) {
-        if (editor.previewWidget()->topLevelItem(i)->text(0) == QStringLiteral("厉害了我的鲸"))
+        if (editor.previewWidget()->topLevelItem(i)->text(0) == QStringLiteral("厉害了我的宝"))
             previewHasOjingjing = true;
     }
     QVERIFY(!previewHasOjingjing);
@@ -5495,7 +5498,7 @@ void TestCore::contextMenuIconsAndCheckLayer() {
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
     }
 
-    // 3) 深色菜单用浅灰描边；三种外观的 QSS 都给图标留 18px 槽位并压掉原生勾选框
+    // 3) 深色菜单用浅灰描边；四种外观的 QSS 都给图标留 16px 槽位（R79 收紧）并压掉原生勾选框
     {
         Config cfg = Config::defaults();
         cfg.clickSoundEnabled = false;
@@ -5519,7 +5522,7 @@ void TestCore::contextMenuIconsAndCheckLayer() {
         MenuAppearance appearance = MenuAppearance::defaults();
         appearance.theme = style;
         const QString sheet = uitheme::menuStyleSheet(theme, appearance, false);
-        QVERIFY2(sheet.contains(QStringLiteral("icon-size: 18px")), qPrintable(style));
+        QVERIFY2(sheet.contains(QStringLiteral("icon-size: 16px")), qPrintable(style));
         QVERIFY2(sheet.contains(
                      QStringLiteral("QMenu::indicator { width: 1px; height: 1px; image: none; }")),
                  qPrintable(style));
@@ -6642,7 +6645,7 @@ void TestCore::easterEggEntryAndAnimationMenu() {
     // ── 1) Config 新键：默认 / 往返 / 清洗 / 旧嵌套 dict 展平 / knownKeys ──
     {
         const Config defaults = Config::defaults();
-        QCOMPARE(defaults.menuEasterEggTitle, QStringLiteral("厉害了我的鲸"));
+        QCOMPARE(defaults.menuEasterEggTitle, QStringLiteral("厉害了我的宝"));
         QCOMPARE(defaults.menuEasterEggHint, QStringLiteral("请点击"));
         QCOMPARE(defaults.menuEasterEggAvatar,
                  QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"));
@@ -6676,7 +6679,7 @@ void TestCore::easterEggEntryAndAnimationMenu() {
             {QStringLiteral("menu_easter_egg_hint"), longHint},
             {QStringLiteral("menu_easter_egg_avatar"), QStringLiteral("   ")},
             {QStringLiteral("anim_menu_stay_open"), QStringLiteral("yes")}});
-        QCOMPARE(clean.menuEasterEggTitle, QStringLiteral("厉害了我的鲸"));
+        QCOMPARE(clean.menuEasterEggTitle, QStringLiteral("厉害了我的宝"));
         QCOMPARE(clean.menuEasterEggHint, longHint.left(20));
         QCOMPARE(clean.menuEasterEggAvatar,
                  QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"));
@@ -6789,12 +6792,12 @@ void TestCore::easterEggEntryAndAnimationMenu() {
         const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
         const QString avatar = funentry::builtinAvatarPath(assets);
         const QFont font;
-        OjingjingMenuEntry entry(QStringLiteral("厉害了我的鲸"), QStringLiteral("请点击"), avatar,
+        OjingjingMenuEntry entry(QStringLiteral("厉害了我的宝"), QStringLiteral("请点击"), avatar,
                                  QColor(QStringLiteral("#3d4350")),
                                  QColor(QStringLiteral("#e8f0ff")), font);
         QCOMPARE(entry.sizeHint(), QSize(224, 39));
         QVERIFY(entry.hasAvatar());
-        QCOMPARE(entry.titleText(), QStringLiteral("厉害了我的鲸"));
+        QCOMPARE(entry.titleText(), QStringLiteral("厉害了我的宝"));
         QCOMPARE(entry.hintText(), QStringLiteral("请点击"));
         entry.show();
         QVERIFY(QTest::qWaitForWindowExposed(&entry));
@@ -6807,7 +6810,7 @@ void TestCore::easterEggEntryAndAnimationMenu() {
                                     QStringLiteral("/no/such/avatar.png"),
                                     QColor(QStringLiteral("#ffffff")),
                                     QColor(QStringLiteral("#333333")), font);
-        QCOMPARE(fallback.titleText(), QStringLiteral("厉害了我的鲸"));
+        QCOMPARE(fallback.titleText(), QStringLiteral("厉害了我的宝"));
         QCOMPARE(fallback.hintText(), QStringLiteral("请点击"));
         QVERIFY(!fallback.hasAvatar());
 
@@ -6870,7 +6873,7 @@ void TestCore::easterEggEntryAndAnimationMenu() {
         QVERIFY(enabled != nullptr && title != nullptr && hint != nullptr && avatar != nullptr &&
                 dir != nullptr);
         QVERIFY(enabled->isChecked());
-        QCOMPARE(title->text(), QStringLiteral("厉害了我的鲸"));
+        QCOMPARE(title->text(), QStringLiteral("厉害了我的宝"));
         QCOMPARE(hint->text(), QStringLiteral("请点击"));
         QCOMPARE(avatar->text(), QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"));
         QCOMPARE(dir->text(), QStringLiteral("assets/big_blue_fat_fish"));
@@ -17500,6 +17503,99 @@ void TestCore::dshMissingGuard() {
                     "lockfileVersion: '9.0'\n"));
     QVERIFY(dshbridge::hasDshProfile(home));
     QVERIFY(dshbridge::hasDshInstalled(home, false));
+}
+
+void TestCore::characterScopedFunAssetsAndTrayIcon() {
+    using namespace pet;
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto putFile = [](const QString &path, const QByteArray &bytes) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        return file.write(bytes) == bytes.size();
+    };
+
+    const QString assets = dir.filePath(QStringLiteral("assets"));
+    const QString legacyPool = funentry::legacyGlobalPoolPath(assets);
+    // 旧全局池（只属 dafeiyu）+ 小克自己的图 + 预览图 + 全局图标 + 自定义池
+    QVERIFY(putFile(QDir(legacyPool).filePath(QStringLiteral("ojingjing.jpg")), "j"));
+    QVERIFY(putFile(QDir(legacyPool).filePath(QStringLiteral("fun1.png")), "p"));
+    const QString xiaokeArt = QDir(assets).filePath(QStringLiteral("characters/xiaoke/artwork"));
+    QVERIFY(putFile(QDir(xiaokeArt).filePath(QStringLiteral("x1.png")), "p"));
+    QVERIFY(putFile(QDir(assets).filePath(QStringLiteral("pack_previews/mita.png")), "p"));
+    QVERIFY(putFile(QDir(assets).filePath(QStringLiteral("icon.ico")), "i"));
+    const QString customPool = QDir(assets).filePath(QStringLiteral("custom_pool"));
+    QVERIFY(putFile(QDir(customPool).filePath(QStringLiteral("c1.png")), "p"));
+
+    // 1) 配图目录按角色隔离：默认（旧全局池）只给 dafeiyu；xiaoke 取自己的包；
+    //    无图角色为空串（纯文本），绝不跨角色回落。
+    QCOMPARE(funentry::characterImageDir(QString(), assets, QString(), QStringLiteral("dafeiyu")),
+             legacyPool);
+    QCOMPARE(funentry::characterImageDir(QStringLiteral("assets/big_blue_fat_fish"), assets,
+                                         QString(), QStringLiteral("dafeiyu")),
+             legacyPool);
+    QCOMPARE(funentry::characterImageDir(QStringLiteral("big_blue_fat_fish"), assets, QString(),
+                                         QStringLiteral("dafeiyu")),
+             legacyPool);
+    QCOMPARE(funentry::characterImageDir(QString(), assets, QString(), QStringLiteral("xiaoke")),
+             xiaokeArt);
+    QCOMPARE(funentry::characterImageDir(QStringLiteral("assets/big_blue_fat_fish"), assets,
+                                         QString(), QStringLiteral("xiaoke")),
+             xiaokeArt);
+    QVERIFY(funentry::characterImageDir(QString(), assets, QString(), QStringLiteral("mita"))
+                .isEmpty());
+    // 显式自定义目录仍尊重；失效时纯文本，不回落 dafeiyu。
+    QCOMPARE(funentry::characterImageDir(QStringLiteral("custom_pool"), assets, QString(),
+                                         QStringLiteral("xiaoke")),
+             customPool);
+    QVERIFY(funentry::characterImageDir(QStringLiteral("missing_pool"), assets, QString(),
+                                        QStringLiteral("xiaoke"))
+                .isEmpty());
+
+    // 2) 头像：dafeiyu 保持 ojingjing.jpg；xiaoke 不用 dafeiyu 头像；无图角色用预览图 / 全局图标。
+    const QString legacyAvatar = funentry::legacyGlobalAvatarPath(assets);
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QString(), QStringLiteral("dafeiyu")),
+             legacyAvatar);
+    QCOMPARE(funentry::characterAvatarPath(QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"),
+                                           assets, QString(), QStringLiteral("xiaoke")),
+             QDir(xiaokeArt).filePath(QStringLiteral("x1.png")));
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QString(), QStringLiteral("mita")),
+             QDir(assets).filePath(QStringLiteral("pack_previews/mita.png")));
+    QCOMPARE(funentry::characterAvatarPath(QString(), assets, QString(), QStringLiteral("nobody")),
+             QDir(assets).filePath(QStringLiteral("icon.ico")));
+
+    // 3) 菜单默认外观收紧（圆角 10 / 字号 12），QSS 图标槽位 16。
+    const MenuAppearance defaults = MenuAppearance::defaults();
+    QCOMPARE(defaults.cornerRadius, 10);
+    QCOMPARE(defaults.uiFontSize, 12);
+    const QString qss = uitheme::menuStyleSheet(uitheme::themeForCharacter(
+        QStringLiteral("dafeiyu"), QString(), QStringLiteral("大肥鱼")));
+    QVERIFY(qss.contains(QStringLiteral("icon-size: 16px")));
+    QVERIFY(!qss.contains(QStringLiteral("icon-size: 18px")));
+
+    // 4) 切换角色后窗口/托盘图标跟随角色包（用户角色目录 icon.png 优先于全局 icon.ico）。
+    const QString repoAssets = QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    const QString userData = dir.filePath(QStringLiteral("userdata"));
+    const QString userIcon = QDir(userData).filePath(QStringLiteral("characters/xiaoke/icon.png"));
+    QVERIFY(QDir().mkpath(QFileInfo(userIcon).absolutePath()));
+    QImage iconImage(32, 32, QImage::Format_ARGB32);
+    iconImage.fill(QColor(255, 120, 0));
+    QVERIFY(iconImage.save(userIcon));
+    {
+        PetWindow window(repoAssets, nullptr, userData);
+        Config cfg;
+        cfg.character = QStringLiteral("dafeiyu");
+        window.applyConfig(cfg);
+        const qint64 dafeiyuKey = window.trayIcon().cacheKey();
+        QVERIFY(!window.trayIcon().isNull());
+        cfg.character = QStringLiteral("xiaoke");
+        window.applyConfig(cfg);
+        QVERIFY(!window.trayIcon().isNull());
+        QVERIFY(window.trayIcon().cacheKey() != dafeiyuKey);
+    }
 }
 
 QTEST_MAIN(TestCore)

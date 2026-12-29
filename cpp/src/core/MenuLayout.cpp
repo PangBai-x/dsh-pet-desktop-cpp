@@ -45,7 +45,7 @@ Node makeSubmenu(const QString &id, const QString &label, const QList<Node> &chi
 const QList<ActionInfo> &registryStorage()
 {
     static const QList<ActionInfo> kActions = {
-        {QStringLiteral("ojingjing"), QStringLiteral("厉害了我的鲸"), false, QString()},
+        {QStringLiteral("ojingjing"), QStringLiteral("厉害了我的宝"), false, QString()},
         {QStringLiteral("chat"), QStringLiteral("AI 对话"), false, QStringLiteral("chat")},
         {QStringLiteral("look_screen"), QStringLiteral("看看屏幕"), false,
          QStringLiteral("screen")},

@@ -1022,7 +1022,7 @@ bool AppController::start() {
             });
     connect(m_window, &PetWindow::divinationDrawRequested, m_proactive,
             &ProactiveScheduler::drawDivinationNow);
-    // 趣图彩蛋（M4-T10-3）：右键「来点趣图」→「厉害了我的鲸」弹窗。
+    // 趣图彩蛋（M4-T10-3）：右键「来点趣图」→「厉害了我的宝」弹窗。
     connect(m_window, &PetWindow::funImagesRequested, this, &AppController::openFunImages);
     connect(m_window, &PetWindow::weatherNowRequested, this, &AppController::showWeatherNow);
     connect(m_window, &PetWindow::weatherCityRequested, this,
@@ -3253,6 +3253,8 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
     startSelfTalkPrecache(QStringLiteral("设置保存后"));
     if (m_window != nullptr)
         m_window->applyConfig(m_config.config());
+    if (m_window != nullptr && m_tray != nullptr)
+        m_tray->setIcon(m_window->trayIcon());  // R79：切换角色后托盘图标同步
     if (m_window != nullptr && resetPlacement)
         m_window->resetToDefaultCorner();
     if (m_window != nullptr)
@@ -3465,9 +3467,10 @@ void AppController::openFunImages() {
     const Config &cfg = m_config.config();
     // 4.4.105：读旧版 menu_easter_egg.image_dir 键；4.4.124（M4-T29）目录/标题
     // 解析收口到 core/FunEntry（相对路径按内置 assets 根，失效回退内置彩蛋池）。
-    const QString dir = funentry::resolveImageDir(cfg.menuEasterEggImageDir, m_paths.assetsDir);
+    const QString dir = funentry::characterImageDir(
+        cfg.menuEasterEggImageDir, m_paths.assetsDir, m_paths.dataDir, cfg.character);
     const QString title = cfg.menuEasterEggTitle.isEmpty()
-                              ? QStringLiteral("厉害了我的鲸")
+                              ? QStringLiteral("厉害了我的宝")
                               : cfg.menuEasterEggTitle;
     if (!m_funWindows->open(dir, title)) {
         showBubble(QStringLiteral("没有可读取的彩蛋图片。"));

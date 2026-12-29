@@ -282,7 +282,7 @@ private:
     /// 当前角色主题（M4-T11）：主窗素材库已加载时用 manifest 主题色，
     /// 否则按 config 角色 id 映射（大肥鱼蓝白 / 小克橙白）。
     uitheme::Theme currentTheme() const;
-    // 趣图彩蛋（M4-T10-3）：「来点趣图」→ 厉害了我的鲸弹窗（配置目录回退内置池）。
+    // 趣图彩蛋（M4-T10-3）：「来点趣图」→ 厉害了我的宝弹窗（配置目录回退内置池）。
     void openFunImages();
     // Agent 联动（M4-T22）：本地事件（DSH 桥 / 自定义 Agent）→ 统一状态 → 气泡（台词模式）。
     void onAgentStateChanged(const QString &agentKey, const QString &agentName,

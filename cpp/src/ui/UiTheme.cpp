@@ -80,12 +80,13 @@ QString menuStyleSheet(const Theme &theme, const pet::MenuAppearance &appearance
                        bool systemDark) {
     const int radius = qBound(6, appearance.cornerRadius, 18);
     const int fontSize = qBound(10, appearance.uiFontSize, 18);
+    // R79：两套菜单（托盘 / 右键）统一收紧行高与内边距（原 2/3/5 与 3/4/6）。
     const int vPad = appearance.density == QLatin1String("compact")
-                         ? 2
-                         : (appearance.density == QLatin1String("spacious") ? 5 : 3);
+                         ? 1
+                         : (appearance.density == QLatin1String("spacious") ? 4 : 2);
     const int sepMargin = appearance.density == QLatin1String("compact")
-                              ? 3
-                              : (appearance.density == QLatin1String("spacious") ? 6 : 4);
+                              ? 2
+                              : (appearance.density == QLatin1String("spacious") ? 5 : 3);
     const double opacity = qBound(0.72, appearance.opacity, 1.0);
 
     auto rgbaOf = [opacity](const QString &hex) -> QString {
@@ -108,14 +109,14 @@ QString menuStyleSheet(const Theme &theme, const pet::MenuAppearance &appearance
             appearance.translucent ? rgbaOf(QStringLiteral("#ffffff")) : QStringLiteral("#ffffff");
         return QStringLiteral(
                    "QMenu { background: %4; border: 1px solid %1; border-radius: %5px;"
-                   "        padding: %6px 4px; icon-size: 18px; }"
-                   "QMenu::item { padding: %7px 26px %7px 18px; border-radius: 8px;"
-                   "              margin: 1px 4px; color: #3d4350; font-size: %8px; }"
+                   "        padding: %6px 4px; icon-size: 16px; }"
+                   "QMenu::item { padding: %7px 22px %7px 16px; border-radius: 8px;"
+                   "              margin: 1px 3px; color: #3d4350; font-size: %8px; }"
                    "QMenu::item:selected { background: %2; color: %3; }"
                    "QMenu::item:disabled { color: #b6bcc7; }"
-                   "QMenu::icon { padding-left: 6px; }"
+                   "QMenu::icon { padding-left: 4px; }"
                    "QMenu::indicator { width: 1px; height: 1px; image: none; }"
-                   "QMenu::separator { height: 1px; background: #e8ecf3; margin: %9px 10px; }")
+                   "QMenu::separator { height: 1px; background: #e8ecf3; margin: %9px 8px; }")
             .arg(theme.accent, theme.accentSoft, theme.accentDark, background)
             .arg(radius)
             .arg(vPad + 3)
@@ -140,17 +141,17 @@ QString menuStyleSheet(const Theme &theme, const pet::MenuAppearance &appearance
                                   : QStringLiteral("\"%1\"").arg(appearance.uiFont);
     return QStringLiteral(
                "QMenu { background-color: %1; color: %2; border: none;"
-               "        border-radius: %3px; padding: 7px;"
-               "        font-family: %4; font-size: %5px; icon-size: 18px; }"
-               "QMenu::item { min-height: 18px; padding: %6px 29px %6px 13px;"
-               "              margin: 0; border: none; border-radius: 9px; }"
+               "        border-radius: %3px; padding: 5px;"
+               "        font-family: %4; font-size: %5px; icon-size: 16px; }"
+               "QMenu::item { min-height: 16px; padding: %6px 24px %6px 11px;"
+               "              margin: 0; border: none; border-radius: 8px; }"
                "QMenu::item:selected { background-color: %7; color: %8; }"
                "QMenu::item:disabled { color: %9; }"
-               "QMenu::icon { left: 9px; }"
+               "QMenu::icon { left: 7px; }"
                "QMenu::indicator { width: 1px; height: 1px; image: none; }"
                "QMenu::separator { height: 1px; background: %10; margin: %11px 4px; }"
-               "QMenu::right-arrow { width: 7px; height: 11px; margin-right: 10px; }"
-               "QMenu::scroller { height: 20px; background: %1; }")
+               "QMenu::right-arrow { width: 6px; height: 10px; margin-right: 8px; }"
+               "QMenu::scroller { height: 18px; background: %1; }")
         .arg(background, foreground)
         .arg(radius)
         .arg(fontStack)

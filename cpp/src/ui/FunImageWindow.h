@@ -7,7 +7,7 @@ class QPushButton;
 
 namespace pet {
 
-/// 「厉害了我的鲸」趣图弹窗（M4-T10-3，移植自旧 Python `pet/fun_image_popup.py`）。
+/// 「厉害了我的宝」趣图弹窗（M4-T10-3，移植自旧 Python `pet/fun_image_popup.py`）。
 ///
 /// frameless 置顶半透明白卡片（圆角 16）：居中趣图 + 关闭 / 全部关闭按钮，
 /// 卡片可拖拽；新窗按级联偏移 24px 堆叠（旧窗自动唤回前台）。

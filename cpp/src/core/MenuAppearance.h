@@ -19,9 +19,9 @@ namespace pet {
 struct MenuAppearance {
     QString theme = QStringLiteral("theme");  ///< theme / system / light / dark
     QString density = QStringLiteral("standard");  ///< compact / standard / spacious
-    int cornerRadius = 12;                         ///< 6..18
+    int cornerRadius = 10;                         ///< 6..18（R79：默认收紧，菜单更紧凑）
     QString uiFont = QStringLiteral("system");     ///< "system" 或字体族名
-    int uiFontSize = 13;                           ///< 10..18
+    int uiFontSize = 12;                           ///< 10..18（R79：默认 12，菜单更紧凑）
     bool translucent = true;
     double opacity = 0.94;  ///< 0.72..1.0
 

@@ -3623,7 +3623,7 @@ void SettingsDialog::accept() {
     out.menuEasterEggEnabled = m_eggEnabled->isChecked();
     out.menuEasterEggTitle = m_eggTitle->text().trimmed().left(40);
     if (out.menuEasterEggTitle.isEmpty())
-        out.menuEasterEggTitle = QStringLiteral("厉害了我的鲸");
+        out.menuEasterEggTitle = QStringLiteral("厉害了我的宝");
     out.menuEasterEggHint = m_eggHint->text().trimmed().left(20);
     if (out.menuEasterEggHint.isEmpty())
         out.menuEasterEggHint = QStringLiteral("请点击");

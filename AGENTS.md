@@ -245,19 +245,19 @@ permission rather than treating errno 1 as a product failure.
   period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
   `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
 - **Status snapshot** (update this line in place when the fork changes; do not
-  grow a changelog here): version `v4.5.5` (`pet/__init__.py` `__version__`);
+  grow a changelog here): version `v4.5.6` (`pet/__init__.py` `__version__`);
   full pytest baseline **7517 passed / 0 failed / 15 skipped** (collected 7532,
   full parallel rerun on 4.5.4, 2026-12-29, 8 concurrency ≈168 s);
-  **4.5.5 is NOT published as a software Release** (old releases
+  **4.5.6 is NOT published as a software Release** (old releases
   v4.4.61–v4.4.77 were withdrawn on 2026-12-22; only the `assets-v1` asset
   release remains; product name / repository / app / shortcut / installer = `dsh-pet-desktop-cpp`,
   data dir `%APPDATA%/dsh-pet-desktop-cpp` (hard rename, no legacy compatibility);
   C++ installer built locally via cpp/scripts/package_windows.py →
-  `cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe` — last local build was pre-rename
-  `whale-pet-cpp-4.5.0-setup.exe` 115.5 MB on 2026-12-29, not published;
-  4.5.1–4.5.5 not packaged yet);
+  `cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe` — last local build is
+  `dsh-pet-desktop-cpp-4.5.5-setup.exe` 121,041,504 B on 2026-12-30 (R78 re-package), not published;
+  4.5.6 not packaged yet);
   license = AGPL-3.0-or-later from 4.4.82 (same as `dsh-pet-suite`);
-  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T145 full verification speedup `/MP` + PCH + `cpp/scripts/verify_all.py` (clean full run 95s, 4.5.3); M4-T146 self-test reuses one PetWindow (0.93s, 112 PASS) with default slow-check timing (4.5.4); M4-T147 no-DSH guard before bridge install (4.5.5); fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
+  C++ rewrite: `cpp/` (CMake + Qt 6.12.1 LTS + Network + WebSockets + FFmpeg 8.1 LGPL `libvpx-vp9` (trimmed self-build) + ONNXRuntime 1.32.0 MIT + Qt6::Sql, M4-T145 full verification speedup `/MP` + PCH + `cpp/scripts/verify_all.py` (clean full run 95s, 4.5.3); M4-T146 self-test reuses one PetWindow (0.93s, 112 PASS) with default slow-check timing (4.5.4); M4-T147 no-DSH guard before bridge install (4.5.5); M4-T148 character-scoped fun assets, tray icon follows character, compact menus (4.5.6); fourth-round gap audit C17 real-hardware acceptance pending) beside the untouched
   Python version, sharing assets read-only, separate data dir;
   original-work MerZlin MIT copyright + licence text kept verbatim in `NOTICE` and
   `THIRD_PARTY_NOTICES.md` §0; repository history was reset on 2026-12-22 to a
@@ -267,10 +267,10 @@ permission rather than treating errno 1 as a product failure.
   `backup/pre-agpl-history` kept, not pushed); `update.json` static fallback
   removed until the next real Release; character assets (CC BY-NC-SA family)
   and the xiaoke pack (CC BY-NC-SA 4.0) are NOT under the AGPL;
-  next = package the C++ 4.5.5 build (`dsh-pet-desktop-cpp`, faster full
+  next = package the C++ 4.5.6 build (`dsh-pet-desktop-cpp`, faster full
   verification + self-test) and verify on real hardware the rename (app / shortcuts /
-  installer / data dir / credentials) plus the recent 4.4.78–4.5.5 behavior set;
-  per-version notes live in the archive (R72–R77);
+  installer / data dir / credentials) plus the recent 4.4.78–4.5.6 behavior set;
+  per-version notes live in the archive (R72–R79);
 - **Full-suite runbook** (moved here from the sibling `dsh-pet-suite` repo's
   `DEVELOPMENT.md` on 2026-12-17; the launcher wraps this standard command):
   ```
