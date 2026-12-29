@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 4.5.7
+    VERSION 4.5.8
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 

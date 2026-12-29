@@ -29,11 +29,11 @@ assets/characters/*/frameseq/
 !assets/sounds/**
 
 # 彩蛋弹窗图片池（fun_image_popup 随机取图，随包分发）
-!assets/big_blue_fat_fish/
-!assets/big_blue_fat_fish/**
+!assets/dafeiyu/
+!assets/dafeiyu/**
 
-# 角色配图池文件夹分类（R80）：dafeiyu 系 big_blue_fat_fish（上面已放行）、
-# xiaoke 系 xiaoke、未指定角色 other、所有角色共用 General
+# 角色配图池文件夹分类（R80 / R81）：dafeiyu 系 dafeiyu、xiaoke 系 xiaoke、
+# 未指定角色 other、所有角色共用 General
 !assets/xiaoke/
 !assets/xiaoke/**
 !assets/other/

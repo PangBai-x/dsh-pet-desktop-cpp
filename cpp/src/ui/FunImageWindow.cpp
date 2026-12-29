@@ -3,7 +3,7 @@
 // KeepAspectRatio 平滑缩放 + 关闭/全部关闭按钮；可拖拽；窗尺寸 side+36 ×
 // side+82（Cocoa 注释见旧版）；级联偏移 (count % 7) * 24 居中堆叠；
 // 图片目录支持 jpg/jpeg/png/webp/bmp/gif/tif/tiff；目录按角色池分流
-// （R80：big_blue_fat_fish / xiaoke / other + General 共用池）。
+// （R80：dafeiyu / xiaoke / other + General 共用池）。
 
 #include "ui/FunImageWindow.h"
 
@@ -24,8 +24,8 @@ namespace pet {
 
 namespace {
 
-/// 内置彩蛋图目录名（相对 assets 根；旧版 fallback 一致）。
-const QString kFallbackDir = QStringLiteral("big_blue_fat_fish");
+/// 内置彩蛋图目录名（相对 assets 根；旧版 fallback 一致，R81 改名 dafeiyu）。
+const QString kFallbackDir = QStringLiteral("dafeiyu");
 const QStringList kSupportedSuffixes = {
     QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
     QStringLiteral("webp"), QStringLiteral("bmp"),   QStringLiteral("gif"),

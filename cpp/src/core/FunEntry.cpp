@@ -13,7 +13,7 @@ const QStringList kImageFilters = {
     QStringLiteral("*.webp"), QStringLiteral("*.gif"), QStringLiteral("*.bmp"),
 };
 
-const QString kDafeiyuPool = QStringLiteral("big_blue_fat_fish");
+const QString kDafeiyuPool = QStringLiteral("dafeiyu");
 const QString kXiaokePool = QStringLiteral("xiaoke");
 const QString kOtherPool = QStringLiteral("other");
 const QString kGeneralPool = QStringLiteral("General");
@@ -47,7 +47,7 @@ bool samePath(const QString &a, const QString &b) {
     return QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0;
 }
 
-/// 默认值（空 / General / 旧默认 big_blue_fat_fish）→ 按角色自动分流；
+/// 默认值（空 / General / dafeiyu 池）→ 按角色自动分流；
 /// 其余值 = 用户显式自定义目录（只认该目录）。
 bool isAutoPoolValue(const QString &value, const QString &assetsRoot) {
     const QString v = value.trimmed();
@@ -56,8 +56,7 @@ bool isAutoPoolValue(const QString &value, const QString &assetsRoot) {
     const QString lower = v.toLower();
     if (lower == QLatin1String("assets/general") || lower == QLatin1String("general"))
         return true;
-    if (lower == QLatin1String("assets/big_blue_fat_fish")
-        || lower == QLatin1String("big_blue_fat_fish"))
+    if (lower == QLatin1String("assets/dafeiyu") || lower == QLatin1String("dafeiyu"))
         return true;
     if (!assetsRoot.isEmpty()) {
         if (samePath(v, QDir(assetsRoot).filePath(kGeneralPool))
@@ -70,7 +69,7 @@ bool isAutoPoolValue(const QString &value, const QString &assetsRoot) {
 }  // namespace
 
 QString builtinAvatarPath(const QString &assetsDir) {
-    return QDir(assetsDir).filePath(QStringLiteral("big_blue_fat_fish/ojingjing.jpg"));
+    return QDir(assetsDir).filePath(QStringLiteral("dafeiyu/ojingjing.jpg"));
 }
 
 QString legacyGlobalPoolPath(const QString &assetsRoot) {
@@ -78,7 +77,7 @@ QString legacyGlobalPoolPath(const QString &assetsRoot) {
 }
 
 QString legacyGlobalAvatarPath(const QString &assetsRoot) {
-    return QDir(assetsRoot).filePath(QStringLiteral("big_blue_fat_fish/ojingjing.jpg"));
+    return QDir(assetsRoot).filePath(QStringLiteral("dafeiyu/ojingjing.jpg"));
 }
 
 QString resolveFunAsset(const QString &value, const QString &assetsRoot,
@@ -176,9 +175,9 @@ QString characterAvatarPath(const QString &value, const QString &assetsRoot,
     const QString text = value.trimmed();
     const bool legacyDefault =
         text.isEmpty()
-        || text.compare(QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg"),
+        || text.compare(QStringLiteral("assets/dafeiyu/ojingjing.jpg"),
                         Qt::CaseInsensitive) == 0
-        || text.compare(QStringLiteral("big_blue_fat_fish/ojingjing.jpg"),
+        || text.compare(QStringLiteral("dafeiyu/ojingjing.jpg"),
                         Qt::CaseInsensitive) == 0
         || samePath(text, legacyAvatar);
     if (!legacyDefault) {

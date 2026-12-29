@@ -1403,7 +1403,7 @@ void PetWindow::paintEvent(QPaintEvent * /*event*/) {
 }
 
 void PetWindow::refreshTrayIcon() {
-    // R80：角色配图池目录（big_blue_fat_fish / xiaoke / other）的 icon.ico|png 优先；
+    // R80：角色配图池目录（dafeiyu / xiaoke / other）的 icon.ico|png 优先；
     // 用户角色包 → 内置 characters/<id> → dafeiyu 系沿用全局 icon.ico → 角色预览图 →
     // 全局 icon.ico。切换角色后窗口/托盘图标随之变化。
     const QString cid = m_cfg.character.trimmed().toLower();
@@ -2645,7 +2645,7 @@ void PetWindow::scheduleSelfTalk(bool afterDisplay) {
 // ---- 气泡配图（M4-T11R，旧 pick_self_talk_choice / self_talk_image_* 口径）----
 
 void PetWindow::refreshSelfTalkImages() {
-    // R80：配图按文件夹分类分流——dafeiyu 系 → big_blue_fat_fish，xiaoke 系 → xiaoke，
+    // R80：配图按文件夹分类分流——dafeiyu 系 → dafeiyu，xiaoke 系 → xiaoke，
     // 未指定 → other；General 为所有角色共用池。显式自定义非默认目录仍尊重。
     const QStringList dirs =
         funentry::characterImageDirs(m_cfg.selfTalkImageDir, m_assetsDir, m_cfg.character);

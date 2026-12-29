@@ -208,14 +208,14 @@ def step_assets() -> None:
         got = sum(f.stat().st_size for f in chat_assets.rglob("*") if f.is_file())
         print(f"[package] 对话背景壁纸随包：chat（{got / (1 << 20):.1f} MB）")
     # 彩蛋图片池（4.4.103）：「厉害了我的鲸」与自言自语/点击配图共用
-    # assets/big_blue_fat_fish（旧版 popup_image_paths / self_talk_image_dir 默认池）。
-    easter = REPO_ROOT / "assets" / "big_blue_fat_fish"
+    # assets/dafeiyu（dafeiyu 系配图池）。
+    easter = REPO_ROOT / "assets" / "dafeiyu"
     if easter.is_dir():
-        shutil.copytree(easter, assets_root / "big_blue_fat_fish")
-        got = sum(f.stat().st_size for f in (assets_root / "big_blue_fat_fish").rglob("*") if f.is_file())
-        print(f"[package] 彩蛋图片池随包：big_blue_fat_fish（{got / (1 << 20):.1f} MB）")
+        shutil.copytree(easter, assets_root / "dafeiyu")
+        got = sum(f.stat().st_size for f in (assets_root / "dafeiyu").rglob("*") if f.is_file())
+        print(f"[package] 彩蛋图片池随包：dafeiyu（{got / (1 << 20):.1f} MB）")
     else:
-        die("彩蛋图片池缺失：assets/big_blue_fat_fish（趣图/配图功能依赖）")
+        die("彩蛋图片池缺失：assets/dafeiyu（趣图/配图功能依赖）")
     # R80：角色配图池文件夹分类——xiaoke（xiaoke 系）/ other（未指定角色）/
     # General（所有角色共用池，互动-图片目录默认值）。
     for pool in ("xiaoke", "other", "General"):

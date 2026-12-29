@@ -59,7 +59,7 @@ struct Config {
     bool menuEasterEggEnabled = true;
     /// 趣图弹窗图片目录（4.4.105，旧版键 menu_easter_egg.image_dir，C++ 平铺为
     /// menu_easter_egg_image_dir，默认 assets/General 共用池；R80 按角色池文件夹分流：
-    /// dafeiyu 系 big_blue_fat_fish / xiaoke 系 xiaoke / 未指定 other + General）：
+    /// dafeiyu 系 dafeiyu / xiaoke 系 xiaoke / 未指定 other + General）：
     /// 相对路径兼容旧写法（assets/ 前缀按内置 assets 根解析）。
     QString menuEasterEggImageDir = QStringLiteral("assets/General");
     /// 彩蛋入口标题（M4-T29，旧版 menu_easter_egg.title，默认「厉害了我的宝」，
@@ -67,9 +67,9 @@ struct Config {
     QString menuEasterEggTitle = QStringLiteral("厉害了我的宝");
     /// 彩蛋入口右侧提示（旧版 menu_easter_egg.hint，默认「请点击」，≤20 字）。
     QString menuEasterEggHint = QStringLiteral("请点击");
-    /// 彩蛋入口圆形头像（旧版 menu_easter_egg.avatar，默认内置 ojingjing.jpg；
+    /// 彩蛋入口圆形头像（旧版 menu_easter_egg.avatar，默认内置 dafeiyu/ojingjing.jpg；
     /// 相对路径按内置 assets 根解析）。
-    QString menuEasterEggAvatar = QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg");
+    QString menuEasterEggAvatar = QStringLiteral("assets/dafeiyu/ojingjing.jpg");
     /// 动画菜单连播（M4-T29，旧键 anim_menu_stay_open，默认关）：开 = 点动作
     /// 叶子菜单不收起可连点；不进设置页（旧版口径：config.json 里改）。
     bool animMenuStayOpen = false;
@@ -115,7 +115,7 @@ struct Config {
     double selfTalkMaxInterval = 60.0;
     /// 气泡配图（旧版键同名；M4-T11R）：自言自语/点击回应掷骰出图（纯图气泡），
     /// 否则出文本。默认通用池 assets/General（所有角色共用；R80 按角色池文件夹分流：
-    /// dafeiyu 系 big_blue_fat_fish / xiaoke 系 xiaoke / 未指定 other）；
+    /// dafeiyu 系 dafeiyu / xiaoke 系 xiaoke / 未指定 other）；
     /// 用户显式清空目录 = 纯文本。
     QString selfTalkImageDir = QStringLiteral("assets/General");
     int selfTalkImageChance = 30;   ///< 配图概率 0-100（旧版默认 30）

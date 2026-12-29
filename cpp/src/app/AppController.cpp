@@ -3466,7 +3466,7 @@ void AppController::openFunImages() {
         m_funWindows = new FunImageWindows(this);
     const Config &cfg = m_config.config();
     // 4.4.105：读旧版 menu_easter_egg.image_dir 键；R80：按角色池文件夹分流
-    // （dafeiyu 系 → big_blue_fat_fish / xiaoke 系 → xiaoke / 未指定 → other，
+    // （dafeiyu 系 → dafeiyu / xiaoke 系 → xiaoke / 未指定 → other，
     // General 为所有角色共用池），显式自定义非默认目录仍尊重。
     const QStringList dirs = funentry::characterImageDirs(
         cfg.menuEasterEggImageDir, m_paths.assetsDir, cfg.character);

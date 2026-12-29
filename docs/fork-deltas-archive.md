@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 414 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 415 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -427,6 +427,7 @@
 | R78 / 12-30 · 打包产物去冗余与防呆（复打 4.5.5，不 bump 版本） | 2026-12-30 | R78 打包产物去冗余与防呆（4.5.5 复打，不 bump 版本） | — |
 | R79 / 12-30 · 五项用户需求一轮落地（4.5.6）——彩蛋入口改名、配图/头像按角色包隔离、托盘图标跟随角色、菜单尺寸收紧（另含 dafeiyu 2.0.0 生效判定） | 2026-12-30 | R79 彩蛋/气泡配图按角色包隔离、托盘图标随角色与菜单收紧（4.5.6） | — |
 | R80 / 12-30 · 四项用户需求一轮落地（4.5.7）——菜单旧标题迁移、dafeiyu 系共用 big_blue_fat_fish、配图文件夹分类（big_blue_fat_fish / xiaoke / other / General）、xiaoke 多尺寸托盘图标 | 2026-12-30 | R80 配图池文件夹分类、旧配置迁移与 xiaoke 多尺寸托盘图标（4.5.7） | — |
+| R81 / 12-30 · 两项用户需求一轮落地（4.5.8）——dafeiyu 系配图池目录 big_blue_fat_fish 改名 dafeiyu、xiaoke 图标重抠透明背景 | 2026-12-30 | R81 配图池目录改名 dafeiyu 与 xiaoke 透明托盘图标（4.5.8） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3481,6 +3482,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **④ xiaoke 托盘图标太小（根因 + 修复）**：旧候选落到 `pack_previews/xiaoke.png`（384×216 的 16:9 预览图，QIcon 缩进方形托盘槽后角色只占约半高）。新增 `assets/xiaoke/icon.ico`（由 1254×1254 原图生成 16/20/24/32/40/48/64/96/128/256 十档 32bpp，与 `assets/icon.ico` 同规格）；`PetWindow::refreshTrayIcon` 候选加角色池目录 `icon.ico|png` 优先；新增 `QIcon m_trayIcon` 成员，`refreshTrayIcon` 用 `QIcon(path)` 保留 .ico 全部尺寸（`m_icon` 仍存 256×256 pixmap 供无动画回退绘制），`trayIcon()` / `setWindowIcon` 返回多尺寸图标。
 - **测试与验证**：`test_core` 新增 `characterPoolFoldersAndTrayIcon`（dafeiyu 系含 dafeiyu-2.0.0 → big_blue_fat_fish、xiaoke 系 → xiaoke、未指定 → other、General 并入、显式自定义/失效、旧标题/旧目录/旧 alias 迁移、无图回落预览图/全局图标、`assets/xiaoke/icon.ico` 与切换角色后 `trayIcon().availableSizes()` 含 256/16）；既有默认目录断言更新为 `assets/General`（含设置页默认显示）。全量 Release 构建通过；`verify_all.py --skip-build --skip-selftest` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.7`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：`assets/other`、`assets/General` 目前只有说明文件（无图片），放入图片后即生效（General 对所有角色并入，other 给未指定角色）；改前启动的旧桌宠进程需退出重开才会加载新 exe 与迁移后的配置。
+
+### ▌R81 · 配图池目录改名 dafeiyu 与 xiaoke 透明托盘图标（4.5.8）
+
+**R81 / 2026-12-30 追加：两项用户需求一轮落地（4.5.8）——dafeiyu 系配图池目录 big_blue_fat_fish 改名 dafeiyu、xiaoke 图标重抠透明背景**。用户口径（2026-12-30）：「1、 big_blue_fat_fish文件夹改名称dafeiyu吧，更好记 2、xiaoke图标还不如用之前的，现在有绿色背景，很难看，之前的背景是透明的。设置系统托盘的尺寸不能解决图标太小吗？或者你重新将图片重构成透明背景」；补充口径：「不用考虑兼容旧目录，因为测试阶段，没有别人用」：
+
+- **① 配图池目录改名 `big_blue_fat_fish` → `dafeiyu`**：仓库 `assets/big_blue_fat_fish/`（24 张图）`git mv` 为 `assets/dafeiyu/`，部署目录同步；`core/FunEntry` `kDafeiyuPool = "dafeiyu"`，`builtinAvatarPath` / `legacyGlobalAvatarPath` → `dafeiyu/ojingjing.jpg`，`isAutoPoolValue` 识别 `assets/dafeiyu` / `dafeiyu`，`characterAvatarPath` 默认头像串改新路径；`Config.h` 默认 `menuEasterEggAvatar = "assets/dafeiyu/ojingjing.jpg"`、`Config.cpp` 空值回落与 `SettingsDialog.cpp` 空值回落同步；`FunImageWindow.cpp` `kFallbackDir`、`package_windows.py` 随包源目录与缺失报错文案、`.gitignore` 放行、`assets/General/README.md`、注释文案全部改 `dafeiyu`。按用户口径**不留旧目录兼容**：删除 R80 的 `migrateLegacyPoolDir`（旧 `assets/big_blue_fat_fish` → General 迁移）与旧池名识别；`Config::fromJson` 标题迁移（「厉害了我的鲸」→「厉害了我的宝」）保留。
+- **② xiaoke 图标透明化（根因 + 修复）**：R80 生成的 `assets/xiaoke/icon.ico` 来源是 `assets/characters/xiaoke/artwork/小克-Q版高清原图.png`——RGB 绿幕图（角点约 RGB(22,240,26)），所以图标带绿色底；真正透明的是 `pack_previews/xiaoke.png`（16:9 预览，所以旧版显得小）。本轮用抠绿算法把原图转成透明 RGBA 覆盖 `assets/xiaoke/小克-Q版高清原图.png`（`gd = g - max(r,b)`，`alpha = clip(1 - gd/55, 0, 1)`，`g2 = min(g, max(r,b))` 压绿溢色，bbox (107,52,1163,1200)，1254×1254，1,357,020 B），再由透明原图重新生成 16–256 十档透明 `assets/xiaoke/icon.ico`（169,849 B，64px 帧 alpha 极值 (0,255)）；白底/深底预览无绿边。`PetWindow::refreshTrayIcon` 候选序已优先角色池 `icon.ico|png`，无需再改尺寸（多尺寸 ico 由系统按 DPI 取合适档，同时解决「太小」与「绿底」）。
+- **测试与验证**：`test_core` 池名/头像/设置页默认断言改 `dafeiyu`，新增 `characterImageDirs("assets/dafeiyu", …)` 按默认值分流、`characterAvatarPath("assets/dafeiyu/ojingjing.jpg", …, xiaoke)` 不借 dafeiyu 头像；删除旧目录迁移断言；版本四处同步 `4.5.8`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）。全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；部署目录 `assets/dafeiyu/` 与透明 `assets/xiaoke/` 已同步；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：`assets/other`、`assets/General` 仍只有说明文件（无图片）；改前启动的旧桌宠进程需退出重开才会加载新 exe 与新目录；xiaoke 托盘图标的最终观感待真机确认。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -1006,7 +1006,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_selfTalkImageDir = new QLineEdit(talkHost);
         m_selfTalkImageDir->setPlaceholderText(
             QStringLiteral("默认 assets/General 共用池（按角色自动补专属池："
-                           "dafeiyu 系 big_blue_fat_fish / xiaoke 系 xiaoke / 未指定 other）"));
+                           "dafeiyu 系 dafeiyu / xiaoke 系 xiaoke / 未指定 other）"));
         m_selfTalkImageDir->setText(current.selfTalkImageDir);
         talkForm->addRow(QStringLiteral("图片目录"), m_selfTalkImageDir);
         auto *imageParamsRow = new QWidget(talkHost);
@@ -3630,7 +3630,7 @@ void SettingsDialog::accept() {
         out.menuEasterEggHint = QStringLiteral("请点击");
     out.menuEasterEggAvatar = m_eggAvatar->text().trimmed().left(500);
     if (out.menuEasterEggAvatar.isEmpty())
-        out.menuEasterEggAvatar = QStringLiteral("assets/big_blue_fat_fish/ojingjing.jpg");
+        out.menuEasterEggAvatar = QStringLiteral("assets/dafeiyu/ojingjing.jpg");
     out.menuEasterEggImageDir = m_funImageDir->text().trimmed().left(500);
     out.selfTalkSpeakEnabled = m_selfTalkSpeak->isChecked();
     // 点击动画台词绑定 + 台词自动预缓存（M4-T33）。
