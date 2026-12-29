@@ -589,7 +589,6 @@ bool CharacterLibrary::loadWebmTree(const QString &videosDir, QString *error) {
 
     // move_strides.json（可选）：每移动动画的步幅与圈内逐帧位移曲线。
     loadMoveStrides(m_videosDir, &m_moveMotions);
-    replaceCroppedDragClip();
     return true;
 }
 
@@ -832,7 +831,6 @@ bool CharacterLibrary::loadFromPack(const QString &packDir, QString *error) {
     }
     demoteInPlaceMoves();
     loadPackSidecars(packDir);
-    replaceCroppedDragClip();
     return true;
 }
 
@@ -870,25 +868,6 @@ void CharacterLibrary::demoteInPlaceMoves() {
             continue;
         appendRandom(m_moves.at(i));
         m_moves.removeAt(i);
-    }
-}
-
-void CharacterLibrary::replaceCroppedDragClip() {
-    // 小克 1.0.0 自带临时拖拽片「拖拽悬空_临时版_原片头发出框」中段（f_0021..f_0106）
-    // 头顶在源帧内就被平切（y=94、顶行约 60px 实色），不是窗口/屏幕上沿裁切；
-    // 改用同包完整的漂浮动作「左转漂浮前进」（头顶圆润、发丝飘起，贴近提起姿态）。
-    if (!m_drag.name.contains(QStringLiteral("原片头发出框")))
-        return;
-    for (const CharacterClip &clip : m_moves) {
-        if (clip.name == QStringLiteral("左转漂浮前进")) {
-            m_drag = clip;
-            qInfo().noquote() << "拖拽素材头顶被源片裁切，改用完整漂浮动作：" << m_drag.name;
-            return;
-        }
-    }
-    if (!m_moves.isEmpty()) {
-        m_drag = m_moves.first();
-        qInfo().noquote() << "拖拽素材头顶被源片裁切，改用首个移动动作：" << m_drag.name;
     }
 }
 

@@ -578,7 +578,7 @@ private slots:
     // 4.5.6–4.5.8 配图文件夹分类（dafeiyu / xiaoke / other / General）、
     // 托盘图标跟随角色、菜单尺寸收紧与旧配置迁移
     void characterPoolFoldersAndTrayIcon();
-    void xiaokeCroppedDragClipReplaced();
+    void xiaokeOriginalDragClipKept();
 };
 
 void TestCore::initTestCase() {
@@ -2332,7 +2332,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.12"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.13"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -17806,17 +17806,16 @@ void TestCore::characterPoolFoldersAndTrayIcon() {
     }
 }
 
-void TestCore::xiaokeCroppedDragClipReplaced() {
-    // 小克拖拽素材「拖拽悬空_临时版_原片头发出框」中段源帧头顶被平切，
-    // 加载时应替换为同包完整的漂浮动作，提起时不再出现头顶缺失。
+void TestCore::xiaokeOriginalDragClipKept() {
+    // 用户裁定：小克拖拽素材「拖拽悬空_临时版_原片头发出框」中段头顶被源片平切，
+    // 暂保留原动作（缺失就缺失，后续再处理），加载时不自动替换成其它动作。
     const QString assets =
         QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
     pet::CharacterLibrary lib;
     QString error;
     QVERIFY2(lib.load(assets, QStringLiteral("xiaoke"), &error), qPrintable(error));
-    QCOMPARE(lib.dragClip().name, QStringLiteral("左转漂浮前进"));
+    QCOMPARE(lib.dragClip().name, QStringLiteral("拖拽悬空_临时版_原片头发出框"));
     QVERIFY(!lib.dragClip().path.isEmpty());
-    QVERIFY(!lib.dragClip().name.contains(QStringLiteral("原片头发出框")));
 }
 
 QTEST_MAIN(TestCore)
