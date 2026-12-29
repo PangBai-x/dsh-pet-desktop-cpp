@@ -719,23 +719,24 @@ QRectF PetWindow::bodyLocalRectF() const {
 
 QRect PetWindow::bodyWindowLocalRectForClamp() const {
     const QRect body = bodyWindowLocalRect();
-    if (!corridorMotion() || m_frame.isNull() || m_probeWindowActive)
+    if (!corridorMotion() || m_probeWindowActive)
         return body;
-    // 拖拽/抛掷动作的可见轮廓常比 manifest 的 body_box 更舒展（如 xiaoke drag
-    // 帧头顶比 body_box 高 10 画布像素）；贴边钳制用「身体框 ∪ 当前帧可见轮廓」，
-    // 避免鼠标把桌宠提到屏幕上沿时头顶被裁。静止落位仍按 body_box 保持身体贴四边。
-    if (!m_visibleBoundsValid)
-        visibleContentRect();
-    if (m_visibleBoundsSource.isEmpty())
-        return body;
-    const double sx = static_cast<double>(displayWidth()) / m_frame.width();
-    const double sy = static_cast<double>(displayHeight()) / m_frame.height();
-    const QPoint base = frameBaseOffsetLocal();
-    const QRect visible(qRound(m_visibleBoundsSource.x() * sx) + base.x(),
-                        qRound(m_visibleBoundsSource.y() * sy) + base.y(),
-                        qMax(1, qRound(m_visibleBoundsSource.width() * sx)),
-                        qMax(1, qRound(m_visibleBoundsSource.height() * sy)));
-    return body.united(visible);
+    // 拖拽/抛掷动作的头顶常比 manifest 的 body_box 更舒展（如 xiaoke drag 帧头顶
+    // 比 body_box 高 10 画布像素）；且物理拖拽可能在 drag 帧加载前就按待机帧定住
+    // 位置，因此只把「贴边钳制矩形的上沿」预留 16 画布像素安全余量并取当前帧
+    // 可见轮廓的更高上沿；左右/底部保持 body_box 不变，维持身体贴左右与地面口径。
+    int top = body.top() - qRound(16.0 * displayHeight() / CharacterLibrary::kCanvasHeight);
+    if (!m_frame.isNull()) {
+        if (!m_visibleBoundsValid)
+            visibleContentRect();
+        if (!m_visibleBoundsSource.isEmpty()) {
+            const QPoint base = frameBaseOffsetLocal();
+            const double sy = static_cast<double>(displayHeight()) / m_frame.height();
+            top = qMin(top, qRound(m_visibleBoundsSource.y() * sy) + base.y());
+        }
+    }
+    top = qMin(top, body.top());
+    return QRect(body.left(), top, body.width(), body.bottom() - top);
 }
 
 QPointF PetWindow::frameOriginOnScreen() const {

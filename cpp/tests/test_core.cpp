@@ -578,6 +578,7 @@ private slots:
     // 4.5.6–4.5.8 配图文件夹分类（dafeiyu / xiaoke / other / General）、
     // 托盘图标跟随角色、菜单尺寸收紧与旧配置迁移
     void characterPoolFoldersAndTrayIcon();
+    void xiaokeDragClampKeepsVisibleHeadOnScreen();
 };
 
 void TestCore::initTestCase() {
@@ -2331,7 +2332,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.9"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.10"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -17803,6 +17804,30 @@ void TestCore::characterPoolFoldersAndTrayIcon() {
         QVERIFY(window.trayIcon().availableSizes().contains(QSize(256, 256)));
         QVERIFY(window.trayIcon().availableSizes().contains(QSize(16, 16)));
     }
+}
+
+void TestCore::xiaokeDragClampKeepsVisibleHeadOnScreen() {
+    const QString assets =
+        QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
+    pet::PetWindow window(assets);
+    window.setScreenRectsForTest({QRect(0, 0, 1920, 1080)});
+    pet::Config cfg;
+    cfg.character = QStringLiteral("xiaoke");
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.visibleContentRect().isEmpty(), 3000);
+    const QPoint press = window.mapFromGlobal(window.visibleContentRect().center());
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, press);
+    QTest::mouseMove(&window, QPoint(press.x(), -2000), 200);
+    QTest::qWait(600);
+    const QRect vis = window.visibleContentRect();
+    const QRect frame = window.contentRect();
+    qInfo().noquote() << "drag clamp" << "frame=" << frame << "visible=" << vis
+                      << "window=" << window.geometry();
+    // 贴屏幕上沿时：窗口仍在屏内、帧顶可被顶出窗口，但角色可见轮廓（含头顶）必须全在屏内。
+    QVERIFY(frame.top() <= 0);
+    QVERIFY2(vis.top() >= 0, qPrintable(QStringLiteral("visible top=%1").arg(vis.top())));
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(press.x(), -2000));
 }
 
 QTEST_MAIN(TestCore)

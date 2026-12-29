@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 416 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 417 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -429,6 +429,7 @@
 | R80 / 12-30 · 四项用户需求一轮落地（4.5.7）——菜单旧标题迁移、dafeiyu 系共用 big_blue_fat_fish、配图文件夹分类（big_blue_fat_fish / xiaoke / other / General）、xiaoke 多尺寸托盘图标 | 2026-12-30 | R80 配图池文件夹分类、旧配置迁移与 xiaoke 多尺寸托盘图标（4.5.7） | — |
 | R81 / 12-30 · 两项用户需求一轮落地（4.5.8）——dafeiyu 系配图池目录 big_blue_fat_fish 改名 dafeiyu、xiaoke 图标重抠透明背景 | 2026-12-30 | R81 配图池目录改名 dafeiyu 与 xiaoke 透明托盘图标（4.5.8） | — |
 | R82 / 12-30 · 四项用户反馈一轮落地（4.5.9）——去掉左上角圆形姓氏徽标、附件改加号图标、删除麦克风左侧「停止」按钮、诊断并修复 xiaoke 提起时头顶缺失（另按用户口径把每条回复的朗读文字按钮改成旧版喇叭图标） | 2026-12-30 | R82 对话窗 UI 收口与 xiaoke 拖拽头顶不裁（4.5.9） | — |
+| R83 / 12-30 · xiaoke 提起时头顶仍缺失的二次定位与修复（4.5.10） | 2026-12-30 | R83 拖拽贴边安全余量（xiaoke 头顶裁切二次修复）与 xiaoke 图标来源答复（4.5.10） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3504,6 +3505,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **⑤ xiaoke 提起时头顶缺失（诊断 + 修复）**：逐帧核验活动包 `1.0.0-base-640x360` 的 175 帧 `拖拽悬空_临时版_原片头发出框.webp`，可见边界 `(195,94,441,330)`、顶部行无实色，白底/深底均完整 — **素材本身没问题**；manifest `body_box` 为 `[216,104,424,330]`（待机口径），拖拽动作头顶比 body_box 高 10 画布像素，贴屏幕上沿时 `placement::placeByBody` 按 body_box 钳制把窗口留在屏内、差额走 `drawDelta`，导致头顶约 10 画布像素（0.72 缩放下 ≈7px）被屏幕上沿裁掉 — **属窗口贴边钳制口径问题**。新增 `PetWindow::bodyWindowLocalRectForClamp()`：拖拽/抛掷时贴边钳制用「身体框 ∪ 当前帧 alpha≥16 可见轮廓」，静止落位仍按 body_box 保持身体贴四边。
 - **提交范围与验证**：本轮 UI 三项直接依赖此前工作区在途的对话窗 D97 对齐改动（圆形徽标/麦克风按钮/停止按钮均由其引入），按用户口径（每条回复下要旧版喇叭图标按钮）与在途改动一并提交。全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.9`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：xiaoke 提到屏幕上沿后头顶是否完全不裁需真机肉眼确认；旧桌宠进程需退出重开才会加载新 exe。
+
+### ▌R83 · 拖拽贴边安全余量（xiaoke 头顶裁切二次修复）与 xiaoke 图标来源答复（4.5.10）
+
+**R83 / 2026-12-30 追加：xiaoke 提起时头顶仍缺失的二次定位与修复（4.5.10）**。用户口径（2026-12-30）：「1、xiaoke提起上面依旧缺失 2、之前你解决xiaoke素材包背景变透明，这个素材我是不是需要放进xiaoke-1.0.0的压缩包里并发布新版1.0.1」：
+
+- **① R82 未命中的根因**：R82 的 `bodyWindowLocalRectForClamp()` 只并「当前帧」可见轮廓；开启 `drag_physics=true` 时，物理弹簧在 `drag` 帧加载前就已按待机帧（`body_box` 顶 104 画布像素）把贴边位置定住，随后 `drag` 帧头顶（94–96）高出约 10 画布像素，导致仍被屏幕上沿裁掉约 6–7 显示像素。回归测试 `xiaokeDragClampKeepsVisibleHeadOnScreen`（`setScreenRectsForTest` + 鼠标拖到屏幕上沿）实测 R82 下 `frame=(0,-75 461x259)`、`visible=(152,-6 156x168)` → 头顶 `-6` 被裁。
+- **② 修复**：`bodyWindowLocalRectForClamp()` 在拖拽/抛掷时**仅把贴边钳制矩形的上沿**预留 16 画布像素安全余量（按 `displayHeight/360` 换算，覆盖 xiaoke drag / move 姿态头顶上移），并取当前帧可见轮廓的更高上沿；左右/底部保持 `body_box` 不变，避免破坏既有「身体贴左右/贴地」口径（初次改成四周留余量时 `animationSpeedScaleAndDragSwitches` 的 `isAtGround` 与 `legacyParityRound44P1` 的左贴边断言失败，已改回仅上沿）。复测同一回归用例：`frame=(0,-63 461x259)`、`visible=(151,5 158x168)` → 可见头顶 `+5`，完整留在屏内。
+- **③ xiaoke 透明图标来源答复（无需重打包 1.0.1）**：`PetWindow::refreshTrayIcon` 候选序 = 用户包活动版本根 `icon.ico|png` → 用户角色目录 → **角色配图池 `assets/xiaoke/icon.ico|png`** → `assets/characters/xiaoke` → `pack_previews/xiaoke.png` → 全局 `assets/icon.ico`。R81 的透明多尺寸 `icon.ico` 放在 `assets/xiaoke/`（随桌宠本体部署），xiaoke 1.0.0 包根没有 `icon.ico`/`icon.png`，因此托盘/窗口图标和 xiaoke 气泡/彩蛋配图（透明 `小克-Q版高清原图.png` 也在 `assets/xiaoke/`）都直接随桌宠本体生效，**不必把素材塞进角色包或发布 1.0.1**；仅当今后在角色包根自带 `icon.ico` 时，包内图标才会优先于池图标。
+- **验证**：`test_core` 新增 `xiaokeDragClampKeepsVisibleHeadOnScreen`；全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.10`；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：真机提起 xiaoke 至屏幕上沿的最终观感仍请用户确认；旧桌宠进程需退出重开加载 4.5.10。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
