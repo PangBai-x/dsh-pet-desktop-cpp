@@ -25,24 +25,37 @@ OutputBaseFilename={#MyAppNameEn}-{#MyAppVersion}-setup
 Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\{#MyAppExeName}
-LicenseFile=..\..\LICENSE
+UninstallDisplayIcon={app}\assets\icon.ico
+; 安装包图标（沿用旧版待机封面帧，scripts/make_icon.py）
+SetupIconFile=..\..\assets\icon.ico
+; 安装向导许可页显示中文参考译文；具法律效力的英文原文随安装保留为 LICENSE.txt
+LicenseFile=LICENSE-ZH.txt
 ; 桌宠是常驻小工具：不查询 RestartManager（非交互/静默升级时 CloseApplications=yes
 ; 会卡在 RmStartSession），由下方 [Code] 的 PrepareToInstall / InitializeUninstall
 ; 先结束运行中的本变体进程再覆盖/删除文件。
 CloseApplications=no
 RestartApplications=no
+WizardStyle=modern
+; 安装 / 卸载 / 升级过程全部使用简体中文（官方语言包，强制中文不随系统语言切换）。
+LanguageDetectionMethod=none
+
+[Languages]
+Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Messages]
-; 安装前提示：旧 Python 版桌宠与本包数据目录隔离，并存不冲突。
+; 安装 / 升级 / 卸载中的面向用户提示见下方 [Code]，均为简体中文；技术日志保留英文关键字。
 
 [Files]
 ; Excludes 防呆：即使 deploy 残留临时/半成品或首跑 frameseq 世代，也不打进安装包
 Source: "..\build\deploy\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "*.tmp,*.part,*.log,*.pdb,*.converting.lock,assets\characters\*\frameseq\*"
+; 英文法律原文（AGPL-3.0 以英文为准）+ 中文参考译文随安装保留
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "LICENSE-ZH.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppNameEn}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\{#MyAppNameEn} 卸载"; Filename: "{uninstallexe}"
+; 快捷方式显式指向旧版头像，避免只依赖 exe 内嵌图标的缓存差异
+Name: "{group}\{#MyAppNameEn}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\icon.ico"
+Name: "{group}\{#MyAppNameEn} 卸载"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\icon.ico"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppNameEn}"; Flags: nowait postinstall skipifsilent

@@ -38,6 +38,7 @@
 #include "ui/UiTheme.h"
 
 class QAction;
+class QMenu;
 class QSystemTrayIcon;
 class QTimer;
 
@@ -105,6 +106,7 @@ public:
 
 private:
     void setupTray();
+    void rebuildTrayMenu();
     void toggleWindow();
     void spawnPet();
     void closePet();
@@ -334,6 +336,7 @@ private:
     ConfigStore m_config;
     PetWindow *m_window = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
+    QMenu *m_trayMenu = nullptr;        ///< 当前托盘菜单（无宠/有宠按状态重建）
     QAction *m_spawnPetAct = nullptr;   ///< 托盘「生成 / 恢复桌宠」
     QAction *m_closePetAct = nullptr;   ///< 托盘「关闭这只桌宠」
     QAction *m_chatAct = nullptr;       ///< 托盘「AI 对话」（chat.enabled 门控）
@@ -433,6 +436,8 @@ private:
     bool m_fileInterpretActive = false;
     /// 最近一次 DSH 会话总览（钉会话时补标题/档名；M4-T39）。
     QList<PetSessionRow> m_petSessions;
+    bool m_petOverviewLoaded = false;  ///< 当前连接下总览是否已成功拉到
+    QString m_petOverviewError;        ///< 总览失败原因（空 = 无错误）
     QSet<QString> m_sessionPins;  ///< M4-T67：本地会话置顶（按 DSH sessionId）
     QSet<QString> m_announcedVoiceNotes;  ///< 4.4.194：同一条降级说明每进程只冒一次
     OcrService *m_ocr = nullptr;

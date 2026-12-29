@@ -30,6 +30,8 @@
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPolygonF>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -373,16 +375,92 @@ private:
     bool m_dragging = false;
 };
 
+/// 对话窗线条图标（旧版 modern 图标语言：单色细线、圆头），用于自绘按钮图标。
+QPixmap chatGlyphPixmap(const QString &name, const QColor &color, int size = 16) {
+    const int px = qMax(1, size);
+    QPixmap pm(px, px);
+    pm.fill(Qt::transparent);
+    QPainter painter(&pm);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.scale(px / 16.0, px / 16.0);
+    painter.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    if (name == QLatin1String("send")) {
+        painter.drawLine(QPointF(8.0, 13.0), QPointF(8.0, 3.0));
+        painter.drawLine(QPointF(4.0, 7.0), QPointF(8.0, 3.0));
+        painter.drawLine(QPointF(12.0, 7.0), QPointF(8.0, 3.0));
+    } else if (name == QLatin1String("stop")) {
+        painter.setBrush(color);
+        painter.setPen(Qt::NoPen);
+        painter.drawRoundedRect(QRectF(4.5, 4.5, 7.0, 7.0), 1.5, 1.5);
+    } else if (name == QLatin1String("mic")) {
+        painter.drawRoundedRect(QRectF(6.0, 2.4, 4.0, 7.2), 2.0, 2.0);
+        painter.drawArc(QRectF(4.0, 5.6, 8.0, 6.4), 0, 180 * 16);
+        painter.drawLine(QPointF(8.0, 12.0), QPointF(8.0, 14.2));
+        painter.drawLine(QPointF(5.6, 14.2), QPointF(10.4, 14.2));
+    } else if (name == QLatin1String("attach")) {
+        painter.drawLine(QPointF(8.0, 3.0), QPointF(8.0, 13.0));
+        painter.drawLine(QPointF(3.0, 8.0), QPointF(13.0, 8.0));
+    } else if (name == QLatin1String("sidebar")) {
+        painter.drawRoundedRect(QRectF(2.0, 3.0, 12.0, 10.0), 1.6, 1.6);
+        painter.drawLine(QPointF(6.2, 3.0), QPointF(6.2, 13.0));
+    } else if (name == QLatin1String("pin")) {
+        QPainterPath path;
+        path.moveTo(4.8, 2.6);
+        path.lineTo(11.2, 2.6);
+        path.lineTo(11.2, 9.4);
+        path.lineTo(13.2, 11.0);
+        path.lineTo(2.8, 11.0);
+        path.lineTo(4.8, 9.4);
+        path.closeSubpath();
+        painter.drawPath(path);
+        painter.drawLine(QPointF(8.0, 11.0), QPointF(8.0, 14.2));
+    } else if (name == QLatin1String("minimize")) {
+        painter.drawLine(QPointF(4.0, 8.0), QPointF(12.0, 8.0));
+    } else if (name == QLatin1String("close")) {
+        painter.drawLine(QPointF(4.0, 4.0), QPointF(12.0, 12.0));
+        painter.drawLine(QPointF(12.0, 4.0), QPointF(4.0, 12.0));
+    } else if (name == QLatin1String("plus")) {
+        painter.drawEllipse(QPointF(8.0, 8.0), 5.8, 5.8);
+        painter.drawLine(QPointF(8.0, 5.0), QPointF(8.0, 11.0));
+        painter.drawLine(QPointF(5.0, 8.0), QPointF(11.0, 8.0));
+    } else if (name == QLatin1String("volume") || name == QLatin1String("volume_off")) {
+        // 旧版 D97 气泡朗读按钮：喇叭轮廓 + 声波；朗读中加叉号。
+        painter.drawPolygon(QPolygonF{QPointF(2.2, 6.2), QPointF(5.0, 6.2),
+                                      QPointF(8.4, 3.4), QPointF(8.4, 12.6),
+                                      QPointF(5.0, 9.8), QPointF(2.2, 9.8)});
+        if (name == QLatin1String("volume_off")) {
+            painter.drawLine(QPointF(10.4, 5.4), QPointF(13.6, 10.6));
+            painter.drawLine(QPointF(13.6, 5.4), QPointF(10.4, 10.6));
+        } else {
+            painter.drawArc(QRectF(8.6, 5.4, 3.0, 5.2), -60 * 16, 120 * 16);
+            painter.drawArc(QRectF(10.0, 3.6, 4.6, 8.8), -55 * 16, 110 * 16);
+        }
+    }
+    return pm;
+}
+
+QIcon chatGlyphIcon(const QString &name, const QColor &color, int size = 16) {
+    return QIcon(chatGlyphPixmap(name, color, size));
+}
+
 }  // namespace
 
 ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     : QDialog(parent), m_theme(theme) {
     applyTheme(m_theme);
-    setWindowTitle(QStringLiteral("鲸鱼娘 · 对话"));
+    setWindowTitle(QStringLiteral("桌宠 · 对话"));
+    setObjectName(QStringLiteral("chatWindow"));
     // 无边框自绘标题栏（旧版 widgets.py / legacy_widgets.py：两形态都 FramelessWindowHint）。
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-    resize(700, 700);
-    setMinimumSize(560, 440);
+    // 旧版 WA_TranslucentBackground + autoFillBackground(false)：圆角壳外是透明桌面，
+    // 不透明窗口会把那圈白边画成黑框。
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAutoFillBackground(false);
+    // 旧版 widgets.py::ChatWindow 默认 960×700（最小 560×480），宽屏不挤侧栏与气泡。
+    resize(960, 700);
+    setMinimumSize(560, 480);
+    setMaximumSize(1600, 1200);
     setAcceptDrops(true);
     setMouseTracking(true);
     setAttribute(Qt::WA_Hover, true);
@@ -402,70 +480,68 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
             &ChatWindow::onStreamRenderTimeout);
 
     auto *root = new QHBoxLayout(this);
-    root->setContentsMargins(0, 0, 0, 0);
+    root->setContentsMargins(10, 10, 10, 10);
     root->setSpacing(0);
+    auto *shell = new QFrame(this);
+    shell->setObjectName(QStringLiteral("chatShell"));
+    auto *shellLayout = new QHBoxLayout(shell);
+    shellLayout->setContentsMargins(1, 1, 1, 1);
+    shellLayout->setSpacing(0);
+    root->addWidget(shell);
 
-    // ---- 左侧会话列表（M4-T11R；4.4.95 起 = DSH 会话投影，见 setSessionEntries）----
-    auto *sidebar = new QFrame(this);
+    // ---- 左侧会话列表（旧版 modern_styles：品牌行 + 开启新对话 + 会话列表）----
+    auto *sidebar = new QFrame(shell);
     m_sidebar = sidebar;
     sidebar->setObjectName(QStringLiteral("chatSidebar"));
+    sidebar->setFixedWidth(215);
     auto *sidebarLayout = new QVBoxLayout(sidebar);
-    sidebarLayout->setContentsMargins(8, 12, 8, 10);
-    sidebarLayout->setSpacing(4);
+    sidebarLayout->setContentsMargins(14, 16, 14, 12);
+    sidebarLayout->setSpacing(8);
+
+    auto *brandRow = new QHBoxLayout;
+    brandRow->setContentsMargins(2, 0, 2, 4);
+    brandRow->setSpacing(8);
+    auto *brandLabel = new QLabel(sidebar);
+    brandLabel->setObjectName(QStringLiteral("chatBrand"));
+    brandRow->addWidget(brandLabel, 1);
+    sidebarLayout->addLayout(brandRow);
+
+    // 与旧版一致的「开启新对话」入口（DSH 投影下给出提示，会话实际由 DSH 按档创建）；
+    // 改名 / 删除 / 清空不提供（用户口径：和旧版规则保持一致）。
+    auto *sidebarNew = new QPushButton(QStringLiteral("开启新对话"), sidebar);
+    sidebarNew->setObjectName(QStringLiteral("chatSidebarNewButton"));
+    sidebarNew->setIcon(chatGlyphIcon(QStringLiteral("plus"), QColor(QStringLiteral("#326de6")), 16));
+    sidebarNew->setCursor(Qt::PointingHandCursor);
+    sidebarNew->setToolTip(QStringLiteral("在 DSH 里新建档即可开启新对话"));
+    sidebarNew->setAccessibleName(QStringLiteral("开启新对话"));
+    sidebarLayout->addWidget(sidebarNew);
+    connect(sidebarNew, &QPushButton::clicked, this, &ChatWindow::newSession);
+
     auto *sessionHeader = new QHBoxLayout;
-    sessionHeader->setContentsMargins(0, 0, 0, 0);
+    sessionHeader->setContentsMargins(0, 6, 0, 0);
     sessionHeader->setSpacing(4);
     auto *sessionTitle = new QLabel(QStringLiteral("会话"), sidebar);
     sessionTitle->setObjectName(QStringLiteral("chatSessionTitle"));
     sessionHeader->addWidget(sessionTitle, 1);
-    m_batchManageButton = new QPushButton(QStringLiteral("批量管理"), sidebar);
-    m_batchManageButton->setObjectName(QStringLiteral("chatBatchManageButton"));
-    m_batchManageButton->setToolTip(QStringLiteral("多选会话并批量置顶 / 删除"));
-    m_batchManageButton->setCheckable(true);
-    sessionHeader->addWidget(m_batchManageButton);
     sidebarLayout->addLayout(sessionHeader);
-    // 4.4.95：默认只列「AI 对话」占位（打开窗口时控制器拉 DSH 总览重建，
-    // 对齐旧版 D103：侧栏 = DSH 里真实存在的会话，不写死四个入口）。
     m_sessionEmpty = new QLabel(QString(), sidebar);
     m_sessionEmpty->setObjectName(QStringLiteral("chatEmpty"));
     m_sessionEmpty->setWordWrap(true);
-    m_sessionEmpty->setAlignment(Qt::AlignCenter);
+    m_sessionEmpty->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
+    m_sessionEmpty->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     m_sessionEmpty->setVisible(false);
     sidebarLayout->addWidget(m_sessionEmpty);
     m_sessionList = new QListWidget(sidebar);
     m_sessionList->setObjectName(QStringLiteral("chatSessionList"));
-    // 初始占位行（打开窗口时控制器拉 DSH 总览重建；key = 入口）。
-    auto *placeholderItem = new QListWidgetItem(sessionDisplayName(QStringLiteral("pet-ai")),
-                                                m_sessionList);
-    placeholderItem->setData(Qt::UserRole, QStringLiteral("pet-ai"));
-    placeholderItem->setData(Qt::UserRole + 1, QString());
-    placeholderItem->setData(Qt::UserRole + 2, QStringLiteral("pet-ai"));
     sidebarLayout->addWidget(m_sessionList, 1);
-    m_batchBar = new QFrame(sidebar);
-    m_batchBar->setObjectName(QStringLiteral("chatBatchBar"));
-    auto *batchLayout = new QHBoxLayout(m_batchBar);
-    batchLayout->setContentsMargins(0, 4, 0, 0);
-    batchLayout->setSpacing(6);
-    m_batchPinButton = new QPushButton(QStringLiteral("置顶"), m_batchBar);
-    m_batchPinButton->setObjectName(QStringLiteral("chatBatchPinButton"));
-    m_batchDeleteButton = new QPushButton(QStringLiteral("删除"), m_batchBar);
-    m_batchDeleteButton->setObjectName(QStringLiteral("chatBatchDeleteButton"));
-    m_batchDeleteButton->setToolTip(QStringLiteral("批量删除所选会话"));
-    m_batchDeleteButton->setEnabled(false);
-    m_batchExitButton = new QPushButton(QStringLiteral("退出"), m_batchBar);
-    m_batchExitButton->setObjectName(QStringLiteral("chatBatchExitButton"));
-    batchLayout->addWidget(m_batchPinButton, 1);
-    batchLayout->addWidget(m_batchDeleteButton, 1);
-    batchLayout->addWidget(m_batchExitButton);
-    m_batchBar->setVisible(false);
-    sidebarLayout->addWidget(m_batchBar);
-    // 会话管理面（旧版 widgets.py sidebar_footer：改名/删除/清空当前会话；DSH 投影下
-    // 点击给可见提示，不在本地删除 DSH 会话）。
+    // 显式弹簧：空态/隐藏会话列表时把剩余空间全留给中部，避免各块被均分导致错位。
+    sidebarLayout->addStretch(1);
+    // 底部只保留「跟随桌宠」：改名/删除/清空三个入口移除（会话归 DSH 管理）。
     auto *sidebarFooter = new QFrame(sidebar);
     sidebarFooter->setObjectName(QStringLiteral("chatSidebarFooter"));
     auto *footerLayout = new QHBoxLayout(sidebarFooter);
     footerLayout->setContentsMargins(0, 4, 0, 0);
-    footerLayout->setSpacing(6);
+    footerLayout->setSpacing(2);
     auto makeSessionButton = [](const QString &text, const QString &tip,
                                 const QString &accessible, const QString &objectName,
                                 QWidget *parent) {
@@ -476,155 +552,141 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
         button->setCursor(Qt::PointingHandCursor);
         return button;
     };
-    auto *sidebarRename = makeSessionButton(
-        QStringLiteral("改名"), QStringLiteral("重命名当前会话"),
-        QStringLiteral("重命名当前会话"), QStringLiteral("chatRenameSessionButton"), sidebarFooter);
-    auto *sidebarDelete = makeSessionButton(
-        QStringLiteral("删除"), QStringLiteral("删除当前会话"),
-        QStringLiteral("删除当前会话"), QStringLiteral("chatDeleteSessionButton"), sidebarFooter);
-    auto *sidebarClear = makeSessionButton(
-        QStringLiteral("清空"), QStringLiteral("清空当前会话"),
-        QStringLiteral("清空当前会话"), QStringLiteral("chatClearSessionButton"), sidebarFooter);
-    footerLayout->addWidget(sidebarRename, 1);
-    footerLayout->addWidget(sidebarDelete, 1);
-    footerLayout->addWidget(sidebarClear, 1);
+    m_followButton = makeSessionButton(
+        QStringLiteral("跟随桌宠"), QStringLiteral("桌宠移动时对话窗跟随到旁边"),
+        QStringLiteral("跟随桌宠"), QStringLiteral("chatFollowButton"), sidebarFooter);
+    m_followButton->setCheckable(true);
+    footerLayout->addWidget(m_followButton, 1);
     sidebarLayout->addWidget(sidebarFooter);
-    connect(sidebarRename, &QPushButton::clicked, this, &ChatWindow::renameCurrentSession);
-    connect(sidebarDelete, &QPushButton::clicked, this, &ChatWindow::deleteCurrentSession);
-    connect(sidebarClear, &QPushButton::clicked, this, &ChatWindow::clearCurrentSession);
-    root->addWidget(sidebar);
+    connect(m_followButton, &QPushButton::clicked, this, [this](bool checked) {
+        setFollowPet(checked);
+        emit followToggled(checked);
+    });
+    shellLayout->addWidget(sidebar);
 
-    auto *mainArea = new QWidget(this);
+    auto *mainArea = new QWidget(shell);
+    mainArea->setObjectName(QStringLiteral("chatMain"));
     auto *mainLayout = new QVBoxLayout(mainArea);
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
-    root->addWidget(mainArea, 1);
+    shellLayout->addWidget(mainArea, 1);
 
-    // ---- 头部：状态点 + 角色徽标 + 连接信息（自绘标题栏兼拖动句柄）----
+    // ---- 头部：会话标题 + 状态副标题（左），窗口按钮组（右；自绘标题栏兼拖动句柄）----
     auto *header = new ChatTitleBar(mainArea);
     header->setObjectName(QStringLiteral("chatHeader"));
-    auto *headerLayout = new QVBoxLayout(header);
-    headerLayout->setContentsMargins(16, 12, 16, 10);
-    headerLayout->setSpacing(2);
-    auto *headerRow = new QHBoxLayout;
-    headerRow->setSpacing(8);
-    m_sidebarToggle = new QPushButton(QStringLiteral("☰"), header);
+    auto *headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(20, 12, 14, 10);
+    headerLayout->setSpacing(6);
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setContentsMargins(0, 0, 0, 0);
+    titleCol->setSpacing(2);
+    m_titleLabel = new QLabel(QStringLiteral("AI 对话"), header);
+    m_titleLabel->setObjectName(QStringLiteral("chatTitle"));
+    titleCol->addWidget(m_titleLabel);
+    auto *subRow = new QHBoxLayout;
+    subRow->setContentsMargins(0, 0, 0, 0);
+    subRow->setSpacing(4);
+    m_statusDot = new QLabel(QStringLiteral("●"), header);
+    m_statusDot->setObjectName(QStringLiteral("chatStatusDot"));
+    m_statusDot->setProperty("state", QStringLiteral("off"));
+    m_connLabel = new QLabel(header);
+    m_connLabel->setObjectName(QStringLiteral("chatSubtitle"));
+    subRow->addWidget(m_statusDot);
+    subRow->addWidget(m_connLabel, 1);
+    titleCol->addLayout(subRow);
+    headerLayout->addLayout(titleCol, 1);
+
+    m_sidebarToggle = new QPushButton(header);
     m_sidebarToggle->setObjectName(QStringLiteral("chatSidebarToggle"));
+    m_sidebarToggle->setIcon(chatGlyphIcon(QStringLiteral("sidebar"), QColor(QStringLiteral("#252a32")), 16));
     m_sidebarToggle->setToolTip(QStringLiteral("显示或隐藏会话侧栏"));
     m_sidebarToggle->setCheckable(true);
     m_sidebarToggle->setChecked(true);
-    m_sidebarToggle->setFixedWidth(30);
+    m_sidebarToggle->setCursor(Qt::PointingHandCursor);
     connect(m_sidebarToggle, &QPushButton::toggled, this, [this](bool on) {
         if (m_uiStyle != QLatin1String("classic") && m_sidebar != nullptr)
             m_sidebar->setVisible(on);
     });
-    m_statusDot = new QLabel(QStringLiteral("●"), header);
-    m_statusDot->setObjectName(QStringLiteral("chatStatusDot"));
-    m_statusDot->setProperty("state", QStringLiteral("off"));
-    m_titleLabel = new QLabel(m_theme.displayName + QStringLiteral(" · AI 对话"), header);
-    m_titleLabel->setObjectName(QStringLiteral("chatTitle"));
-    m_connLabel = new QLabel(header);
-    m_connLabel->setObjectName(QStringLiteral("chatSubtitle"));
-    headerRow->addWidget(m_sidebarToggle);
-    headerRow->addWidget(m_statusDot);
-    headerRow->addWidget(m_titleLabel);
-    headerRow->addStretch(1);
-    headerRow->addWidget(m_connLabel);
-    // 最小化 / 关闭（旧版 modern 标题栏 window-minimize-button / window-close-button）。
-    auto *minimizeButton = new QPushButton(QStringLiteral("–"), header);
+    m_pinButton = new QPushButton(header);
+    m_pinButton->setObjectName(QStringLiteral("chatPinButton"));
+    m_pinButton->setIcon(chatGlyphIcon(QStringLiteral("pin"), QColor(QStringLiteral("#252a32")), 16));
+    m_pinButton->setToolTip(QStringLiteral("窗口置顶"));
+    m_pinButton->setAccessibleName(QStringLiteral("窗口置顶"));
+    m_pinButton->setCheckable(true);
+    m_pinButton->setCursor(Qt::PointingHandCursor);
+    connect(m_pinButton, &QPushButton::clicked, this, [this](bool checked) {
+        setWindowPinned(checked);
+        emit pinToggled(checked);
+    });
+    auto *minimizeButton = new QPushButton(header);
     minimizeButton->setObjectName(QStringLiteral("window-minimize-button"));
+    minimizeButton->setIcon(chatGlyphIcon(QStringLiteral("minimize"), QColor(QStringLiteral("#252a32")), 16));
     minimizeButton->setToolTip(QStringLiteral("最小化"));
     minimizeButton->setAccessibleName(QStringLiteral("最小化聊天窗口"));
-    minimizeButton->setFixedSize(26, 24);
-    auto *closeButton = new QPushButton(QStringLiteral("×"), header);
+    minimizeButton->setCursor(Qt::PointingHandCursor);
+    auto *closeButton = new QPushButton(header);
     closeButton->setObjectName(QStringLiteral("window-close-button"));
+    closeButton->setIcon(chatGlyphIcon(QStringLiteral("close"), QColor(QStringLiteral("#252a32")), 16));
     closeButton->setToolTip(QStringLiteral("关闭"));
     closeButton->setAccessibleName(QStringLiteral("关闭聊天窗口"));
-    closeButton->setFixedSize(26, 24);
-    headerRow->addWidget(minimizeButton);
-    headerRow->addWidget(closeButton);
+    closeButton->setCursor(Qt::PointingHandCursor);
+    headerLayout->addWidget(m_sidebarToggle);
+    headerLayout->addWidget(m_pinButton);
+    headerLayout->addWidget(minimizeButton);
+    headerLayout->addWidget(closeButton);
     connect(minimizeButton, &QPushButton::clicked, this, &QWidget::showMinimized);
     connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
-    headerLayout->addLayout(headerRow);
+    mainLayout->addWidget(header);
+
     m_sessionLabel = new QLabel(header);
     m_sessionLabel->setObjectName(QStringLiteral("chatSessionLabel"));
     m_sessionLabel->setVisible(false);
-    headerLayout->addWidget(m_sessionLabel);
+    mainLayout->addWidget(m_sessionLabel);
     // M4-T44：classic（肥鱼牌小手机）风格没有左侧侧栏，会话选择改在头部下拉
     // （对齐旧版 legacy_widgets.ChatWindow 的 session_combo），与侧栏同源投影。
     auto *classicSessionRow = new QWidget(header);
     m_classicSessionRow = classicSessionRow;
     auto *classicSessionLayout = new QHBoxLayout(classicSessionRow);
-    classicSessionLayout->setContentsMargins(0, 4, 0, 0);
+    classicSessionLayout->setContentsMargins(12, 4, 12, 4);
     classicSessionLayout->setSpacing(6);
     classicSessionLayout->addWidget(new QLabel(QStringLiteral("会话"), classicSessionRow));
     m_sessionCombo = new QComboBox(classicSessionRow);
     m_sessionCombo->setObjectName(QStringLiteral("chatSessionCombo"));
     classicSessionLayout->addWidget(m_sessionCombo, 1);
-    auto *classicNew = new QPushButton(QStringLiteral("＋"), classicSessionRow);
-    classicNew->setObjectName(QStringLiteral("chatNewSessionButton"));
-    classicNew->setToolTip(QStringLiteral("新建会话"));
-    classicNew->setAccessibleName(QStringLiteral("新建会话"));
-    classicNew->setFixedWidth(26);
-    auto *classicRename = new QPushButton(QStringLiteral("改名"), classicSessionRow);
-    classicRename->setObjectName(QStringLiteral("chatRenameSessionButtonClassic"));
-    classicRename->setToolTip(QStringLiteral("重命名当前会话"));
-    classicRename->setAccessibleName(QStringLiteral("重命名当前会话"));
-    auto *classicDelete = new QPushButton(QStringLiteral("删除"), classicSessionRow);
-    classicDelete->setObjectName(QStringLiteral("chatDeleteSessionButtonClassic"));
-    classicDelete->setToolTip(QStringLiteral("删除当前会话"));
-    classicDelete->setAccessibleName(QStringLiteral("删除当前会话"));
-    auto *classicClear = new QPushButton(QStringLiteral("清空"), classicSessionRow);
-    classicClear->setObjectName(QStringLiteral("chatClearSessionButtonClassic"));
-    classicClear->setToolTip(QStringLiteral("清空当前会话"));
-    classicClear->setAccessibleName(QStringLiteral("清空当前会话"));
-    classicSessionLayout->addWidget(classicNew);
-    classicSessionLayout->addWidget(classicRename);
-    classicSessionLayout->addWidget(classicDelete);
-    classicSessionLayout->addWidget(classicClear);
-    connect(classicNew, &QPushButton::clicked, this, &ChatWindow::newSession);
-    connect(classicRename, &QPushButton::clicked, this, &ChatWindow::renameCurrentSession);
-    connect(classicDelete, &QPushButton::clicked, this, &ChatWindow::deleteCurrentSession);
-    connect(classicClear, &QPushButton::clicked, this, &ChatWindow::clearCurrentSession);
+    // classic 顶栏只保留会话下拉（同样不提供新建/改名/删除/清空）。
     classicSessionRow->setVisible(false);
-    headerLayout->addWidget(classicSessionRow);
-    mainLayout->addWidget(header);
+    mainLayout->addWidget(classicSessionRow);
 
     // ---- 会话栈：每会话一个独立气泡区（视图按需在 activateRow/投影重建时加入）----
     m_sessionStack = new QStackedWidget(mainArea);
     m_sessionStack->setObjectName(QStringLiteral("chatSessionStack"));
     mainLayout->addWidget(m_sessionStack, 1);
 
-    // ---- 附件 chip 条（4.4.197：逐项 34×34 预览 + 文件名 + 移除按钮，悬停显隐）----
-    auto *midArea = new QWidget(mainArea);
-    auto *midLayout = new QVBoxLayout(midArea);
-    midLayout->setContentsMargins(16, 6, 16, 0);
-    midLayout->setSpacing(4);
-    m_attachStrip = new QFrame(midArea);
+    // ---- composer：浮动圆角输入卡片（旧版 floating-composer / chat-composer）----
+    auto *composerArea = new QWidget(mainArea);
+    auto *composerAreaLayout = new QVBoxLayout(composerArea);
+    composerAreaLayout->setContentsMargins(24, 6, 24, 10);
+    composerAreaLayout->setSpacing(4);
+    auto *composer = new QFrame(composerArea);
+    composer->setObjectName(QStringLiteral("chatComposer"));
+    auto *composerLayout = new QVBoxLayout(composer);
+    composerLayout->setContentsMargins(14, 10, 10, 8);
+    composerLayout->setSpacing(6);
+
+    // 附件 chip 条（输入区内）：34×34 预览 + 文件名 + 移除按钮，悬停显隐。
+    m_attachStrip = new QFrame(composer);
     m_attachStrip->setObjectName(QStringLiteral("chatAttachChip"));
     m_attachLayout = new QHBoxLayout(m_attachStrip);
     m_attachLayout->setContentsMargins(0, 0, 0, 2);
     m_attachLayout->setSpacing(5);
     m_attachStrip->setVisible(false);
-    midLayout->addWidget(m_attachStrip);
-    mainLayout->addWidget(midArea);
+    composerLayout->addWidget(m_attachStrip);
 
-    // ---- composer：圆角输入区 + 主题色发送 / 停止 ----
-    auto *composerArea = new QWidget(mainArea);
-    auto *composerAreaLayout = new QVBoxLayout(composerArea);
-    composerAreaLayout->setContentsMargins(16, 8, 16, 4);
-    composerAreaLayout->setSpacing(6);
-    auto *composer = new QFrame(composerArea);
-    composer->setObjectName(QStringLiteral("chatComposer"));
-    auto *composerLayout = new QHBoxLayout(composer);
-    composerLayout->setContentsMargins(4, 4, 4, 4);
-    composerLayout->setSpacing(8);
     m_input = new ChatInputEdit(composer);
     m_input->setObjectName(QStringLiteral("chatInput"));
     m_input->setPlaceholderText(
-        QStringLiteral("对%1说点什么…  Enter 发送，Shift+Enter 换行；可拖入图片/文本文件")
-            .arg(m_theme.displayName));
-    m_input->setMinimumHeight(38);
+        QStringLiteral("和桌宠说点什么…  Enter 发送，Shift+Enter 换行；可拖入图片/文本文件"));
+    m_input->setMinimumHeight(36);
     m_input->setMaximumHeight(68);
     m_input->installEventFilter(this);
     connect(m_input, &ChatInputEdit::filesDropped, this, &ChatWindow::handlePaths);
@@ -636,66 +698,79 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
         if (!addImageData(QStringLiteral("粘贴图片.png"), buffer.data(), &error))
             appendNotice(QStringLiteral("⚠ ").append(error));
     });
-    m_send = new QPushButton(QStringLiteral("发送"), composer);
-    m_send->setObjectName(QStringLiteral("chatSend"));
-    m_send->setDefault(true);
-    m_send->setCursor(Qt::PointingHandCursor);
-    m_stop = new QPushButton(QStringLiteral("停止"), composer);
-    m_stop->setObjectName(QStringLiteral("chatStop"));
-    m_stop->setEnabled(false);
-    m_stop->setCursor(Qt::PointingHandCursor);
-    m_micButton = new QPushButton(QStringLiteral("麦克风"), composer);
-    m_micButton->setObjectName(QStringLiteral("chatMicButton"));
-    m_micButton->setCursor(Qt::PointingHandCursor);
-    m_micButton->setToolTip(QStringLiteral("录音 → 语音转写进输入框（不会自动发送）"));
-    m_voiceCancelButton = new QPushButton(QStringLiteral("✕"), composer);
-    m_voiceCancelButton->setObjectName(QStringLiteral("chatVoiceCancelButton"));
-    m_voiceCancelButton->setToolTip(QStringLiteral("停止并丢弃这段录音"));
-    m_voiceCancelButton->setCursor(Qt::PointingHandCursor);
-    m_voiceCancelButton->hide();
-    composerLayout->addWidget(m_input, 1);
-    composerLayout->addWidget(m_voiceCancelButton);
-    composerLayout->addWidget(m_micButton);
-    composerLayout->addWidget(m_send);
-    composerLayout->addWidget(m_stop);
-    composerAreaLayout->addWidget(composer);
+    composerLayout->addWidget(m_input);
 
-    // ---- 工具行：状态 + 图片 + 朗读 ----
-    auto *toolRow = new QHBoxLayout;
-    toolRow->setContentsMargins(20, 0, 20, 10);
-    toolRow->setSpacing(6);
-    m_status = new QLabel(QStringLiteral("空闲"), composerArea);
-    m_status->setObjectName(QStringLiteral("chatNotice"));
-    toolRow->addWidget(m_status, 1);
-    m_retryButton = new QPushButton(QStringLiteral("重试"), composerArea);
+    auto *toolbarRow = new QHBoxLayout;
+    toolbarRow->setContentsMargins(0, 0, 0, 0);
+    toolbarRow->setSpacing(4);
+    m_pickImage = new QPushButton(composer);
+    m_pickImage->setObjectName(QStringLiteral("chatAttachButton"));
+    m_pickImage->setIcon(chatGlyphIcon(QStringLiteral("plus"), QColor(QStringLiteral("#252a32")), 16));
+    m_pickImage->setToolTip(QStringLiteral("添加图片或文本附件"));
+    m_pickImage->setAccessibleName(QStringLiteral("添加附件"));
+    m_pickImage->setCursor(Qt::PointingHandCursor);
+    m_pickImage->setFixedSize(29, 29);
+    // D97：语音输入沿用旧版——麦克风图标按钮放在发送键左侧，录音中变停止方框并
+    // 出现 ✕ 取消；有转写能力（DSH 连接可用）才显示，否则不摆。
+    m_micButton = new QPushButton(composer);
+    m_micButton->setObjectName(QStringLiteral("chatMicButton"));
+    m_micButton->setIcon(chatGlyphIcon(QStringLiteral("mic"), QColor(QStringLiteral("#252a32")), 16));
+    m_micButton->setCursor(Qt::PointingHandCursor);
+    m_micButton->setToolTip(QStringLiteral("语音输入"));
+    m_micButton->setAccessibleName(QStringLiteral("语音输入"));
+    m_micButton->setFixedSize(29, 29);
+    m_micButton->hide();
+    m_voiceCancelButton = new QPushButton(composer);
+    m_voiceCancelButton->setObjectName(QStringLiteral("chatVoiceCancelButton"));
+    m_voiceCancelButton->setIcon(chatGlyphIcon(QStringLiteral("close"), QColor(QStringLiteral("#252a32")), 16));
+    m_voiceCancelButton->setToolTip(QStringLiteral("取消录音"));
+    m_voiceCancelButton->setAccessibleName(QStringLiteral("取消录音"));
+    m_voiceCancelButton->setCursor(Qt::PointingHandCursor);
+    m_voiceCancelButton->setFixedSize(29, 29);
+    m_voiceCancelButton->hide();
+    m_retryButton = new QPushButton(QStringLiteral("重试"), composer);
     m_retryButton->setObjectName(QStringLiteral("chatRetryButton"));
     m_retryButton->setCursor(Qt::PointingHandCursor);
     m_retryButton->setToolTip(QStringLiteral("重发上一条消息"));
     m_retryButton->setVisible(false);
-    m_pickImage = new QPushButton(QStringLiteral("附件…"), composerArea);
-    m_readAloud = new QPushButton(QStringLiteral("朗读"), composerArea);
-    m_readAloud->setToolTip(QStringLiteral("朗读最近一条 AI 回复（不受自动朗读开关影响）"));
-    m_readAloud->setEnabled(false);
-    m_stopRead = new QPushButton(QStringLiteral("停止朗读"), composerArea);
-    m_stopRead->setEnabled(false);
-    m_pinButton = new QPushButton(QStringLiteral("置顶"), composerArea);
-    m_pinButton->setObjectName(QStringLiteral("chatPinButton"));
-    m_pinButton->setCheckable(true);
-    m_followButton = new QPushButton(QStringLiteral("跟随"), composerArea);
-    m_followButton->setObjectName(QStringLiteral("chatFollowButton"));
-    m_followButton->setCheckable(true);
-    m_followButton->setToolTip(QStringLiteral("桌宠移动时对话窗跟随到旁边"));
-    for (QPushButton *button : {m_pickImage, m_readAloud, m_stopRead})
-        button->setObjectName(QStringLiteral("chatToolButton"));
-    m_pickImage->setObjectName(QStringLiteral("chatAttachButton"));
-    m_pickImage->setToolTip(QStringLiteral("添加图片或文本附件"));
-    toolRow->addWidget(m_retryButton);
-    toolRow->addWidget(m_pickImage);
-    toolRow->addWidget(m_readAloud);
-    toolRow->addWidget(m_stopRead);
-    toolRow->addWidget(m_pinButton);
-    toolRow->addWidget(m_followButton);
-    // classic 右下角缩放手柄（旧版 legacy_widgets ChatComposer.grip）。
+    m_composerHint = new QLabel(QStringLiteral("内容会保存到当前角色的本地会话"), composer);
+    m_composerHint->setObjectName(QStringLiteral("chatComposerHint"));
+    m_voiceHintTimer = new QTimer(this);
+    m_voiceHintTimer->setSingleShot(true);
+    connect(m_voiceHintTimer, &QTimer::timeout, this, [this]() {
+        resetComposerHint();
+    });
+    m_send = new QPushButton(composer);
+    m_send->setObjectName(QStringLiteral("chatSend"));
+    m_send->setIcon(chatGlyphIcon(QStringLiteral("send"), QColor(QStringLiteral("#ffffff")), 16));
+    m_send->setToolTip(QStringLiteral("发送"));
+    m_send->setAccessibleName(QStringLiteral("发送"));
+    m_send->setDefault(true);
+    m_send->setCursor(Qt::PointingHandCursor);
+    toolbarRow->addWidget(m_pickImage);
+    toolbarRow->addWidget(m_retryButton);
+    toolbarRow->addWidget(m_composerHint, 1);
+    toolbarRow->addWidget(m_micButton);
+    toolbarRow->addWidget(m_voiceCancelButton);
+    toolbarRow->addWidget(m_send);
+    composerLayout->addLayout(toolbarRow);
+    composer->setMaximumWidth(620);
+    auto *composerRow = new QHBoxLayout;
+    composerRow->setContentsMargins(0, 0, 0, 0);
+    composerRow->setSpacing(0);
+    composerRow->addStretch(1);
+    composerRow->addWidget(composer, 12);
+    composerRow->addStretch(1);
+    composerAreaLayout->addLayout(composerRow);
+
+    // ---- 底部状态行：状态提示 + classic 缩放手柄 ----
+    auto *toolRow = new QHBoxLayout;
+    toolRow->setContentsMargins(20, 0, 20, 0);
+    toolRow->setSpacing(6);
+    m_status = new QLabel(QStringLiteral("空闲"), composerArea);
+    m_status->setObjectName(QStringLiteral("chatNotice"));
+    m_status->setVisible(false);
+    toolRow->addWidget(m_status, 1);
     m_sizeGrip = new QSizeGrip(composerArea);
     m_sizeGrip->setObjectName(QStringLiteral("chatSizeGrip"));
     m_sizeGrip->setFixedSize(16, 16);
@@ -707,24 +782,10 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     connect(m_sessionList, &QListWidget::currentRowChanged, this, [this](int row) {
         activateRow(row, true);
     });
-    // M4-T67：会话右键置顶 / 批量管理（旧版 widgets.py:309, 3358, 3387）。
+    // 会话右键只保留「置顶 / 取消置顶」（改名/删除归 DSH，不提供）。
     m_sessionList->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_sessionList, &QListWidget::customContextMenuRequested,
             this, &ChatWindow::onSessionContextMenu);
-    connect(m_batchManageButton, &QPushButton::toggled,
-            this, &ChatWindow::setMultiSelectMode);
-    connect(m_batchPinButton, &QPushButton::clicked,
-            this, &ChatWindow::pinSelectedSessions);
-    connect(m_batchDeleteButton, &QPushButton::clicked,
-            this, &ChatWindow::deleteSelectedSessions);
-    connect(m_batchExitButton, &QPushButton::clicked, this, [this]() {
-        m_batchManageButton->setChecked(false);
-    });
-    connect(m_sessionList, &QListWidget::itemSelectionChanged, this, [this]() {
-        const bool enabled = m_multiSelectMode && !m_sessionList->selectedItems().isEmpty();
-        m_batchPinButton->setEnabled(enabled);
-        m_batchDeleteButton->setEnabled(enabled);
-    });
     // M4-T44：classic 顶部会话下拉选中 → 映射到 m_sessionList 对应行（下拉 UserRole
     // 存的是列表行号；档名分组头不可选，已排除）。
     connect(m_sessionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -735,29 +796,13 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
                 if (row >= 0 && row < m_sessionList->count())
                     activateRow(row, true);
             });
-    m_activeEntry = QStringLiteral("pet-ai");
-    m_activeSessionId.clear();
-    m_activeKey = QStringLiteral("pet-ai");
-    m_sessionList->setCurrentRow(0);
-
     connect(m_send, &QPushButton::clicked, this, &ChatWindow::submitInput);
-    connect(m_stop, &QPushButton::clicked, this, &ChatWindow::stopRequested);
-    connect(m_readAloud, &QPushButton::clicked, this, &ChatWindow::readAloudRequested);
-    connect(m_stopRead, &QPushButton::clicked, this, &ChatWindow::stopReadRequested);
     connect(m_micButton, &QPushButton::clicked, this, &ChatWindow::micToggleRequested);
     connect(m_voiceCancelButton, &QPushButton::clicked, this,
             &ChatWindow::recordingCancelRequested);
     connect(m_retryButton, &QPushButton::clicked, this, [this]() {
         m_retryButton->hide();
         emit retryRequested();
-    });
-    connect(m_pinButton, &QPushButton::clicked, this, [this](bool checked) {
-        setWindowPinned(checked);
-        emit pinToggled(checked);
-    });
-    connect(m_followButton, &QPushButton::clicked, this, [this](bool checked) {
-        setFollowPet(checked);
-        emit followToggled(checked);
     });
     connect(m_pickImage, &QPushButton::clicked, this, [this]() {
         const QStringList paths = QFileDialog::getOpenFileNames(
@@ -770,6 +815,10 @@ ChatWindow::ChatWindow(const uitheme::Theme &theme, QWidget *parent)
     });
 
     setConnectionState(false, QString(), QString());
+    // 首屏构完后按角色主题刷新头像首字与线条图标颜色（applyTheme 前一次调用时控件尚未建）。
+    applyTheme(m_theme);
+    // 初始不摆任何本地会话：等控制器连上 DSH 后由总览投影填充。
+    setProjectedSessions({}, QStringLiteral("正在连接 DSH…"));
 }
 
 // ── 会话视图（M4-T11R）──────────────────────────────────────────────────
@@ -788,8 +837,11 @@ ChatWindow::SessionView &ChatWindow::sessionView(const QString &entry) {
     view.layout = new QVBoxLayout(view.host);
     view.layout->setContentsMargins(16, 14, 16, 14);
     view.layout->setSpacing(10);
-    view.empty = new QLabel(QStringLiteral("还没有对话记录"), view.host);
+    view.empty = new QLabel(QStringLiteral("有什么可以帮你的吗？\n和桌宠开始一段新的对话"),
+                            view.host);
     view.empty->setObjectName(QStringLiteral("chatEmpty"));
+    view.empty->setAlignment(Qt::AlignCenter);
+    view.empty->setMinimumHeight(240);
     view.empty->setAlignment(Qt::AlignCenter);
     view.layout->addWidget(view.empty, 0, Qt::AlignHCenter);
     view.layout->addStretch(1);
@@ -865,16 +917,19 @@ void ChatWindow::switchSession(const QString &entry) {
             return;
         }
     }
-    // 侧栏没这一项（如识屏回合刚在 DSH 建了 pet-screen 会话）就补占位行（key=entry），
-    // 会话立刻可见；DSH 总览下次打开窗口时仍以投影为准重建。
-    auto *item = new QListWidgetItem(sessionDisplayName(entry), m_sessionList);
-    item->setData(Qt::UserRole, entry);
-    item->setData(Qt::UserRole + 1, QString());
-    item->setData(Qt::UserRole + 2, entry);
-    m_sessionList->setVisible(true);
-    m_sessionEmpty->setVisible(false);
-    activateRow(m_sessionList->count() - 1, true);
-    // 切会话看最新一条（旧版加载历史后 _bottom 口径）。
+    // 侧栏没有这一项时不往列表里造本地占位会话（只同步 DSH 真实会话）：
+    // 记下投递入口与视图键即可，等 DSH 解析/总览回来再补成真实会话行。
+    m_activeEntry = entry;
+    m_activeSessionId.clear();
+    m_activeKey = entry;
+    SessionView &view = sessionView(entry);
+    if (m_sessionStack != nullptr) {
+        if (m_sessionStack->indexOf(view.scrollHost) < 0)
+            m_sessionStack->addWidget(view.scrollHost);
+        m_sessionStack->setCurrentWidget(view.scrollHost);
+    }
+    updateComposerLock();
+    syncSessionCombo();
     QTimer::singleShot(0, this, [this]() { scrollToBottom(true); });
 }
 
@@ -992,6 +1047,17 @@ void ChatWindow::setProjectedSessions(const QList<ProjectedSession> &sessions,
 
     const QString previousKey = m_activeKey;
     const QString previousEntry = m_activeEntry;
+    if (!sessions.isEmpty()) {
+        // 有真实会话了：把空态占位视图撤掉，避免残留在会话栈里。
+        auto emptyView = m_views.find(QString());
+        if (emptyView != m_views.end()) {
+            if (m_sessionStack != nullptr && emptyView->scrollHost != nullptr) {
+                m_sessionStack->removeWidget(emptyView->scrollHost);
+                emptyView->scrollHost->deleteLater();
+            }
+            m_views.erase(emptyView);
+        }
+    }
     m_sessionList->blockSignals(true);
     m_sessionList->clear();
     int preferredRow = -1;
@@ -1040,9 +1106,27 @@ void ChatWindow::setProjectedSessions(const QList<ProjectedSession> &sessions,
         m_activeEntry.clear();
         m_activeSessionId.clear();
         m_activeKey.clear();
-        m_sessionEmpty->setText(emptyHint.isEmpty()
-                                    ? QStringLiteral("DSH 里还没有会话")
-                                    : emptyHint);
+        const QString hint = emptyHint.isEmpty() ? QStringLiteral("DSH 里还没有会话")
+                                                 : emptyHint;
+        m_sessionEmpty->setText(hint);
+        // 未连接 / 拉取失败 / 正在连接：不展示任何旧对话，清掉所有会话视图，
+        // 主区也只留空态说明（旧版 _show_dsh_unavailable 口径）。
+        if (m_sessionStack != nullptr) {
+            for (SessionView &view : m_views) {
+                if (view.scrollHost != nullptr) {
+                    m_sessionStack->removeWidget(view.scrollHost);
+                    view.scrollHost->deleteLater();
+                }
+            }
+            m_views.clear();
+        }
+        SessionView &placeholder = sessionView(QString());
+        placeholder.empty->setText(hint);
+        placeholder.empty->setVisible(true);
+        if (m_sessionStack != nullptr) {
+            m_sessionStack->addWidget(placeholder.scrollHost);
+            m_sessionStack->setCurrentWidget(placeholder.scrollHost);
+        }
         updateComposerLock();
         syncSessionCombo();
         return;
@@ -1100,12 +1184,17 @@ QWidget *ChatWindow::makeBubbleActions(QWidget *parent, const QString &rawText,
     });
     layout->addWidget(copyBtn);
     if (!userSide) {
-        auto *speakBtn = new QPushButton(QStringLiteral("朗读"), actions);
+        auto *speakBtn = new QPushButton(actions);
         speakBtn->setObjectName(QStringLiteral("message-speak-button"));
+        speakBtn->setIcon(chatGlyphIcon(QStringLiteral("volume"),
+                                        QColor(QStringLiteral("#4b5563")), 16));
+        speakBtn->setIconSize(QSize(16, 16));
+        speakBtn->setFixedSize(26, 26);
         speakBtn->setFlat(true);
         speakBtn->setCheckable(true);
         speakBtn->setVisible(m_speakAvailable);
-        speakBtn->setToolTip(QStringLiteral("朗读这条回复，再点停止"));
+        speakBtn->setToolTip(QStringLiteral("朗读这条回复"));
+        speakBtn->setAccessibleName(QStringLiteral("朗读这条回复"));
         speakBtn->setProperty("bubbleText", rawText);
         connect(speakBtn, &QPushButton::clicked, this, [this]() {
             if (auto *btn = qobject_cast<QPushButton *>(sender()))
@@ -1291,15 +1380,64 @@ void ChatWindow::clearSessionContext() {
     m_sessionLabel->setVisible(false);
 }
 
+void ChatWindow::setCharacterName(const QString &name) {
+    m_characterName = name.trimmed();
+    applyCharacterName();
+}
+
+void ChatWindow::applyCharacterName() {
+    // 左上角品牌名 = 角色显示名（别名 > 素材名，随改名/切换角色即时变化）；
+    // 名称前不再摆圆形姓氏徽章。
+    QString shown = m_characterName.trimmed();
+    if (shown.isEmpty())
+        shown = m_theme.displayName.trimmed();
+    if (shown.isEmpty())
+        shown = QStringLiteral("桌宠");
+    if (auto *brand = findChild<QLabel *>(QStringLiteral("chatBrand")))
+        brand->setText(shown + QStringLiteral(" AI"));
+}
+
 void ChatWindow::applyTheme(const uitheme::Theme &theme) {
     m_theme = theme;
     applyStyle();
-    if (m_titleLabel != nullptr)
-        m_titleLabel->setText(m_theme.displayName + QStringLiteral(" · AI 对话"));
-    if (m_input != nullptr)
+    const uitheme::ThemePalette pal = uitheme::paletteForTheme(theme);
+    applyCharacterName();
+    // 线条图标随角色主题换色：主操作沿用强调色，其余控件用主题墨色。
+    const QColor ink(pal.ink);
+    const QColor accent(pal.accentStrong);
+    if (auto *newButton = findChild<QPushButton *>(QStringLiteral("chatSidebarNewButton")))
+        newButton->setIcon(chatGlyphIcon(QStringLiteral("plus"), accent, 16));
+    if (m_pickImage != nullptr)
+        m_pickImage->setIcon(chatGlyphIcon(QStringLiteral("plus"), ink, 16));
+    for (const QPointer<QPushButton> &speakBtn : m_bubbleSpeakButtons) {
+        if (speakBtn != nullptr) {
+            const bool active = speakBtn->isChecked();
+            speakBtn->setIcon(chatGlyphIcon(
+                active ? QStringLiteral("volume_off") : QStringLiteral("volume"),
+                active ? accent : ink, 16));
+        }
+    }
+    if (m_sidebarToggle != nullptr)
+        m_sidebarToggle->setIcon(chatGlyphIcon(QStringLiteral("sidebar"), ink, 16));
+    if (m_pinButton != nullptr)
+        m_pinButton->setIcon(chatGlyphIcon(QStringLiteral("pin"), ink, 16));
+    if (auto *minButton = findChild<QPushButton *>(QStringLiteral("window-minimize-button")))
+        minButton->setIcon(chatGlyphIcon(QStringLiteral("minimize"), ink, 16));
+    if (auto *closeButton = findChild<QPushButton *>(QStringLiteral("window-close-button")))
+        closeButton->setIcon(chatGlyphIcon(QStringLiteral("close"), ink, 16));
+    if (m_send != nullptr)
+        m_send->setIcon(chatGlyphIcon(QStringLiteral("send"), QColor(QStringLiteral("#ffffff")), 16));
+    if (m_micButton != nullptr) {
+        const bool rec = m_micButton->property("recording").toBool();
+        m_micButton->setIcon(chatGlyphIcon(rec ? QStringLiteral("stop") : QStringLiteral("mic"),
+                                           rec ? QColor(QStringLiteral("#ffffff")) : ink, 16));
+    }
+    if (m_voiceCancelButton != nullptr)
+        m_voiceCancelButton->setIcon(chatGlyphIcon(QStringLiteral("close"), ink, 16));
+    if (m_input != nullptr && m_input->placeholderText().isEmpty()) {
         m_input->setPlaceholderText(
-            QStringLiteral("对%1说点什么…  Enter 发送，Shift+Enter 换行；可拖入图片/文本文件")
-                .arg(m_theme.displayName));
+            QStringLiteral("和桌宠说点什么…  Enter 发送，Shift+Enter 换行；可拖入图片/文本文件"));
+    }
 }
 
 void ChatWindow::setBackground(const chatbg::Background &background, int cardOpacity) {
@@ -1318,15 +1456,16 @@ void ChatWindow::setBackground(const chatbg::Background &background, int cardOpa
 
 void ChatWindow::applyStyle() {
     // 二次元底座 + 气泡窗专属样式；有背景图时追加旧版明/暗面板叠加层 QSS。
-    QString qss = uitheme::dialogStyleSheet(m_theme) + uitheme::chatStyleSheet(m_theme);
+    QString qss = uitheme::chatStyleSheet(m_theme);
     if (m_uiStyle == QLatin1String("classic")) {
         // 经典手机式（旧版 legacy_widgets.ChatWindow）：紧凑内边距 + 头部会话下拉。
+        const uitheme::ThemePalette pal = uitheme::paletteForTheme(m_theme);
         qss += QStringLiteral(
-            "QComboBox#chatSessionCombo { background: #ffffff; border: 1px solid #dfe3e9;"
-            "    border-radius: 8px; padding: 3px 8px; color: #343a44; font-size: 12px; }"
-            "QComboBox#chatSessionCombo:focus { border: 1px solid %1; }"
-            "QFrame#chatHeader { border-bottom: 1px solid #edf0f5; }")
-            .arg(m_theme.accent);
+                   "QComboBox#chatSessionCombo { background: #ffffff; border: 1px solid %2;"
+                   "    border-radius: 8px; padding: 3px 8px; color: %3; font-size: 12px; }"
+                   "QComboBox#chatSessionCombo:focus { border: 1px solid %1; }"
+                   "QFrame#chatHeader { border-bottom: 1px solid %4; }")
+                   .arg(pal.accentStrong, pal.border, pal.ink, pal.borderSoft);
     }
     if (m_bgSource.isNull() == false)
         qss += uitheme::chatBackgroundOverlayStyleSheet(
@@ -1359,9 +1498,9 @@ void ChatWindow::setUiStyle(const QString &style) {
         setMaximumSize(560, 980);
         resize(430, 780);
     } else {
-        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
-        setMinimumSize(560, 440);
-        resize(700, 700);
+        setMaximumSize(1600, 1200);
+        setMinimumSize(560, 480);
+        resize(960, 700);
     }
     syncSessionCombo();
     if (changed || classic)
@@ -1411,9 +1550,16 @@ void ChatWindow::paintEvent(QPaintEvent *event) {
         QDialog::paintEvent(event);
         return;
     }
-    // 整窗自绘背景：白底 + 缩放图（按 opacity/取景框）+ 主题纱罩。
+    // 整窗自绘背景：只画在圆角壳内（旧版按 phone_shell.geometry() 裁圆角），
+    // 壳外 10px 边距保持透明，透出桌面。
     QPainter painter(this);
-    chatbg::paintBackground(painter, QRectF(rect()), m_bgSource, m_background, m_bgCache);
+    QRectF target(rect());
+    qreal radius = 0.0;
+    if (QWidget *shell = findChild<QWidget *>(QStringLiteral("chatShell"))) {
+        target = QRectF(shell->geometry());
+        radius = 14.0;
+    }
+    chatbg::paintBackground(painter, target, m_bgSource, m_background, m_bgCache, radius);
 }
 
 void ChatWindow::clearTranscript() {
@@ -1442,24 +1588,8 @@ void ChatWindow::clearTranscript() {
     view.empty->setVisible(true);
 }
 
-void ChatWindow::updateReadButtons() {
-    if (m_readAloud == nullptr || m_stopRead == nullptr)
-        return;
-    m_readAloud->setEnabled(!m_reading && !m_lastAssistantText.trimmed().isEmpty());
-    m_stopRead->setEnabled(m_reading);
-}
-
 void ChatWindow::setReadingState(bool reading) {
     m_reading = reading;
-    updateReadButtons();
-}
-
-bool ChatWindow::readAloudEnabled() const {
-    return m_readAloud != nullptr && m_readAloud->isEnabled();
-}
-
-bool ChatWindow::stopReadEnabled() const {
-    return m_stopRead != nullptr && m_stopRead->isEnabled();
 }
 
 void ChatWindow::appendUserMessage(const QString &text, const QList<QImage> &images) {
@@ -1485,10 +1615,9 @@ void ChatWindow::appendAssistantMessage(const QString &text) {
     m_streamingViewKey.clear();
     m_streamingText.clear();
     m_lastAssistantText = text;
-    updateReadButtons();
-    // 转写行固定「鲸鱼娘：」前缀（测试契约与旧版口径一致）；气泡署名用角色名。
+    // 转写行固定「桌宠：」前缀（测试契约与旧版口径一致）；气泡署名用角色名。
     addBubble(sessionView(m_activeKey), m_theme.displayName, assistantBodyHtml(text), text,
-              QStringLiteral("鲸鱼娘：") + text, false);
+              QStringLiteral("桌宠：") + text, false);
 }
 
 void ChatWindow::appendHistory(const QList<dsh::HistoryRow> &rows) {
@@ -1562,7 +1691,7 @@ void ChatWindow::prependHistory(const QString &entry, const QList<dsh::HistoryRo
             ? makeBubbleRow(view, QString(), bubbleBodyHtml(row.text), row.text,
                             QStringLiteral("你：") + row.text, true)
             : makeBubbleRow(view, m_theme.displayName, assistantBodyHtml(row.text), row.text,
-                            QStringLiteral("鲸鱼娘：") + row.text, false);
+                            QStringLiteral("桌宠：") + row.text, false);
         view.layout->insertWidget(insertAt + inserted, rowWidget);
         ++inserted;
     }
@@ -1598,6 +1727,7 @@ void ChatWindow::showOfflineFallback(const QString &message) {
                 .arg(message),
             QStringLiteral("#cf222e"));
         m_status->setText(QStringLiteral("离线缓存"));
+        m_status->setVisible(true);
     } else {
         showError(message);
     }
@@ -1609,7 +1739,6 @@ void ChatWindow::beginAssistantReply() {
     m_followOutput = true;
     m_streamingText.clear();
     m_lastAssistantText.clear();
-    updateReadButtons();
     SessionView &view = sessionView(m_activeKey);
     auto *column = new QWidget(view.host);
     auto *layout = new QVBoxLayout(column);
@@ -1647,7 +1776,7 @@ void ChatWindow::beginAssistantReply() {
     m_streamingBubble->setOpenExternalLinks(true);
     m_streamingBubble->setMaximumWidth(460);
     m_streamingBubble->setText(QStringLiteral("…"));
-    m_streamingBubble->setProperty("transcriptRow", QStringLiteral("鲸鱼娘："));
+    m_streamingBubble->setProperty("transcriptRow", QStringLiteral("桌宠："));
     layout->addWidget(m_streamingBubble);
     // D97：流式期间动作行隐藏，回合结束后亮出复制/朗读（同旧版 MessageBubble.tools）。
     m_streamingActions = makeBubbleActions(column, QString(), false);
@@ -1699,7 +1828,7 @@ void ChatWindow::renderStreamingBubble(bool force) {
         m_streamingBubble->heightForWidth(m_streamingBubble->width());
     m_streamRenderCostMs = double(cost.nsecsElapsed()) / 1000000.0;
     m_streamingBubble->setProperty("transcriptRow",
-                                   QStringLiteral("鲸鱼娘：") + m_streamingText);
+                                   QStringLiteral("桌宠：") + m_streamingText);
 }
 
 void ChatWindow::onStreamRenderTimeout() {
@@ -1802,7 +1931,12 @@ void ChatWindow::setSpeakingBubbleText(const QString &text) {
         const bool active = !text.isEmpty() &&
                             btn->property("bubbleText").toString() == text;
         btn->setChecked(active);
-        btn->setText(active ? QStringLiteral("停止朗读") : QStringLiteral("朗读"));
+        const QString tip = active ? QStringLiteral("停止朗读") : QStringLiteral("朗读这条回复");
+        btn->setIcon(chatGlyphIcon(active ? QStringLiteral("volume_off") : QStringLiteral("volume"),
+                                   active ? QColor(QStringLiteral("#326de6"))
+                                          : QColor(QStringLiteral("#4b5563")), 16));
+        btn->setToolTip(tip);
+        btn->setAccessibleName(tip);
     }
 }
 
@@ -1815,7 +1949,7 @@ void ChatWindow::completeAssistantReply(const QString &reason, const QString &fi
         if (m_streamingText.trimmed().isEmpty()) {
             m_streamingBubble->setText(QStringLiteral("（这轮没有返回内容）"));
             m_streamingBubble->setProperty("transcriptRow",
-                                           QStringLiteral("鲸鱼娘：（这轮没有返回内容）"));
+                                           QStringLiteral("桌宠：（这轮没有返回内容）"));
         }
     }
     m_streamingActivityToggle = nullptr;
@@ -1841,7 +1975,6 @@ void ChatWindow::completeAssistantReply(const QString &reason, const QString &fi
     }
     if (hadBubble || !finalText.isEmpty())
         m_lastAssistantText = m_streamingText;
-    updateReadButtons();  // 流式结束：按最终 lastAssistantText 刷新「朗读」可用性
     if (m_streamingMeta != nullptr)
         m_streamingMeta->setText(m_theme.displayName);
     m_streamingMeta = nullptr;
@@ -1905,7 +2038,7 @@ void ChatWindow::showError(const QString &message) {
             m_streamingMeta->setText(m_theme.displayName);
         m_streamingBubble->setText(QStringLiteral("请求失败：") + message.toHtmlEscaped());
         m_streamingBubble->setProperty("transcriptRow",
-                                       QStringLiteral("鲸鱼娘：请求失败：") + message);
+                                       QStringLiteral("桌宠：请求失败：") + message);
         if (m_streamingActions != nullptr) {
             m_streamingActions->deleteLater();
             m_streamingActions = nullptr;
@@ -1924,6 +2057,7 @@ void ChatWindow::showError(const QString &message) {
     m_streamingText.clear();
     setSpeakingBubbleText(QString());
     m_status->setText(QStringLiteral("出错"));
+    m_status->setVisible(true);
     if (m_retryButton != nullptr)
         m_retryButton->setVisible(true);
 }
@@ -2013,30 +2147,70 @@ void ChatWindow::updateFollowPosition() {
     positionNearPet(m_petVisibleRect, m_petAvailable);
 }
 
+void ChatWindow::setVoiceAvailable(bool available) {
+    if (m_micButton == nullptr)
+        return;
+    m_micButton->setVisible(available);
+    if (!available && m_voiceCancelButton != nullptr)
+        m_voiceCancelButton->hide();
+}
+
 void ChatWindow::setRecording(bool recording, bool transcribing) {
     if (m_micButton == nullptr)
         return;
-    m_micButton->setText(recording ? QStringLiteral("结束录音")
-                                   : (transcribing ? QStringLiteral("识别中…")
-                                                   : QStringLiteral("麦克风")));
+    const uitheme::ThemePalette pal = uitheme::paletteForTheme(m_theme);
+    const QColor ink(pal.inkSoft);
+    m_micButton->setIcon(chatGlyphIcon(recording ? QStringLiteral("stop") : QStringLiteral("mic"),
+                                       recording ? QColor(QStringLiteral("#ffffff")) : ink, 16));
+    m_micButton->setToolTip(recording ? QStringLiteral("结束并转写")
+                                      : QStringLiteral("语音输入"));
+    m_micButton->setAccessibleName(m_micButton->toolTip());
     m_micButton->setProperty("recording", recording);
+    m_micButton->style()->unpolish(m_micButton);
+    m_micButton->style()->polish(m_micButton);
     m_micButton->setEnabled(!transcribing && (recording || !m_busy));
     if (m_voiceCancelButton != nullptr) {
         m_voiceCancelButton->setVisible(recording);
         m_voiceCancelButton->setEnabled(recording);
     }
+    if (m_voiceHintTimer != nullptr)
+        m_voiceHintTimer->stop();
+    if (m_composerHint != nullptr) {
+        if (recording)
+            m_composerHint->setText(QStringLiteral("正在录音… 点麦克风结束并转写，✕ 取消"));
+        else if (transcribing)
+            m_composerHint->setText(QStringLiteral("识别中…"));
+        else
+            resetComposerHint();
+    }
+}
+
+void ChatWindow::resetComposerHint() {
+    if (m_composerHint != nullptr)
+        m_composerHint->setText(QStringLiteral("内容会保存到当前角色的本地会话"));
+}
+
+void ChatWindow::showVoiceStatus(const QString &message, int restoreMs) {
+    if (m_composerHint == nullptr || message.trimmed().isEmpty())
+        return;
+    if (m_voiceHintTimer != nullptr)
+        m_voiceHintTimer->stop();
+    m_composerHint->setText(message);
+    if (m_voiceHintTimer != nullptr && restoreMs > 0)
+        m_voiceHintTimer->start(restoreMs);
 }
 
 void ChatWindow::showStatus(const QString &message) {
     m_status->setText(message);
+    m_status->setVisible(!message.trimmed().isEmpty());
 }
 
 void ChatWindow::setBusy(bool busy) {
     m_busy = busy;
     if (busy && m_retryButton != nullptr)
         m_retryButton->hide();
-    m_stop->setEnabled(busy);
     m_status->setText(busy ? QStringLiteral("正在回复…") : QStringLiteral("空闲"));
+    m_status->setVisible(busy);
     updateComposerLock();
     if (!busy)
         m_input->setFocus();
@@ -2044,11 +2218,11 @@ void ChatWindow::setBusy(bool busy) {
 
 void ChatWindow::updateComposerLock() {
     // M4-T39 对齐旧版 D103 修正：可聊性不按入口区分——点开哪条会话都能接着聊，
-    // 消息发进那条会话本身（不再只锁 pet-ai；无会话/空投影才禁用）。
+    // 消息发进那条会话本身；没有 DSH 会话时发送按钮置灰，但输入框仍可先打字。
     const bool enabled = !m_busy && !m_activeKey.isEmpty();
     m_send->setEnabled(enabled);
-    m_input->setEnabled(enabled);
-    m_pickImage->setEnabled(enabled);
+    m_input->setEnabled(!m_busy);
+    m_pickImage->setEnabled(!m_busy);
     if (m_micButton != nullptr && m_micButton->property("recording").toBool() == false)
         m_micButton->setEnabled(!m_busy);
 }
@@ -2511,31 +2685,23 @@ void ChatWindow::onSessionContextMenu(const QPoint &pos) {
     const QString sessionId = item->data(Qt::UserRole + 1).toString();
     if (entry.isEmpty())
         return;  // 分组头没有右键菜单
-    // 4.4.197（B12，旧版 widgets.py::SessionRow._show_menu）：重命名 / 置顶 / 删除。
-    // DSH 投影下会话归 DSH 按档管理：改名/删除不能本地生效，但入口保留、点击给出
-    // 可见提示（旧版 _session_action 口径），绝不静默。
+    // 会话归 DSH 管理：右键只保留本地置顶开关，不提供重命名 / 删除。
+    if (sessionId.isEmpty())
+        return;
     QMenu menu(this);
-    QAction *renameAct = menu.addAction(QStringLiteral("重命名"));
     const bool pinned = m_pinnedSessions.contains(sessionId);
     QAction *pinAct = menu.addAction(pinned ? QStringLiteral("取消置顶")
                                             : QStringLiteral("置顶 / 取消置顶"));
-    QAction *deleteAct = menu.addAction(QStringLiteral("删除"));
-    if (sessionId.isEmpty()) {
-        const QString tip = QStringLiteral("DSH 会话加载后才能操作");
-        for (QAction *act : {renameAct, pinAct, deleteAct}) {
-            act->setEnabled(false);
-            act->setToolTip(tip);
-        }
-    }
     QAction *chosen = menu.exec(m_sessionList->viewport()->mapToGlobal(pos));
-    if (chosen == pinAct) {
+    if (chosen == pinAct)
         togglePinForRow(m_sessionList->row(item));
-    } else if (chosen == renameAct || chosen == deleteAct) {
-        showStatus(QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
-    }
 }
 
 void ChatWindow::setMultiSelectMode(bool on) {
+    if (m_batchManageButton == nullptr || m_batchBar == nullptr) {
+        m_multiSelectMode = false;
+        return;
+    }
     m_multiSelectMode = on;
     m_batchManageButton->blockSignals(true);
     m_batchManageButton->setChecked(on);

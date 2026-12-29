@@ -17,7 +17,7 @@
 namespace pet {
 
 struct MenuAppearance {
-    QString theme = QStringLiteral("theme");  ///< theme / system / light / dark
+    QString theme = QStringLiteral("theme");  ///< theme（跟随角色主题，默认）/ system / light / dark
     QString density = QStringLiteral("standard");  ///< compact / standard / spacious
     int cornerRadius = 10;                         ///< 6..18（R79：默认收紧，菜单更紧凑）
     QString uiFont = QStringLiteral("system");     ///< "system" 或字体族名

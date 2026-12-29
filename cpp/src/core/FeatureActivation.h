@@ -5,7 +5,8 @@
 /// - 配置块 `feature_activation: {"version": 1, "enabled": [...]}`：
 ///   新装默认纯核心（空集）、升级继承 MIGRATION_BASELINE、损坏保留原数据并按全基线运行；
 ///   快照保存**归一化后的用户选择原样**（M4-T95：不加 pinned、不替用户补齐前置）；
-/// - 进程级快照 `decide_and_freeze` 一次，之后 `isActive` 只读快照（重启生效），
+/// - 进程级快照 `decide_and_freeze` 启动时判定一次，保存设置/外部配置热重载时
+///   经 `updateSnapshotFromConfig` 原地更新，`isActive` 立即反映新配置（无需重启），
 ///   未冻结时（测试/工具）恒 true；pinned 与不在清单中的 id 恒 true；
 ///   可停用模块 = 快照里有 ∧ 硬依赖全满足（旧版 `features.py::resolve_dependencies`
 ///   的 `active` 口径：缺前置进 blocked 不可用，**启用 A 不等于替用户启用 B**）。
@@ -61,6 +62,11 @@ QStringList resolveDependencies(const QStringList &enabled);
 QStringList decideAndFreeze(const QString &dataDir, const QJsonValue &raw);
 /// 本次运行冻结的启用集合；未冻结返回 false（测试/工具/独立设置进程）。
 bool snapshot(QStringList *out);
+/// 运行期热更新快照（保存设置 / 外部配置重载后调用）：按配置块重新解算启用集，
+/// 使 `isActive` 与各运行门控立即生效，无需重启桌宠。未冻结时不做任何事返回 false。
+/// 配置块缺失（null/undefined）保持当前快照；损坏值按保守基线（与启动判定一致）。
+/// 返回快照是否发生变化。
+bool updateSnapshotFromConfig(const QJsonValue &rawActivation);
 /// 给独立设置进程透传本次冻结快照的环境变量值（逗号分隔排序）；未冻结返回 false。
 /// 冻结为空集时返回 true 并写占位串 `__pure_core__`（Windows 环境变量不支持空值，
 /// 与「未设置」仍可区分；解析端把未知占位当空集）。

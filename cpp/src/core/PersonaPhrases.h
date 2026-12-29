@@ -2,7 +2,7 @@
 
 /// 表达风格台词渲染（M4-T22，移植自旧版 `pet/persona_phrases.py`）。
 ///
-/// - 内置两种风格 `legacy`（默认）/`whale_maid`（鲸鱼娘女仆模式）的文案外置在
+/// - 内置两种风格 `legacy`（默认）/`whale_maid`（桌宠女仆模式）的文案外置在
 ///   旧版 `pet/persona_presets/*.json`（嵌入 `PersonaPresetData.cpp`）；
 /// - `custom` 模式的台词来自用户配置 `dialogue_phrases`（统一预设双层
 ///   `{global: {event: [...]}, agents: {agentKey: {event: [...]}}}`，兼容旧扁平

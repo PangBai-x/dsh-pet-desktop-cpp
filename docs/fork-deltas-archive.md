@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 415 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 416 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -428,6 +428,7 @@
 | R79 / 12-30 · 五项用户需求一轮落地（4.5.6）——彩蛋入口改名、配图/头像按角色包隔离、托盘图标跟随角色、菜单尺寸收紧（另含 dafeiyu 2.0.0 生效判定） | 2026-12-30 | R79 彩蛋/气泡配图按角色包隔离、托盘图标随角色与菜单收紧（4.5.6） | — |
 | R80 / 12-30 · 四项用户需求一轮落地（4.5.7）——菜单旧标题迁移、dafeiyu 系共用 big_blue_fat_fish、配图文件夹分类（big_blue_fat_fish / xiaoke / other / General）、xiaoke 多尺寸托盘图标 | 2026-12-30 | R80 配图池文件夹分类、旧配置迁移与 xiaoke 多尺寸托盘图标（4.5.7） | — |
 | R81 / 12-30 · 两项用户需求一轮落地（4.5.8）——dafeiyu 系配图池目录 big_blue_fat_fish 改名 dafeiyu、xiaoke 图标重抠透明背景 | 2026-12-30 | R81 配图池目录改名 dafeiyu 与 xiaoke 透明托盘图标（4.5.8） | — |
+| R82 / 12-30 · 四项用户反馈一轮落地（4.5.9）——去掉左上角圆形姓氏徽标、附件改加号图标、删除麦克风左侧「停止」按钮、诊断并修复 xiaoke 提起时头顶缺失（另按用户口径把每条回复的朗读文字按钮改成旧版喇叭图标） | 2026-12-30 | R82 对话窗 UI 收口与 xiaoke 拖拽头顶不裁（4.5.9） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3491,6 +3492,18 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **② xiaoke 图标透明化（根因 + 修复）**：R80 生成的 `assets/xiaoke/icon.ico` 来源是 `assets/characters/xiaoke/artwork/小克-Q版高清原图.png`——RGB 绿幕图（角点约 RGB(22,240,26)），所以图标带绿色底；真正透明的是 `pack_previews/xiaoke.png`（16:9 预览，所以旧版显得小）。本轮用抠绿算法把原图转成透明 RGBA 覆盖 `assets/xiaoke/小克-Q版高清原图.png`（`gd = g - max(r,b)`，`alpha = clip(1 - gd/55, 0, 1)`，`g2 = min(g, max(r,b))` 压绿溢色，bbox (107,52,1163,1200)，1254×1254，1,357,020 B），再由透明原图重新生成 16–256 十档透明 `assets/xiaoke/icon.ico`（169,849 B，64px 帧 alpha 极值 (0,255)）；白底/深底预览无绿边。`PetWindow::refreshTrayIcon` 候选序已优先角色池 `icon.ico|png`，无需再改尺寸（多尺寸 ico 由系统按 DPI 取合适档，同时解决「太小」与「绿底」）。
 - **测试与验证**：`test_core` 池名/头像/设置页默认断言改 `dafeiyu`，新增 `characterImageDirs("assets/dafeiyu", …)` 按默认值分流、`characterAvatarPath("assets/dafeiyu/ojingjing.jpg", …, xiaoke)` 不借 dafeiyu 头像；删除旧目录迁移断言；版本四处同步 `4.5.8`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）。全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；部署目录 `assets/dafeiyu/` 与透明 `assets/xiaoke/` 已同步；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：`assets/other`、`assets/General` 仍只有说明文件（无图片）；改前启动的旧桌宠进程需退出重开才会加载新 exe 与新目录；xiaoke 托盘图标的最终观感待真机确认。
+
+### ▌R82 · 对话窗 UI 收口与 xiaoke 拖拽头顶不裁（4.5.9）
+
+**R82 / 2026-12-30 追加：四项用户反馈一轮落地（4.5.9）——去掉左上角圆形姓氏徽标、附件改加号图标、删除麦克风左侧「停止」按钮、诊断并修复 xiaoke 提起时头顶缺失（另按用户口径把每条回复的朗读文字按钮改成旧版喇叭图标）**。用户口径（2026-12-30）：「1、ai对话左上角名字前面不要带圈的姓 2、对话添加附件改成加号按钮，不需要文字 3、麦克风左边的停止是干什么的，好像没用删了吧（补充：停止只有文字，好像目前来看没有可点击，不是按钮）4、xiaoke角色鼠标提起来时，头顶有缺失，是素材问题还是窗口大小问题」；对每条回复朗读按钮的补充口径：「应该是每条回复的下面有一个朗读的喇叭按钮，和旧版那样」：
+
+- **① 去掉圆形姓氏徽标**：`ChatWindow` 品牌行删掉 `chatAvatar` 标签（`applyCharacterName` 不再取名字首字），`UiTheme` 两套样式移除 `QLabel#chatAvatar` 规则；`test_m3b` 改为断言不存在 `chatAvatar`。左上角只保留角色显示名 +「 AI」。
+- **② 附件改加号图标按钮**：`m_pickImage` 去掉「附件…」文字，改 29×29 圆形图标按钮（`chatGlyphIcon("plus")`），`applyTheme` 随角色主题换墨色，`UiTheme` 与麦克风按钮统一尺寸/悬停；`test_core` 断言无文字、图标非空、accessibleName「添加附件」。
+- **③ 删除「停止」按钮**：查明它是 AI 生成中途的 `cancelStream` 中止按钮（忙时才可点，空闲时 QSS 透明底灰字，看起来像不可点的普通文字），按用户口径整颗删除——移除 `m_stop`、`ChatWindow::stopRequested` 信号、`AppController` 到 `DshClient::cancelStream` 的连线、`UiTheme#chatStop` 样式与对应测试；其余中止入口（关窗/切会话/快捷对话）保留。
+- **④ 每条回复朗读按钮改喇叭图标**：承接对话窗在途 D97 对齐，`makeBubbleActions` 的「朗读」文字按钮改为 26×26 喇叭图标（`chatGlyphPixmap` 新增 `volume` / `volume_off` 线条图标），朗读中切「喇叭+叉」+ 提示「停止朗读」，`applyTheme` 同步换色；`test_core` / `test_m3b` 断言改查图标与 tooltip。
+- **⑤ xiaoke 提起时头顶缺失（诊断 + 修复）**：逐帧核验活动包 `1.0.0-base-640x360` 的 175 帧 `拖拽悬空_临时版_原片头发出框.webp`，可见边界 `(195,94,441,330)`、顶部行无实色，白底/深底均完整 — **素材本身没问题**；manifest `body_box` 为 `[216,104,424,330]`（待机口径），拖拽动作头顶比 body_box 高 10 画布像素，贴屏幕上沿时 `placement::placeByBody` 按 body_box 钳制把窗口留在屏内、差额走 `drawDelta`，导致头顶约 10 画布像素（0.72 缩放下 ≈7px）被屏幕上沿裁掉 — **属窗口贴边钳制口径问题**。新增 `PetWindow::bodyWindowLocalRectForClamp()`：拖拽/抛掷时贴边钳制用「身体框 ∪ 当前帧 alpha≥16 可见轮廓」，静止落位仍按 body_box 保持身体贴四边。
+- **提交范围与验证**：本轮 UI 三项直接依赖此前工作区在途的对话窗 D97 对齐改动（圆形徽标/麦克风按钮/停止按钮均由其引入），按用户口径（每条回复下要旧版喇叭图标按钮）与在途改动一并提交。全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **315 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.9`（`pet/__init__.py`、`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言）；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：xiaoke 提到屏幕上沿后头顶是否完全不裁需真机肉眼确认；旧桌宠进程需退出重开才会加载新 exe。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

@@ -116,6 +116,7 @@ void ScreenAskDialog::buildUi() {
     row->addWidget(m_sendButton);
     layout->addLayout(row);
 
+    const uitheme::ThemePalette pal = uitheme::paletteForTheme(m_theme);
     setStyleSheet(QStringLiteral(
         "QFrame#screenAskDialog { background: transparent; border: none; }"
         "QLabel#screenAskTitle { color: %2; font-size: 14px; font-weight: 700;"
@@ -150,8 +151,8 @@ void ScreenAskDialog::buildUi() {
         "QPushButton#screenAskClose { background: transparent; border: none;"
         "    color: #8a8f99; font-size: 15px; padding: 0; }"
         "QPushButton#screenAskClose:hover { color: #22252b; }"
-    ).arg(m_theme.accent, m_theme.accentDark, m_theme.accentSoft,
-          QStringLiteral("#dfe4ee")));
+    ).arg(pal.accentStrong, pal.accentHover, pal.accentSoft,
+          pal.border));
 }
 
 bool ScreenAskDialog::startWithImage(const QImage &image, const QString &contextText,

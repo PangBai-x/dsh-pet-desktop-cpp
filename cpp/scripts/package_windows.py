@@ -208,6 +208,14 @@ def step_assets() -> None:
         got = sum(f.stat().st_size for f in chat_assets.rglob("*") if f.is_file())
         print(f"[package] 对话背景壁纸随包：chat（{got / (1 << 20):.1f} MB）")
     # 彩蛋图片池（4.4.103）：「厉害了我的鲸」与自言自语/点击配图共用
+    # 可下载角色包的预览缩略图（「角色与素材」页卡片展示）。
+    previews = REPO_ROOT / "assets" / "pack_previews"
+    if previews.is_dir():
+        dst = assets_root / "pack_previews"
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(previews, dst)
+        print(f"[package] 角色包预览图 → {dst}")
     # assets/dafeiyu（dafeiyu 系配图池）。
     easter = REPO_ROOT / "assets" / "dafeiyu"
     if easter.is_dir():

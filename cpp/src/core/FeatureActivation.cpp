@@ -298,6 +298,31 @@ QStringList decideAndFreeze(const QString &dataDir, const QJsonValue &raw)
     return g_snapshot;
 }
 
+bool updateSnapshotFromConfig(const QJsonValue &rawActivation)
+{
+    if (!g_frozen)
+        return false;
+    QStringList next;
+    if (rawActivation.isObject()) {
+        const QJsonObject obj = rawActivation.toObject();
+        if (obj.value(QStringLiteral("version")).toInt(-1) == g_version
+            && obj.value(QStringLiteral("enabled")).isArray()) {
+            const Normalized norm = normalizeEnabled(obj.value(QStringLiteral("enabled")));
+            next = norm.valid ? norm.enabled : baseline();
+        } else {
+            next = baseline();
+        }
+    } else if (!rawActivation.isNull() && !rawActivation.isUndefined()) {
+        next = baseline();
+    } else {
+        return false;  // 配置里没有该块：保持当前运行快照
+    }
+    if (next == g_snapshot)
+        return false;
+    g_snapshot = next;
+    return true;
+}
+
 bool snapshot(QStringList *out)
 {
     if (!g_frozen) {

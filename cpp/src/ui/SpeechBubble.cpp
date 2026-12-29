@@ -174,12 +174,21 @@ void SpeechBubble::layoutForText(bool preservePaging) {
 }
 
 void SpeechBubble::layoutForImage() {
-    // 基准宽与文本气泡上限一致（240）；scale 100% = 基准宽，等比缩放。
-    constexpr int kBaseImageWidth = 240;
-    const int targetW = qBound(60, kBaseImageWidth * qBound(50, m_imageScale, 300) / 100, 720);
-    const int imgH = qMax(1, qRound(double(targetW) * m_image.height() / qMax(1, m_image.width())));
-    m_imageRect = QRect(kPadX, kPadY, targetW, imgH);
-    setFixedSize(targetW + 2 * kPadX, imgH + 2 * kPadY + kTailHeight);
+    // 对齐旧版 pet/speech_bubble.py::_layout_image_content：220×140 盒内等比缩放，
+    // 最小 96×64；此处整体放大 4%（用户口径：比旧版稍微大一点，但不要像原先固定
+    // 240 宽那样明显偏大）。scalePercent 沿用旧版 0.5–3.0 钳位。
+    constexpr double kOldBoxW = 220.0;
+    constexpr double kOldBoxH = 140.0;
+    constexpr double kSlightBoost = 1.04;
+    const double scale = qBound(0.5, m_imageScale / 100.0, 3.0);
+    QSize target(qRound(kOldBoxW * kSlightBoost * scale),
+                 qRound(kOldBoxH * kSlightBoost * scale));
+    QSize img = m_image.size();
+    img.scale(target, Qt::KeepAspectRatio);
+    img.setWidth(qMax(qRound(96 * kSlightBoost * scale), img.width()));
+    img.setHeight(qMax(qRound(64 * kSlightBoost * scale), img.height()));
+    m_imageRect = QRect(kPadX, kPadY, img.width(), img.height());
+    setFixedSize(img.width() + 2 * kPadX, img.height() + 2 * kPadY + kTailHeight);
 }
 
 void SpeechBubble::setButtons(const QStringList &labels) {

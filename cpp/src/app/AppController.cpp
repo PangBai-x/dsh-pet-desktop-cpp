@@ -22,6 +22,7 @@
 #include <QStringList>
 #include <QSystemTrayIcon>
 #include <QClipboard>
+#include <QCursor>
 #include <QDialog>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -116,6 +117,54 @@ QList<QImage> imagesFromAttachments(const QList<dsh::ImageAttachment> &images) {
     }
     return out;
 }
+}  // namespace
+
+namespace {
+
+/// 桌宠主窗是无边框置顶 Qt::Tool 小窗。直接把 QMessageBox 挂在它下面时，对话框会
+/// 按 parent 居中（压在桌宠身上），又不会盖过置顶的桌宠窗口——按钮被挡住点不到，
+/// 且应用模态期间桌宠也拖不动。确认/警告统一改为独立顶层置顶框，并挪到光标所在
+/// 屏幕正中，彻底避开桌宠；按钮文案中文化。
+void placeBoxAtScreenCenter(QMessageBox &box, QWidget *parent)
+{
+    if (parent != nullptr)
+        box.setParent(parent, box.windowFlags());
+    box.setWindowFlag(Qt::WindowStaysOnTopHint, true);
+    box.ensurePolished();
+    box.adjustSize();
+    QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
+    if (screen == nullptr)
+        screen = QGuiApplication::primaryScreen();
+    if (screen != nullptr) {
+        const QRect avail = screen->availableGeometry();
+        const QSize size = box.size();
+        box.move(avail.center() - QPoint(size.width() / 2, size.height() / 2));
+    }
+}
+
+bool askTopLevelQuestion(QWidget *parent, const QString &title, const QString &text)
+{
+    QMessageBox box(QMessageBox::Question, title, text, QMessageBox::Yes | QMessageBox::No,
+                    nullptr);
+    box.setDefaultButton(QMessageBox::Yes);
+    if (QAbstractButton *yes = box.button(QMessageBox::Yes))
+        yes->setText(QStringLiteral("是"));
+    if (QAbstractButton *no = box.button(QMessageBox::No))
+        no->setText(QStringLiteral("否"));
+    placeBoxAtScreenCenter(box, parent);
+    return box.exec() == QMessageBox::Yes;
+}
+
+void showTopLevelWarning(QWidget *parent, const QString &title, const QString &text)
+{
+    QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, nullptr);
+    box.setDefaultButton(QMessageBox::Ok);
+    if (QAbstractButton *ok = box.button(QMessageBox::Ok))
+        ok->setText(QStringLiteral("确定"));
+    placeBoxAtScreenCenter(box, parent);
+    box.exec();
+}
+
 }  // namespace
 
 AppController::AppController(LaunchPaths paths, QObject *parent)
@@ -243,7 +292,7 @@ bool AppController::start() {
 
     if (const int removed = AutoStart::cleanupStaleEntries(); removed > 0) {
         qInfo().noquote() << "开机自启：已清理失效项" << removed << "条";
-        systemNotify(QStringLiteral("鲸鱼娘"),
+        systemNotify(QStringLiteral("桌宠"),
                      QStringLiteral("已清理 %1 条失效的开机自启项（指向的目录已不存在）。")
                          .arg(removed));
     }
@@ -669,13 +718,25 @@ bool AppController::start() {
     // 接在控制器上而不是窗上（M4-T89）：会话清单是控制器要留着的账——窗关掉销毁了
     // 回来也要记下，下次建窗由 applyChatWindowState() 直接套上去。
     connect(m_dsh, &DshClient::petOverviewLoaded, this, [this](const QList<PetSessionRow> &rows) {
+        const Config &cfg = m_config.config();
+        if (!cfg.dshEnabled || !cfg.chatEnabled)
+            return;  // 期间关掉了 AI 对话：不再回填旧连接的结果
         m_petSessions = rows;
+        m_petOverviewLoaded = true;
+        m_petOverviewError.clear();
         applyPetSessions();
     });
     connect(m_dsh, &DshClient::petOverviewFailed, this, [this](const QString &message) {
         m_petSessions.clear();
-        if (m_chat != nullptr)
-            m_chat->setProjectedSessions({}, message);
+        m_petOverviewLoaded = false;
+        m_petOverviewError = message;
+        if (m_chat != nullptr) {
+            // 拉不到就是连不上/不成功：对话与侧栏都清空，只留显式说明。
+            m_chat->clearSessionContext();
+            m_chat->clearTranscript();
+            m_chat->setProjectedSessions(
+                {}, QStringLiteral("DSH 未连接，暂时没有对话\n%1").arg(message));
+        }
         qWarning().noquote() << "DSH 会话投影失败：" << message;
     });
     connect(m_dsh, &DshClient::operationFailed, this,
@@ -980,7 +1041,7 @@ bool AppController::start() {
     m_proactive->setTaggedBubbleHandler(
         [this](const QString &text, int durationMs, const QString &source) {
             showBubbleOrNotify(text, durationMs,
-                               source.isEmpty() ? QStringLiteral("鲸鱼娘 · 提醒") : source);
+                               source.isEmpty() ? QStringLiteral("桌宠 · 提醒") : source);
         });
     // 免打扰门（M4-T18）：报时/节日提醒属普通提醒——被拦则进暂存并吞掉本次呈现。
     m_proactive->setQuietDeferHandler([this](const QString &text) {
@@ -1139,7 +1200,7 @@ bool AppController::start() {
     connect(m_updater, &Updater::updateChecked, this,
             [this](bool ok, bool newer, const QString &message, const ReleaseInfo &info) {
                 if (!ok) {
-                    systemNotify(QStringLiteral("鲸鱼娘 · 检查更新"), message);
+                    systemNotify(QStringLiteral("桌宠 · 检查更新"), message);
                     if (m_settings != nullptr)
                         m_settings->setUpdateResult(false, false, message, QString(), false, true);
                     return;
@@ -1149,7 +1210,7 @@ bool AppController::start() {
                         delete m_pendingRelease;
                     m_pendingRelease = new ReleaseInfo(info);
                     syncUpdatePageFromPendingRelease();
-                    systemNotify(QStringLiteral("鲸鱼娘 · 检查更新"),
+                    systemNotify(QStringLiteral("桌宠 · 检查更新"),
                                  QStringLiteral("发现新版本 %1，点击这里打开下载页。")
                                      .arg(info.tag),
                                  [this]() {
@@ -1196,7 +1257,7 @@ bool AppController::start() {
         if (m_settings != nullptr)
             m_settings->setUpdateFailed(message);
         if (m_settings == nullptr || !m_settings->isVisible())
-            systemNotify(QStringLiteral("鲸鱼娘 · 更新失败"), message);
+            systemNotify(QStringLiteral("桌宠 · 更新失败"), message);
     });
     connect(m_updater, &Updater::installReady, this, [this](const QString &path) {
         qInfo().noquote() << "更新安装包已启动：" << path << "；桌宠即将退出";
@@ -1345,18 +1406,17 @@ bool AppController::start() {
                 // Claude Code hooks 写在用户外部配置 ~/.claude/settings.json，必须先弹窗授权。
                 if (key == QLatin1String("claude")) {
                     if (on) {
-                        const auto answer = QMessageBox::question(
-                            m_window, QStringLiteral("开启 Claude Code 联动"),
-                            QStringLiteral("开启联动需要在 ~/.claude/settings.json 中配置事件 hooks，\n"
-                                           "用于在 Agent 干活时同步通知桌宠播放对应动作。\n\n"
-                                           "是否允许注入 hooks 配置？（关闭联动时会自动移除）"));
-                        if (answer != QMessageBox::Yes) {
+                        if (!askTopLevelQuestion(
+                                m_window, QStringLiteral("开启 Claude Code 联动"),
+                                QStringLiteral("开启联动需要在 ~/.claude/settings.json 中配置事件 hooks，\n"
+                                               "用于在 Agent 干活时同步通知桌宠播放对应动作。\n\n"
+                                               "是否允许注入 hooks 配置？（关闭联动时会自动移除）"))) {
                             applySettings(m_config.config());  // 回滚菜单勾选态
                             return;
                         }
                         if (!agentlink::ClaudeHooks::installHooks(
                                 agentlink::BuiltinAgentMonitors::eventsDirFor(m_paths.dataDir))) {
-                            QMessageBox::warning(
+                            showTopLevelWarning(
                                 m_window, QStringLiteral("开启 Claude Code 联动"),
                                 QStringLiteral("hooks 配置写入失败，联动未开启。"));
                             applySettings(m_config.config());
@@ -1465,33 +1525,85 @@ void AppController::setupTray() {
         return;
     }
     auto *tray = new QSystemTrayIcon(m_window->trayIcon(), this);
-    tray->setToolTip(QStringLiteral("鲸鱼娘 · C++ 重构版"));
+    tray->setToolTip(QStringLiteral("dsh-pet-desktop-cpp"));
+    connect(tray, &QSystemTrayIcon::activated, this,
+            [this](QSystemTrayIcon::ActivationReason reason) {
+                // M4-T94：旧版只在双击托盘图标时切换显隐；单击（Trigger）不抢显隐
+                // （此前 Trigger||DoubleClick 都切，单击托盘图标桌宠就忽隐忽现）。
+                if (reason == QSystemTrayIcon::DoubleClick)
+                    toggleWindow();
+            });
+    tray->show();
+    m_tray = tray;
+    rebuildTrayMenu();
 
+    // macOS Dock 右键恢复路径（旧版 `_install_macos_dock_menu`，N-2）：
+    // 动作触发时动态解析当前主窗，不绑死构造期实例，避免退掉一只后复活死窗。
+#if defined(Q_OS_MACOS)
+    (void)dockmenu::install(
+        dockmenu::Actions{
+            [this]() {
+                if (m_window != nullptr) {
+                    m_window->show();
+                    m_window->raise();
+                }
+            },
+            [this]() { openSettings(); },
+            [this]() { openChat(); },
+            []() { qApp->quit(); },
+        },
+        this);
+#endif
+}
+
+void AppController::rebuildTrayMenu() {
+    if (m_tray == nullptr)
+        return;
     auto *menu = new QMenu;
-    // 托盘菜单（M4-T42，对齐旧版 app.py::_build_tray）：显示隐藏 / 快捷入口 /
-    // 桌宠设置 / 切换角色子菜单 / 鼠标穿透 / 全屏自动隐藏 / 开机自启 / 打开 DSH
-    // 界面 / 检查更新 / 回到右下角 / 退出；勾选态在 aboutToShow 前同步（旧版
-    // sync_tray_checks 口径）。C++ 版额外的功能快捷入口保留不回退。
     menu->setAttribute(Qt::WA_TranslucentBackground, true);
     menu->setWindowFlags(menu->windowFlags() | Qt::NoDropShadowWindowHint);
+    const uitheme::Theme trayTheme = currentTheme();
+    const bool traySystemDark =
+        QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
     menu->setStyleSheet(uitheme::menuStyleSheet(
-        currentTheme(), m_config.config().menuAppearance,
-        QGuiApplication::palette().color(QPalette::Window).lightness() < 128));
+        trayTheme, m_config.config().menuAppearance, traySystemDark));
     menu->setFont(uitheme::menuFont(m_config.config().menuAppearance));
+    // 托盘菜单的勾选圈也用角色主题色（蓝白 / 橙白）。
+    const uitheme::ThemePalette trayPalette = uitheme::paletteForTheme(trayTheme);
+    menu->setProperty(
+        "petMenuAccent",
+        m_config.config().menuAppearance.theme == QLatin1String("theme")
+            ? trayPalette.accentStrong
+            : (traySystemDark ? trayPalette.darkAccent : trayPalette.accentStrong));
+
+    if (!m_petSpawned) {
+        // 首次启动 / 无桌宠：对齐旧版 app.py::_build_empty_pet_tray（无宠态菜单），
+        // 提供「生成 / 恢复桌宠」入口 → spawnPet() 里起名后出宠。
+        m_chatAct = nullptr;
+        m_quickChatAct = nullptr;
+        m_openDshAct = nullptr;
+        m_deepseekWebAct = nullptr;
+        m_spawnPetAct = nullptr;
+        m_closePetAct = nullptr;
+        QAction *empty = menu->addAction(QStringLiteral("还没有桌宠"));
+        empty->setEnabled(false);
+        QAction *spawnAct = menu->addAction(QStringLiteral("生成 / 恢复桌宠"));
+        QAction *settingsAct = menu->addAction(QStringLiteral("桌宠设置"));
+        QAction *quitAct = menu->addAction(QStringLiteral("退出"));
+        connect(spawnAct, &QAction::triggered, this, &AppController::spawnPet);
+        connect(settingsAct, &QAction::triggered, this, &AppController::openSettings);
+        connect(quitAct, &QAction::triggered, qApp, &QCoreApplication::quit);
+    } else {
+    // 托盘菜单（有宠态，对齐旧版 app.py::_build_tray 单窗口口径）：显示 / 隐藏、
+    // 回到右下角、AI 对话、快速对话（气泡）、桌宠设置、切换角色子菜单、鼠标穿透、
+    // 全屏自动隐藏（Win）、开机自启、打开 DSH 界面、检查更新、退出；勾选态在
+    // aboutToShow 前同步（旧版 sync_tray_checks 口径）。
+    QAction *toggleAct = menu->addAction(QStringLiteral("显示 / 隐藏"));
+    QAction *cornerAct = menu->addAction(QStringLiteral("回到右下角"));
     QAction *chatAct = menu->addAction(QStringLiteral("AI 对话"));
     QAction *quickChatAct = menu->addAction(QStringLiteral("快速对话（气泡）"));
     m_chatAct = chatAct;
     m_quickChatAct = quickChatAct;
-    QAction *toggleAct = menu->addAction(QStringLiteral("显示 / 隐藏"));
-    menu->addSeparator();
-    QAction *lookAct = menu->addAction(QStringLiteral("看看屏幕"));
-    QAction *shotAct = menu->addAction(QStringLiteral("截图提问"));
-    QAction *chimeAct = menu->addAction(QStringLiteral("立即报时"));
-    QAction *festivalAct = menu->addAction(QStringLiteral("今日节日"));
-    QAction *divinationAct = menu->addAction(QStringLiteral("抽支签"));
-    QAction *weatherAct = menu->addAction(QStringLiteral("查看天气"));
-    QAction *todoAct = menu->addAction(QStringLiteral("待办提醒"));
-    menu->addSeparator();
     QAction *settingsAct = menu->addAction(QStringLiteral("桌宠设置"));
     QMenu *charMenu = menu->addMenu(QStringLiteral("切换角色"));
     charMenu->setFont(menu->font());
@@ -1533,37 +1645,21 @@ void AppController::setupTray() {
     menu->addSeparator();
     QAction *openDshAct = menu->addAction(QStringLiteral("打开 DSH 界面"));
     QAction *deepseekWebAct = menu->addAction(QStringLiteral("打开网页版 DeepSeek"));
+    deepseekWebAct->setVisible(false);  // 旧版仅 no-chat 构建显示；运行期由 syncTrayChatActions 切换
     m_openDshAct = openDshAct;
     m_deepseekWebAct = deepseekWebAct;
     QAction *updateAct = menu->addAction(QStringLiteral("检查更新"));
-    QAction *cornerAct = menu->addAction(QStringLiteral("回到右下角"));
-    menu->addSeparator();
-    QAction *spawnAct = menu->addAction(QStringLiteral("生成 / 恢复桌宠"));
-    QAction *closePetAct = menu->addAction(QStringLiteral("关闭这只桌宠"));
-    m_spawnPetAct = spawnAct;
-    m_closePetAct = closePetAct;
-    menu->addSeparator();
     QAction *quitAct = menu->addAction(QStringLiteral("退出"));
 
+    connect(toggleAct, &QAction::triggered, this, &AppController::toggleWindow);
+    connect(cornerAct, &QAction::triggered, this, [this]() {
+        if (m_window == nullptr)
+            return;
+        m_window->resetToDefaultCorner();
+        savePosition(m_window->framePos());
+    });
     connect(chatAct, &QAction::triggered, this, &AppController::openChat);
     connect(quickChatAct, &QAction::triggered, this, &AppController::openQuickChat);
-    connect(toggleAct, &QAction::triggered, this, &AppController::toggleWindow);
-    connect(lookAct, &QAction::triggered, this, &AppController::lookAtScreen);
-    connect(shotAct, &QAction::triggered, this, &AppController::screenCaptureAsk);
-    connect(chimeAct, &QAction::triggered, this, [this]() {
-        if (m_proactive != nullptr)
-            m_proactive->sayChimeNow();
-    });
-    connect(festivalAct, &QAction::triggered, this, [this]() {
-        if (m_proactive != nullptr)
-            m_proactive->remindFestivalNow();
-    });
-    connect(divinationAct, &QAction::triggered, this, [this]() {
-        if (m_proactive != nullptr)
-            m_proactive->drawDivinationNow();
-    });
-    connect(weatherAct, &QAction::triggered, this, &AppController::showWeatherNow);
-    connect(todoAct, &QAction::triggered, this, &AppController::openTodoPanel);
     connect(settingsAct, &QAction::triggered, this, &AppController::openSettings);
     for (const auto &entry : charActions) {
         connect(entry.second, &QAction::triggered, this,
@@ -1599,14 +1695,6 @@ void AppController::setupTray() {
         if (m_updater != nullptr)
             m_updater->checkForUpdate();
     });
-    connect(cornerAct, &QAction::triggered, this, [this]() {
-        if (m_window == nullptr)
-            return;
-        m_window->resetToDefaultCorner();
-        savePosition(m_window->framePos());
-    });
-    connect(spawnAct, &QAction::triggered, this, &AppController::spawnPet);
-    connect(closePetAct, &QAction::triggered, this, &AppController::closePet);
     connect(quitAct, &QAction::triggered, qApp, &QCoreApplication::quit);
     syncPetTrayActions();
     // 弹出前同步勾选态（鼠标穿透/全屏隐藏/开机自启/当前角色），并收起头顶气泡；
@@ -1629,34 +1717,13 @@ void AppController::setupTray() {
             });
     // 勾选状态画在每行右侧（菜单 QSS 把原生勾选框压成了 1px；M4-T86）。
     menucheck::installRecursive(menu);
-    connect(tray, &QSystemTrayIcon::activated, this,
-            [this](QSystemTrayIcon::ActivationReason reason) {
-                // M4-T94：旧版只在双击托盘图标时切换显隐；单击（Trigger）不抢显隐
-                // （此前 Trigger||DoubleClick 都切，单击托盘图标桌宠就忽隐忽现）。
-                if (reason == QSystemTrayIcon::DoubleClick)
-                    toggleWindow();
-            });
-    tray->setContextMenu(menu);
-    tray->show();
-    m_tray = tray;
+    }
 
-    // macOS Dock 右键恢复路径（旧版 `_install_macos_dock_menu`，N-2）：
-    // 动作触发时动态解析当前主窗，不绑死构造期实例，避免退掉一只后复活死窗。
-#if defined(Q_OS_MACOS)
-    (void)dockmenu::install(
-        dockmenu::Actions{
-            [this]() {
-                if (m_window != nullptr) {
-                    m_window->show();
-                    m_window->raise();
-                }
-            },
-            [this]() { openSettings(); },
-            [this]() { openChat(); },
-            []() { qApp->quit(); },
-        },
-        this);
-#endif
+    QMenu *oldMenu = m_trayMenu;
+    m_trayMenu = menu;
+    m_tray->setContextMenu(menu);
+    if (oldMenu != nullptr)
+        oldMenu->deleteLater();
 }
 
 void AppController::syncPetTrayActions() {
@@ -1841,7 +1908,7 @@ void AppController::spawnPet() {
     m_window->setSuspended(false);
     m_window->show();
     m_window->raise();
-    syncPetTrayActions();
+    rebuildTrayMenu();
     pumpAlerts();  // M4-T94：隐藏/挂起期间到达的提醒恢复显示后补投（旧版补投口径）
     scheduleFrameseqProvision();
     qInfo().noquote() << "桌宠已生成：" << characterDisplayName();
@@ -1863,7 +1930,7 @@ void AppController::closePet() {
         m_window->hide();
     }
     cancelFrameseqProvision();
-    syncPetTrayActions();
+    rebuildTrayMenu();
     qInfo() << "已关闭这只桌宠（应用仍在托盘，退出不会清除活跃状态）";
 }
 
@@ -2088,7 +2155,7 @@ void AppController::openSettings() {
     });
     // 在线角色包安装/激活（M4-T46）：提示重启生效，并让主窗启动期崩溃恢复。
     connect(m_settings, &SettingsDialog::packsChanged, this, [this]() {
-        showBubbleFor(QStringLiteral("角色包已安装或已选择，重启鲸鱼娘后生效～"), 3600);
+        showBubbleFor(QStringLiteral("角色包已安装或已选择，重启桌宠后生效～"), 3600);
     });
     syncUpdatePageFromPendingRelease();
     connect(m_settings, &QObject::destroyed, this, [this]() {
@@ -2140,29 +2207,49 @@ void AppController::refreshChatConnection() {
                             .arg(cfg.dshBaseUrl, cfg.dshEntry, tokenHash);
     const QString previousKey = m_chatConnectionKey;
     m_chatConnectionKey = key;
-    if (m_chat == nullptr)
+    if (m_chat != nullptr)
+        m_chat->setConnectionState(enabled, cfg.dshBaseUrl, cfg.dshEntry);
+    if (previousKey == key)
         return;
-    m_chat->setConnectionState(enabled, cfg.dshBaseUrl, cfg.dshEntry);
-    if (previousKey.isEmpty() || previousKey == key)
-        return;
-    // 旧版 refresh_settings：连接/入口变更时作废旧会话视图并重新对齐（不能继续显示旧地址的对话）。
+    // 连接签名变了（启用/关闭、地址、口令、入口）：旧会话与旧对话一律作废，
+    // 不能继续显示旧地址/旧连接的内容（用户口径：只同步连上的 DSH 对话，
+    // 未连接或不成功时不显示对话，改地址自动换对话）。
     if (m_dsh != nullptr && m_dsh->isStreaming() && !m_replyFromQuickChat &&
         !m_replyFromVision && !m_screenAskReply) {
         m_dsh->cancelStream();
     }
-    if (!enabled) {
+    m_petSessions.clear();
+    m_petOverviewLoaded = false;
+    m_petOverviewError.clear();
+    m_pendingHistoryEntry.clear();
+    m_pendingHistoryKey.clear();
+    m_resyncChatEntry.clear();
+    m_resyncChatAfterResolve = false;
+    if (m_dsh != nullptr)
+        m_dsh->cancelPendingHistory();
+    if (m_chat != nullptr) {
         m_chat->clearSessionContext();
         m_chat->clearTranscript();
-        m_chat->setProjectedSessions({}, QStringLiteral("DSH 未启用或 AI 对话已关闭"));
-        return;
+        m_chat->setProjectedSessions(
+            {}, enabled ? QStringLiteral("正在连接 DSH…")
+                        : QStringLiteral("DSH 未连接，暂时没有对话"));
     }
-    if (m_dsh == nullptr || m_dsh->isBusy())
+    if (!enabled)
+        return;
+    if (m_dsh == nullptr)
         return;
     m_dsh->setConnection(dshConnection());
-    m_chat->switchSession(cfg.dshEntry);
+    // 侧栏总览不依赖流式是否在飞：先拉总览，再在空闲时对齐当前绑定档与历史。
+    m_dsh->fetchPetOverview();
+    if (m_dsh->isBusy())
+        return;
+    if (m_chat != nullptr)
+        m_chat->switchSession(cfg.dshEntry);
     m_pendingHistoryEntry = cfg.dshEntry;
     m_pendingHistoryKey =
-        (m_chat->activeEntry() == cfg.dshEntry) ? m_chat->activeSession() : QString();
+        (m_chat != nullptr && m_chat->activeEntry() == cfg.dshEntry)
+            ? m_chat->activeSession()
+            : QString();
     m_resyncChatEntry = cfg.dshEntry;
     m_resyncChatAfterResolve = true;
     if (!m_dsh->refreshSession(cfg.dshEntry) && m_resyncChatAfterResolve) {
@@ -2198,8 +2285,11 @@ void AppController::applyChatWindowState() {
     const Config &cfg = m_config.config();
     m_chat->setWindowPinned(cfg.chatAlwaysOnTop);
     m_chat->setFollowPet(cfg.chatFollowPet);
-    // D97：每条助手气泡的「朗读这条 / 再点停止」与一键复制原文。
+    m_chat->setCharacterName(characterDisplayName());
+    // D97：每条助手气泡的「朗读这条 / 再点停止」与一键复制原文；
+    // 输入区麦克风只在 DSH 转写能力可用时摆出（旧版 set_voice_available）。
     m_chat->setSpeakAvailable(true);
+    m_chat->setVoiceAvailable(cfg.dshEnabled && cfg.chatEnabled);
     applyChatAppearance();  // 主题 / 窗口风格 / 背景
     if (m_window != nullptr)
         m_chat->setPetVisibleRect(m_window->visibleContentRect());
@@ -2211,8 +2301,23 @@ void AppController::applyPetSessions() {
     if (m_chat == nullptr)
         return;
     m_chat->setPinnedSessions(m_sessionPins);
-    if (m_petSessions.isEmpty())
-        return;  // 还没拉到总览：保持窗刚建时的样子，等总览回来再套
+    const Config &cfg = m_config.config();
+    const bool enabled = cfg.dshEnabled && cfg.chatEnabled;
+    if (m_petSessions.isEmpty()) {
+        // 空总览也显式落空态：连接中 / 未连接 / 拉取失败 / 真的一条会话都没有，
+        // 绝不拿旧的本地缓存充数。
+        QString hint;
+        if (!enabled)
+            hint = QStringLiteral("DSH 未连接，暂时没有对话");
+        else if (!m_petOverviewError.isEmpty())
+            hint = QStringLiteral("DSH 未连接，暂时没有对话\n%1").arg(m_petOverviewError);
+        else if (!m_petOverviewLoaded)
+            hint = QStringLiteral("正在连接 DSH…");
+        else
+            hint = QStringLiteral("DSH 里还没有会话");
+        m_chat->setProjectedSessions({}, hint);
+        return;
+    }
     QList<ProjectedSession> sessions;
     for (const PetSessionRow &row : m_petSessions) {
         ProjectedSession item;
@@ -2373,8 +2478,6 @@ void AppController::wireChatWindow(ChatWindow *window) {
             m_replyReader->speakNow(text, sessionId, entry);
         m_bubbleSpeakWatch.start();
     });
-    connect(window, &ChatWindow::readAloudRequested, this, &AppController::onChatReadAloud);
-    connect(window, &ChatWindow::stopReadRequested, this, &AppController::onChatStopRead);
     if (m_voice != nullptr) {
         connect(m_voice, &VoiceChannel::speakingChanged, window, [window](bool speaking) {
             if (speaking)
@@ -2383,7 +2486,6 @@ void AppController::wireChatWindow(ChatWindow *window) {
     }
     if (m_dsh == nullptr)
         return;
-    connect(window, &ChatWindow::stopRequested, m_dsh, &DshClient::cancelStream);
     connect(m_dsh, &DshClient::sessionResolved, window,
             [this, window](const QString &entry, const QString &sessionId, const QString &title,
                            const QString &slotName, const QString &cardName) {
@@ -2507,16 +2609,24 @@ void AppController::showChatWindow(bool syncHistory) {
     const Config &cfg = m_config.config();
     // 刚重建的窗是空白的：不管带不带同步标记，首次露面都先同步一次（与冷启动后首次
     // 打开同一条路径）。
-    if ((syncHistory || fresh) && cfg.dshEnabled && cfg.chatEnabled && !m_dsh->isBusy()) {
-        // 打开即回到配置入口会话（旧版 D103：当前会话 = 插件当前绑定的档），
-        // 同步 DSH 历史与当前档/角色/会话标题（真相在 DSH）。
-        window->switchSession(cfg.dshEntry);
-        m_pendingHistoryEntry = cfg.dshEntry;
-        m_pendingHistoryKey =
-            (window->activeEntry() == cfg.dshEntry) ? window->activeSession() : QString();
-        m_dsh->fetchHistory(cfg.dshEntry);
-        // 4.4.95：侧栏 = DSH 会话投影（真实存在的会话才列出来）。
+    if ((syncHistory || fresh) && cfg.dshEnabled && cfg.chatEnabled) {
+        // 每次打开都按当前连接重新对齐：先显式空态，等 DSH 总览回来再列真实会话；
+        // 拉不到就保持空态不拿旧缓存充数。
+        m_petSessions.clear();
+        m_petOverviewLoaded = false;
+        m_petOverviewError.clear();
+        window->clearTranscript();
+        window->setProjectedSessions({}, QStringLiteral("正在连接 DSH…"));
         m_dsh->fetchPetOverview();
+        if (!m_dsh->isBusy()) {
+            // 打开即回到配置入口会话（旧版 D103：当前会话 = 插件当前绑定的档），
+            // 同步 DSH 历史与当前档/角色/会话标题（真相在 DSH）。
+            window->switchSession(cfg.dshEntry);
+            m_pendingHistoryEntry = cfg.dshEntry;
+            m_pendingHistoryKey =
+                (window->activeEntry() == cfg.dshEntry) ? window->activeSession() : QString();
+            m_dsh->fetchHistory(cfg.dshEntry);
+        }
     }
 }
 
@@ -3220,8 +3330,8 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
             m_config.config() = previous;
             return false;
         }
-        QMessageBox::warning(nullptr, QStringLiteral("鲸鱼娘 · 保存失败"),
-                             QStringLiteral("设置保存失败：\n%1").arg(m_config.lastError()));
+        showTopLevelWarning(m_window, QStringLiteral("桌宠 · 保存失败"),
+                            QStringLiteral("设置保存失败：\n%1").arg(m_config.lastError()));
     } else {
         if (m_configWatcher != nullptr)
             m_configWatcher->setCurrentSignature(
@@ -3238,9 +3348,25 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
                           << "| DSH=" << (next.dshEnabled ? "启用" : "未启用")
                           << next.dshBaseUrl << next.dshEntry;
     }
-    // 角色切换后刷新对话窗主题（M4-T11：大肥鱼蓝白 / 小克橙白 / manifest theme_color）。
-    if (m_chat != nullptr)
+    // 功能模块激活即时生效：把新配置里的启用集同步进运行快照（不必重启）。
+    // 随后已有的 applyAgentLinkConfig / applyProactiveScreenConfig / live 双闸 /
+    // applyHotkeys 以及右键菜单（每次弹出按 isActive 现算）都会按新快照收敛。
+    if (featureactivation::updateSnapshotFromConfig(next.featureActivation)) {
+        const featureactivation::RuntimeGates gates = featureactivation::runtimeGates();
+        qInfo().noquote() << QStringLiteral("功能模块激活已即时生效：看看屏幕=%1 文件解读=%2 "
+                                            "主动识屏=%3 Agent联动=%4 直播弹幕=%5")
+                                 .arg(gates.vision ? QStringLiteral("开") : QStringLiteral("关"),
+                                      gates.fileInterpret ? QStringLiteral("开") : QStringLiteral("关"),
+                                      gates.proactive ? QStringLiteral("开") : QStringLiteral("关"),
+                                      gates.agentLink ? QStringLiteral("开") : QStringLiteral("关"),
+                                      gates.live ? QStringLiteral("开") : QStringLiteral("关"));
+    }
+    // 角色切换后刷新对话窗主题（M4-T11：大肥鱼蓝白 / 小克橙白 / manifest theme_color），
+    // 左上角品牌名跟角色显示名（别名优先）同步。
+    if (m_chat != nullptr) {
         m_chat->applyTheme(currentTheme());
+        m_chat->setCharacterName(characterDisplayName());
+    }
     if (m_quickChat != nullptr)
         m_quickChat->applyTheme(currentTheme());
     applyChatAppearance();
@@ -3379,6 +3505,7 @@ void AppController::applyChatAppearance() {
         // M4-T44：设置页「对话窗口」风格切换即时生效（宽屏现代 / 紧凑经典）。
         m_chat->setUiStyle(cfg.chatUiStyle);
         m_chat->setBackground(background, cfg.chatCardOpacity);
+        m_chat->setVoiceAvailable(cfg.dshEnabled && cfg.chatEnabled);
     }
     if (m_quickChat != nullptr) {
         m_quickChat->setBubbleStyle(cfg.selfTalkBubbleStyle);
@@ -3831,6 +3958,8 @@ void AppController::cancelRecording() {
     m_voiceState.reset(QStringLiteral("idle"));
     releaseBubbleHold();
     showBubble(QStringLiteral("已取消录音（录音已丢弃）"));
+    if (m_chat != nullptr)
+        m_chat->showVoiceStatus(QStringLiteral("已取消这段录音"));
     qInfo() << "语音输入：取消录音";
 }
 
@@ -3847,8 +3976,11 @@ void AppController::onRecordLimit() {
         m_chat->setRecording(false);
     m_voiceState.reset(QStringLiteral("idle"));
     releaseBubbleHold();
-    showBubble(QStringLiteral("⏱ 已到录音上限（%1 秒），本次录音已取消丢弃")
-                   .arg(m_config.config().voiceInputMaxSeconds));
+    const QString limitMsg = QStringLiteral("⏱ 已到录音上限（%1 秒），本次录音已取消丢弃")
+                                 .arg(m_config.config().voiceInputMaxSeconds);
+    showBubble(limitMsg);
+    if (m_chat != nullptr)
+        m_chat->showVoiceStatus(limitMsg);
     qInfo() << "语音输入：到录音上限，取消丢弃";
 }
 

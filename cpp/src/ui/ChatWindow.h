@@ -96,6 +96,8 @@ public:
 
     /// 角色切换后刷新主题（保存设置时由控制器调用）。
     void applyTheme(const uitheme::Theme &theme);
+    /// 角色显示名（别名 > 素材名）：左上角品牌名与头像首字随改名/切换角色变化。
+    void setCharacterName(const QString &name);
 
     /// 对话窗口风格（M4-T44，旧版 `chat_ui_style`）："modern"=宽屏侧栏 /
     /// "classic"=紧凑手机式 + 顶部会话下拉（旧版 legacy_widgets.ChatWindow）。
@@ -184,8 +186,12 @@ public:
                          int gap = 14);
     /// 桌宠移动时更新可见轮廓；开启跟随且可见时 40ms 去抖后重摆（旧版 `_on_pet_moved`）。
     void setPetVisibleRect(const QRect &petVisibleRect, const QRect &available = QRect());
-    /// 输入栏麦克风状态（录音中 / 识别中），按钮文案随之切换。
+    /// 是否有语音转写能力（DSH 连接可用）：没有就不摆麦克风按钮（旧版 D97 口径）。
+    void setVoiceAvailable(bool available);
+    /// 输入栏麦克风状态（录音中 / 识别中），图标与提示行随之切换。
     void setRecording(bool recording, bool transcribing = false);
+    /// 在输入区提示行显示录音结果/取消/失败原因，restoreMs 后恢复默认提示。
+    void showVoiceStatus(const QString &message, int restoreMs = 6000);
 
     // ---- 待发送附件（图片 + 文本，合计 ≤10；文本按代码块拼进请求）----
     bool addImageFile(const QString &path, QString *error = nullptr);
@@ -225,8 +231,6 @@ public:
     void setSpeakAvailable(bool available);
     /// 高亮正在朗读的那条气泡（text 为空 = 复位所有按钮）。
     void setSpeakingBubbleText(const QString &text);
-    bool readAloudEnabled() const;
-    bool stopReadEnabled() const;
     /// classic 风格右下角缩放手柄（测试/样式对齐用）。
     QSizeGrip *sizeGrip() const { return m_sizeGrip; }
 
@@ -250,10 +254,7 @@ signals:
     /// `requestText` 非空时为发给 DSH 的完整请求（含文本附件代码块）；空则回退 `text`。
     void sendRequested(const QString &text, const QList<pet::dsh::ImageAttachment> &images,
                        const QString &requestText = QString());
-    void stopRequested();
     void interpretFilesRequested(const QStringList &paths);
-    void readAloudRequested();
-    void stopReadRequested();
     /// D97：气泡级「朗读这条 / 再点停止」；控制器负责停旧念新并回写高亮。
     void bubbleSpeakToggled(const QString &text);
     void pinToggled(bool on);
@@ -327,10 +328,10 @@ private:
     void onStreamRenderTimeout();
     void completeAssistantReply(const QString &reason, const QString &finalText);
     void updateAttachLabel();
-    void updateReadButtons();
     void scrollToBottom(bool force = false);
     /// composer 可用性 = 不忙且有可聊会话（M4-T39：不按入口区分，投影里任一会话都可聊）。
     void updateComposerLock();
+    void resetComposerHint();
 
     bool m_speakAvailable = false;
     QString m_speakingBubbleText;
@@ -380,13 +381,12 @@ private:
     QHBoxLayout *m_attachLayout = nullptr;
     ChatInputEdit *m_input = nullptr;
     QPushButton *m_send = nullptr;
-    QPushButton *m_stop = nullptr;
     QPushButton *m_pickImage = nullptr;
-    QPushButton *m_readAloud = nullptr;
-    QPushButton *m_stopRead = nullptr;
     QLabel *m_status = nullptr;
     QPushButton *m_micButton = nullptr;
     QPushButton *m_voiceCancelButton = nullptr;
+    QLabel *m_composerHint = nullptr;
+    QTimer *m_voiceHintTimer = nullptr;
     QPushButton *m_retryButton = nullptr;
     QPushButton *m_pinButton = nullptr;
     QPushButton *m_followButton = nullptr;
@@ -405,11 +405,13 @@ private:
     QList<int> m_pendingTextSizes;
     int m_pendingTextChars = 0;
     QString m_lastAssistantText;
+    QString m_characterName;
     uitheme::Theme m_theme;
     bool m_busy = false;
     bool m_reading = false;
     // 对话窗背景（M4-T32）：解析后的背景规格 + 源图 + 缩放缓存 + 卡片不透明度。
     void applyStyle();
+    void applyCharacterName();
     chatbg::Background m_background;
     QPixmap m_bgSource;
     chatbg::PaintCache m_bgCache;

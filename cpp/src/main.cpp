@@ -1,4 +1,4 @@
-// 鲸鱼娘桌宠 C++ (Qt 6) 重构版入口。
+// 桌宠桌宠 C++ (Qt 6) 重构版入口。
 // M0：配置/日志/透明置顶主窗/托盘/单实例/--self-test。
 
 #include <iostream>
@@ -402,7 +402,7 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
                               && pet::chatbg::viewAspectFor(QStringLiteral("modern"))
                                      == pet::chatbg::kDefaultViewAspect;
         const bool guideOk =
-            !pet::settingsguide::description(QStringLiteral("对话窗外观")).isEmpty()
+            !pet::settingsguide::description(QStringLiteral("对话窗口")).isEmpty()
             && pet::settingsguide::description(QStringLiteral("没有这个分组")).isEmpty();
         check(keysOk && pickOk && aspectOk && guideOk,
               QStringLiteral("组描述查表 / 经典对话窗独立背景键 / 裁切选区形状跟随窗口风格"));
@@ -651,7 +651,7 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
     }
     check(chatWindow.connectionText().contains(QStringLiteral("已连接 DSH")) &&
               chatWindow.sessionContextText().contains(QStringLiteral("角色：大肥鱼")) &&
-              chatWindow.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：在的")),
+              chatWindow.transcriptPlainText().contains(QStringLiteral("桌宠：在的")),
           QStringLiteral("对话窗：连接状态 / 档角色会话标题 / 流式转写"));
 
     // ---- M2b-2：文件解读 / 图片附件限制 ----
@@ -944,9 +944,9 @@ bool runSelfTest(const pet::LaunchPaths &paths) {
                   QStringLiteral("你好 world\n第二行"),
               QStringLiteral("本地 OCR 阅读顺序与行内拼接（CJK 不插空格）"));
         const QString prompt = pet::ocr::buildLookUserText(
-            QStringLiteral("notepad.exe | 记事本"), QStringLiteral("鲸鱼娘"));
+            QStringLiteral("notepad.exe | 记事本"), QStringLiteral("桌宠"));
         check(prompt.contains(QStringLiteral("notepad.exe | 记事本")) &&
-                  prompt.contains(QStringLiteral("「鲸鱼娘」")) &&
+                  prompt.contains(QStringLiteral("「桌宠」")) &&
                   !prompt.contains(QStringLiteral("本地 OCR")),
               QStringLiteral("识屏提示词为纯视觉口径（含元数据与身份提示、不附 OCR）"));
     }
@@ -977,7 +977,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationVersion(QStringLiteral(PET_CPP_VERSION));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("鲸鱼娘桌宠 C++ 重构版（M1 动画与点击交互）"));
+    parser.setApplicationDescription(QStringLiteral("桌宠（dsh-pet-desktop-cpp）"));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption selfTestOpt(QStringLiteral("self-test"),
@@ -992,6 +992,9 @@ int main(int argc, char *argv[]) {
                                         QStringLiteral("执行卸载清理后退出（由卸载器调用）"));
     const QCommandLineOption purgeOpt(QStringLiteral("purge"),
                                       QStringLiteral("卸载清理时彻底清除个人数据与凭据"));
+    const QCommandLineOption chatOpt(
+        QStringLiteral("chat"),
+        QStringLiteral("仅打开 AI 对话窗口（调试/截图用；不影响正常启动）。"));
     const QCommandLineOption settingsOpt(QStringLiteral("settings"),
                                          QStringLiteral("独立设置进程入口（单实例、直接读写配置）"));
     const QCommandLineOption settingsPageOpt(QStringLiteral("settings-page"),
@@ -1002,6 +1005,7 @@ int main(int argc, char *argv[]) {
     parser.addOption(dataOpt);
     parser.addOption(cleanupOpt);
     parser.addOption(purgeOpt);
+    parser.addOption(chatOpt);
     parser.addOption(settingsOpt);
     parser.addOption(settingsPageOpt);
     parser.process(app);
@@ -1054,6 +1058,20 @@ int main(int argc, char *argv[]) {
     // 独立设置进程（旧版 settings_process_isolation）：不导入 AppController、不占
     // instance.lock；用 settings.lock 单实例，保存直写 cpp-config.json，主进程经
     // ConfigWatcher 热重载；重置/导入另写指令文件通知主进程对齐运行态。
+    if (parser.isSet(chatOpt)) {
+        pet::ConfigStore store(paths.dataDir);
+        if (!store.load())
+            qWarning().noquote() << "对话调试进程读取配置失败：" << store.lastError();
+        pet::ChatWindow chat(pet::uitheme::themeForCharacter(store.config().character, {}, {}));
+        chat.setUiStyle(store.config().chatUiStyle);
+        chat.show();
+        chat.raise();
+        chat.activateWindow();
+        const int rc = app.exec();
+        pet::uninstallLogging();
+        return rc;
+    }
+
     if (parser.isSet(settingsOpt)) {
         auto settingsLock = pet::settingsprocess::acquireLock(paths.dataDir);
         if (!settingsLock) {
@@ -1071,7 +1089,7 @@ int main(int argc, char *argv[]) {
             pet::uitheme::themeForCharacter(store.config().character, QString(), {}),
             paths.assetsDir, store.config(), paths.dataDir);
         dialog.setConfigFilePath(store.filePath());
-        dialog.setWindowTitle(QStringLiteral("鲸鱼娘 · 设置"));
+        dialog.setWindowTitle(QStringLiteral("桌宠设置"));
         dialog.setSaveHandler([&store](const pet::Config &cfg) {
             store.config() = cfg;
             if (!store.save()) {

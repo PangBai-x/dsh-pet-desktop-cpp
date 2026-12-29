@@ -2,6 +2,7 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -200,42 +201,61 @@ void TestM3b::configVoiceVolumeAndHotkeysRoundTrip() {
 
 void TestM3b::chatWindowManualReadButtons() {
     pet::ChatWindow window(pet::uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}));
-    QVERIFY(!window.readAloudEnabled());
-    QVERIFY(!window.stopReadEnabled());
+    // 左上角品牌名 = 角色显示名，随改名/切换角色变化。
+    window.setCharacterName(QStringLiteral("海沫"));
+    auto *brand = window.findChild<QLabel *>(QStringLiteral("chatBrand"));
+    QVERIFY(brand != nullptr);
+    QVERIFY(window.findChild<QLabel *>(QStringLiteral("chatAvatar")) == nullptr);
+    QCOMPARE(brand->text(), QStringLiteral("海沫 AI"));
+    window.setCharacterName(QStringLiteral("小克"));
+    QCOMPARE(brand->text(), QStringLiteral("小克 AI"));
+
+    // 输入区只有一颗录音按钮；旧版那种全局「朗读 / 停止朗读」不再摆在输入区，
+    // 朗读按钮挂在每条助手回复的动作行上（旧版 D97 口径）。
+    int micCount = 0;
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        if (button->objectName() == QStringLiteral("chatMicButton"))
+            ++micCount;
+    }
+    QCOMPARE(micCount, 1);
+    QVERIFY(window.findChild<QPushButton *>(QStringLiteral("chatReadAloudButton")) == nullptr);
+    QVERIFY(window.findChild<QPushButton *>(QStringLiteral("chatStopReadButton")) == nullptr);
+    auto *mic = window.findChild<QPushButton *>(QStringLiteral("chatMicButton"));
+    QVERIFY(mic != nullptr);
+    // 旧版麦克风为图标按钮，默认无转写能力时隐藏；有能力时才摆出。
+    QVERIFY(mic->isHidden() || mic->isVisibleTo(&window));
+    window.setVoiceAvailable(true);
+    QVERIFY(!mic->isHidden());
+    QCOMPARE(mic->toolTip(), QStringLiteral("语音输入"));
+    window.setRecording(true);
+    QVERIFY(mic->property("recording").toBool());
+    auto *hint = window.findChild<QLabel *>(QStringLiteral("chatComposerHint"));
+    QVERIFY(hint != nullptr && hint->text().contains(QStringLiteral("正在录音")));
+    window.setRecording(false);
+
+    window.setSpeakAvailable(true);
     window.appendAssistantMessage(QStringLiteral("你好呀。"));
     QCOMPARE(window.lastAssistantText(), QStringLiteral("你好呀。"));
-    QVERIFY(window.readAloudEnabled());
-
-    QSignalSpy readSpy(&window, &pet::ChatWindow::readAloudRequested);
-    QSignalSpy stopSpy(&window, &pet::ChatWindow::stopReadRequested);
-    QPushButton *readBtn = nullptr;
-    QPushButton *stopBtn = nullptr;
-    for (QPushButton *button : window.findChildren<QPushButton *>()) {
-        if (button->text() == QStringLiteral("朗读"))
-            readBtn = button;
-        else if (button->text() == QStringLiteral("停止朗读"))
-            stopBtn = button;
-    }
-    QVERIFY(readBtn != nullptr && stopBtn != nullptr);
-    readBtn->click();
-    QCOMPARE(readSpy.count(), 1);
-    window.setReadingState(true);
-    QVERIFY(!window.readAloudEnabled());
-    QVERIFY(window.stopReadEnabled());
-    stopBtn->click();
-    QCOMPARE(stopSpy.count(), 1);
-    window.setReadingState(false);
-    QVERIFY(window.readAloudEnabled());
-    QVERIFY(!window.stopReadEnabled());
+    const QList<QPushButton *> speakBtns =
+        window.findChildren<QPushButton *>(QStringLiteral("message-speak-button"));
+    QCOMPARE(speakBtns.size(), 1);
+    QVERIFY(speakBtns.at(0)->text().isEmpty());  // 喇叭图标按钮，不带文字
+    QVERIFY(!speakBtns.at(0)->icon().isNull());
+    QCOMPARE(speakBtns.at(0)->toolTip(), QStringLiteral("朗读这条回复"));
+    QSignalSpy speakSpy(&window, &pet::ChatWindow::bubbleSpeakToggled);
+    speakBtns.at(0)->click();
+    QCOMPARE(speakSpy.count(), 1);
+    QCOMPARE(speakSpy.at(0).at(0).toString(), QStringLiteral("你好呀。"));
+    window.setSpeakingBubbleText(QStringLiteral("你好呀。"));
+    QCOMPARE(speakBtns.at(0)->toolTip(), QStringLiteral("停止朗读"));
 
     window.beginAssistantReply();
-    QVERIFY(!window.readAloudEnabled());
     window.appendAssistantDelta(QStringLiteral("流式"));
     window.appendAssistantDelta(QStringLiteral("回复"));
     window.finishAssistantReply(QStringLiteral("completed"));
     QCOMPARE(window.lastAssistantText(), QStringLiteral("流式回复"));
-    QTRY_VERIFY_WITH_TIMEOUT(window.readAloudEnabled(), 2000);
     QTRY_VERIFY_WITH_TIMEOUT(!window.typewriterActive(), 2000);
+    QCOMPARE(window.findChildren<QPushButton *>(QStringLiteral("message-speak-button")).size(), 2);
 }
 
 void TestM3b::settingsDialogVoiceAndHotkeys() {

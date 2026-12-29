@@ -476,7 +476,7 @@ private slots:
     void characterDisplayNameFromManifestAndAlias();
     // M4-T99 托盘按 chat.enabled 收敛 AI 对话 / 快速对话 / 打开 DSH 界面
     void trayChatEntriesFollowChatEnabled();
-    // M4-T100 功能页模块卡徽标 / 说明 / 对应 / 待重启生效 / 依赖提示与勾选禁用联动
+    // M4-T100 功能页模块卡徽标 / 说明 / 对应 / 保存后生效 / 依赖提示与勾选禁用联动
     void featureCardsBadgesDepHintsAndPendingMark();
     // M4-T101 设置行标签对齐旧版
     void settingsRowLabelsMatchOldVersion();
@@ -1424,7 +1424,7 @@ void TestCore::authorAccountsAndAboutSection() {
     pet::SettingsDialog dialog(pet::uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
                                assets, pet::Config::defaults());
     bool hasSection = false;
-    for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle")))
+    for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("sectionTitle")))
         hasSection = hasSection || title->text() == QStringLiteral("作者账号");
     QVERIFY2(hasSection, "关于页缺少「作者账号」分区标题");
     const QList<QWidget *> dialogRows =
@@ -2331,7 +2331,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.8"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.9"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -2483,8 +2483,10 @@ void TestCore::dshClientErrorPathsAndDuplicate() {
 void TestCore::chatWindowStreamsAndDisplays() {
     pet::ChatWindow window(pet::uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}));
     QSignalSpy sendSpy(&window, &pet::ChatWindow::sendRequested);
-    QSignalSpy stopSpy(&window, &pet::ChatWindow::stopRequested);
+    QVERIFY(window.findChild<QPushButton *>(QStringLiteral("chatStop")) == nullptr);
 
+    window.setProjectedSessions({pet::ProjectedSession{QStringLiteral("pet-ai"), QStringLiteral("s0"),
+                                                   QStringLiteral("AI 会话"), QStringLiteral("主档")}});
     window.setConnectionState(false, QStringLiteral("http://127.0.0.1:3001"), QStringLiteral("pet-ai"));
     QVERIFY(window.connectionText().contains(QStringLiteral("未连接 DSH")));
     window.setConnectionState(true, QStringLiteral("http://127.0.0.1:3001"), QStringLiteral("pet-ai"));
@@ -2525,16 +2527,6 @@ void TestCore::chatWindowStreamsAndDisplays() {
     window.restoreInput(QStringLiteral("忙时"));
     window.submitInput();
     QCOMPARE(sendSpy.count(), 2);  // 忙时不重复发
-    QPushButton *stopButton = nullptr;
-    const QList<QPushButton *> buttons = window.findChildren<QPushButton *>();
-    for (QPushButton *button : buttons) {
-        if (button->text() == QStringLiteral("停止"))
-            stopButton = button;
-    }
-    QVERIFY(stopButton != nullptr);
-    QVERIFY(stopButton->isEnabled());
-    stopButton->click();
-    QCOMPARE(stopSpy.count(), 1);
 
     window.clearTranscript();
     window.appendUserMessage(QStringLiteral("你好"));
@@ -2543,12 +2535,12 @@ void TestCore::chatWindowStreamsAndDisplays() {
     window.appendActivity(QStringLiteral("🔧 调用工具 memory"));
     window.finishAssistantReply(QStringLiteral("completed"));
     QTRY_VERIFY_WITH_TIMEOUT(
-        window.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：在的")), 2000);
+        window.transcriptPlainText().contains(QStringLiteral("桌宠：在的")), 2000);
     window.setBusy(false);
     QVERIFY(window.sendEnabled());
     const QString transcript = window.transcriptPlainText();
     QVERIFY(transcript.contains(QStringLiteral("你：你好")));
-    QVERIFY(transcript.contains(QStringLiteral("鲸鱼娘：在的")));
+    QVERIFY(transcript.contains(QStringLiteral("桌宠：在的")));
     QVERIFY(transcript.contains(QStringLiteral("调用工具 memory")));
 
     window.showError(QStringLiteral("boom"));
@@ -2578,7 +2570,9 @@ void TestCore::chatWindowStreamsAndDisplays() {
             attachBtn = button;
     }
     QVERIFY(attachBtn != nullptr);
-    QCOMPARE(attachBtn->text(), QStringLiteral("附件…"));
+    QVERIFY(attachBtn->text().isEmpty());  // 加号图标按钮，不带文字
+    QVERIFY(!attachBtn->icon().isNull());
+    QCOMPARE(attachBtn->accessibleName(), QStringLiteral("添加附件"));
     QVERIFY(window.pendingAttachmentPrompt().contains(QStringLiteral("附件：note.txt")));
     QVERIFY(window.pendingAttachmentPrompt().contains(QStringLiteral("```\nhello\n```")));
     QVERIFY(window.pendingAttachmentSummary().contains(QStringLiteral("note.txt")));
@@ -2703,10 +2697,14 @@ void TestCore::chatWindowStreamsAndDisplays() {
         QCOMPARE(projected.activeSession(), QStringLiteral("s-ai-old"));
         projected.switchToSession(QStringLiteral("pet-ai"), QStringLiteral("s-ai"));
         QCOMPARE(projected.activeSession(), QStringLiteral("s-ai"));
-        // 空投影：侧栏空态，composer 禁用、无活跃会话键。
+        // 空投影：侧栏空态、不展示任何旧对话（清屏），composer 禁用、无活跃会话键。
+        projected.appendAssistantMessage(QStringLiteral("旧地址的对话"));
+        QVERIFY(!projected.transcriptPlainText().isEmpty());
         projected.setProjectedSessions({}, QStringLiteral("DSH 拉不到"));
         QVERIFY(!projected.sendEnabled());
         QVERIFY(projected.activeSession().isEmpty());
+        QVERIFY(projected.transcriptPlainText().isEmpty());
+        QVERIFY(list->count() == 0);
     }
 }
 
@@ -4293,7 +4291,7 @@ void TestCore::menuAppearanceCleanAndStyle() {
     QCOMPARE(parsed.toJson().value(QStringLiteral("density")).toString(),
              QStringLiteral("spacious"));
 
-    // 未知主题回落 theme；非对象回落全默认
+    // 未知主题回落 theme（角色主题默认）；非对象回落全默认
     QCOMPARE(MenuAppearance::fromJson(QJsonDocument::fromJson(
                  "{\"theme\":\"neon\"}").object()).theme,
              QStringLiteral("theme"));
@@ -4306,8 +4304,10 @@ void TestCore::menuAppearanceCleanAndStyle() {
         QStringLiteral("dafeiyu"), QString(), QStringLiteral("大肥鱼"));
     QCOMPARE(pet::uitheme::menuStyleSheet(theme),
              pet::uitheme::menuStyleSheet(theme, MenuAppearance::defaults(), false));
-    const QString anime = pet::uitheme::menuStyleSheet(theme);
-    QVERIFY(anime.contains(theme.accent));
+    MenuAppearance animeAppearance = MenuAppearance::defaults();
+    animeAppearance.theme = QStringLiteral("theme");
+    const QString anime = pet::uitheme::menuStyleSheet(theme, animeAppearance, false);
+    QVERIFY(anime.contains(pet::uitheme::paletteForTheme(theme).accentStrong));
 
     MenuAppearance custom = MenuAppearance::defaults();
     custom.cornerRadius = 16;
@@ -4349,6 +4349,28 @@ void TestCore::menuAppearanceCleanAndStyle() {
 
     // 字体
     QCOMPARE(pet::uitheme::menuFont(custom).pixelSize(), 15);
+
+    // 角色主题色板：大肥鱼蓝白 / 小克橙白，设置窗与对话窗都跟随主题（不再固定旧版蓝）。
+    const pet::uitheme::Theme orangeTheme = pet::uitheme::themeForCharacter(
+        QStringLiteral("xiaoke"), QString(), QStringLiteral("小克"));
+    const pet::uitheme::ThemePalette bluePal = pet::uitheme::paletteForTheme(theme);
+    const pet::uitheme::ThemePalette orangePal = pet::uitheme::paletteForTheme(orangeTheme);
+    QVERIFY(QColor(bluePal.accentStrong).blue() > QColor(bluePal.accentStrong).red());
+    QVERIFY(QColor(orangePal.accentStrong).red() > QColor(orangePal.accentStrong).blue());
+    QVERIFY(bluePal.bg != orangePal.bg);
+    QVERIFY(bluePal.accentSoft != orangePal.accentSoft);
+    const QString blueChat = pet::uitheme::chatStyleSheet(theme);
+    const QString orangeChat = pet::uitheme::chatStyleSheet(orangeTheme);
+    QVERIFY(blueChat.contains(bluePal.accentStrong));
+    QVERIFY(orangeChat.contains(orangePal.accentStrong));
+    QVERIFY(!blueChat.contains(QStringLiteral("#326de6")));
+    QVERIFY(!orangeChat.contains(QStringLiteral("#326de6")));
+    const bool darkSystem =
+        QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+    QVERIFY(pet::uitheme::settingsStyleSheet(theme)
+                .contains(darkSystem ? bluePal.darkAccent : bluePal.accentStrong));
+    QVERIFY(pet::uitheme::settingsStyleSheet(orangeTheme)
+                .contains(darkSystem ? orangePal.darkAccent : orangePal.accentStrong));
 }
 
 void TestCore::configMenuRoundTrip() {
@@ -5352,8 +5374,15 @@ void TestCore::contextMenuIconsAndCheckLayer() {
     // 右侧固定槽位里的蓝底白勾；行首图标列里的深色描边
     const auto ringPixels = [&](const QImage &image, QMenu *popup, QAction *action) {
         const QRect rect = popup->actionGeometry(action);
+        const QColor accent(uitheme::paletteForTheme(
+            uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {})).accentStrong);
         return countPixels(image, QRect(image.width() - 30, rect.top(), 22, rect.height()),
-                           [](const QColor &c) { return c.blue() > 200 && c.red() < 80; });
+                           [accent](const QColor &c) {
+                               return c.alpha() > 80 && c.lightness() < 170
+                                      && std::abs(c.red() - accent.red()) < 70
+                                      && std::abs(c.green() - accent.green()) < 70
+                                      && std::abs(c.blue() - accent.blue()) < 70;
+                           });
     };
     const auto strokePixels = [&](const QImage &image, QMenu *popup, QAction *action) {
         const QRect rect = popup->actionGeometry(action);
@@ -5397,8 +5426,11 @@ void TestCore::contextMenuIconsAndCheckLayer() {
         cfg.menuLayout = menulayout::toOverrideLayout(shown);
         const QString failure = openMenuAndCheck(cfg, [&](QMenu *popup) -> QString {
             const qreal dpr = popup->devicePixelRatioF();
+            // 默认外观已改为跟随角色主题：菜单图标描边使用角色主色可读版。
+            const QColor themedStroke(uitheme::paletteForTheme(
+                uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {})).accentStrong);
             const auto glyph = [&](const QString &name) {
-                return menuicons::vectorIcon(name, menuicons::strokeColor(false), 18, dpr);
+                return menuicons::vectorIcon(name, themedStroke, 18, dpr);
             };
             QAction *chat = findAction(popup, QStringLiteral("AI 对话"));
             QAction *quit = findAction(popup, QStringLiteral("退出"));
@@ -5476,8 +5508,10 @@ void TestCore::contextMenuIconsAndCheckLayer() {
         cfg.menuLayout = menulayout::toOverrideLayout(nodes);
         const QString failure = openMenuAndCheck(cfg, [&](QMenu *popup) -> QString {
             const qreal dpr = popup->devicePixelRatioF();
+            const QColor themedStroke(uitheme::paletteForTheme(
+                uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {})).accentStrong);
             const auto glyph = [&](const QString &name) {
-                return menuicons::vectorIcon(name, menuicons::strokeColor(false), 18, dpr);
+                return menuicons::vectorIcon(name, themedStroke, 18, dpr);
             };
             QAction *chat = findAction(popup, QStringLiteral("AI 对话"));
             QAction *quit = findAction(popup, QStringLiteral("退出"));
@@ -5693,12 +5727,30 @@ void TestCore::settingsDefaultMarks() {
                              : (i == 1) ? static_cast<QWidget *>(volume)
                              : (i == 2) ? static_cast<QWidget *>(menuTheme)
                                         : static_cast<QWidget *>(eggTitle);
-            auto *form = qobject_cast<QFormLayout *>(control->parentWidget()->layout());
-            QVERIFY(form != nullptr);
-            int controlRow = -1, markRow = -1;
-            QFormLayout::ItemRole role = QFormLayout::LabelRole;
-            form->getWidgetPosition(control, &controlRow, &role);
-            form->getWidgetPosition(rows[i], &markRow, &role);
+            QFormLayout *form = nullptr;
+            auto formRowOf = [&form](QWidget *w) {
+                for (QWidget *cur = w; cur != nullptr; cur = cur->parentWidget()) {
+                    QWidget *parent = cur->parentWidget();
+                    if (parent == nullptr)
+                        break;
+                    auto *candidate = qobject_cast<QFormLayout *>(parent->layout());
+                    if (candidate == nullptr)
+                        continue;
+                    int row = -1;
+                    QFormLayout::ItemRole role = QFormLayout::LabelRole;
+                    candidate->getWidgetPosition(cur, &row, &role);
+                    if (row >= 0) {
+                        form = candidate;
+                        return row;
+                    }
+                }
+                return -1;
+            };
+            const int controlRow = formRowOf(control);
+            QFormLayout *controlForm = form;
+            const int markRow = formRowOf(rows[i]);
+            QVERIFY(controlForm != nullptr && form == controlForm);
+            QVERIFY(controlRow >= 0 && markRow >= 0);
             QVERIFY(markRow == controlRow + 1 || markRow == controlRow + 2);
         }
         // 单项「改回默认」：只把控件设回默认值，标记随之收起
@@ -7116,7 +7168,7 @@ void TestCore::festivalSettingsAndCelebration() {
 
         QCheckBox *festEnabled = nullptr;
         for (QCheckBox *cb : dialog.findChildren<QCheckBox *>()) {
-            if (cb->text() == QStringLiteral("节日提醒"))
+            if (cb->text().startsWith(QStringLiteral("启用节日提醒")))
                 festEnabled = cb;
         }
         QVERIFY(festEnabled != nullptr);
@@ -7275,7 +7327,7 @@ void TestCore::chatMarkdownRendering() {
         QVERIFY(bubble->textInteractionFlags() & Qt::LinksAccessibleByMouse);
         QVERIFY(bubble->property("transcriptRow")
                     .toString()
-                    .startsWith(QStringLiteral("鲸鱼娘：**重点**")));
+                    .startsWith(QStringLiteral("桌宠：**重点**")));
 
         chat.appendUserMessage(QStringLiteral("**不渲染**"));
         const QList<QLabel *> users = chat.findChildren<QLabel *>(QStringLiteral("userBubble"));
@@ -7322,7 +7374,7 @@ void TestCore::chatBackgroundThemesCropsAndPaint() {
     QCOMPARE(themes().size(), 9);
     const Theme *whale = findTheme(QStringLiteral("whale"));
     QVERIFY(whale != nullptr);
-    QCOMPARE(whale->name, QStringLiteral("蓝色幻想 · 鲸鱼娘"));
+    QCOMPARE(whale->name, QStringLiteral("蓝色幻想 · 桌宠"));
     QCOMPARE(whale->accent, QStringLiteral("#4a5fa8"));
     QCOMPARE(whale->focus, QRectF(0.56, 0.04, 0.38, 0.94));
     QCOMPARE(whale->scrim.alpha(), 128);
@@ -7428,7 +7480,7 @@ void TestCore::chatBackgroundThemesCropsAndPaint() {
     chat.setBackground(bg, 84);
     QVERIFY(chat.styleSheet().contains(QStringLiteral("rgba(28, 34, 56")));
     chat.show();
-    QCOMPARE(chat.size(), QSize(700, 700));
+    QCOMPARE(chat.size(), QSize(960, 700));
     chat.setBackground(Background(), 84);  // 切回纯色背景
     QVERIFY(!chat.styleSheet().contains(QStringLiteral("rgba(28, 34, 56")));
     QuickChatBubble quick(theme);
@@ -7581,9 +7633,9 @@ void TestCore::chatBackgroundSettingsAndConfig() {
         auto *bgCrop = dialog2.findChild<QPushButton *>(QStringLiteral("chatBgCropBtn"));
         QVERIFY(style != nullptr && bgSelect != nullptr && bgOpacity != nullptr);
         QVERIFY(bgFill != nullptr && bgCrop != nullptr);
-        auto *cropForm = qobject_cast<QFormLayout *>(bgCrop->parentWidget()->parentWidget()->layout());
-        QVERIFY(cropForm != nullptr);
-        QLabel *cropLabel = qobject_cast<QLabel *>(cropForm->labelForField(bgCrop->parentWidget()));
+        QWidget *cropRow = bgCrop->parentWidget();
+        QVERIFY(cropRow != nullptr);
+        QLabel *cropLabel = cropRow->findChild<QLabel *>(QStringLiteral("settingLabel"));
         QVERIFY(cropLabel != nullptr);
         // 打开时显示所选风格（经典）那套；取景行标题点明是哪种窗口
         QCOMPARE(bgSelect->currentData().toString(), QStringLiteral("builtin:miku"));
@@ -7646,24 +7698,28 @@ void TestCore::settingsSectionGuide() {
     // 1) 纯查表：C++ 现有分区标题都有且只有一句（非空、不换行、像人话的长度）。
     const QStringList titles{
         QStringLiteral("应用启动"),        QStringLiteral("窗口与系统"),
-        QStringLiteral("显示"),            QStringLiteral("动画与移动"),
-        QStringLiteral("拖拽与弹射"),      QStringLiteral("边缘探头"),
-        QStringLiteral("点击与音效"),      QStringLiteral("自言自语"),
-        QStringLiteral("全局快捷键"),      QStringLiteral("菜单外观"),
-        QStringLiteral("浅色主题"),        QStringLiteral("深色主题"),
-        QStringLiteral("彩蛋入口"),        QStringLiteral("菜单编排"),
-        QStringLiteral("AI 对话"),         QStringLiteral("对话窗外观"),
-        QStringLiteral("回复朗读（TTS）"), QStringLiteral("直播弹幕"),
-        QStringLiteral("截图翻译"),
-        QStringLiteral("文件识别"),        QStringLiteral("语音报时"),
-        QStringLiteral("节日提醒"),        QStringLiteral("每日一签"),
-        QStringLiteral("待办提醒"),        QStringLiteral("天气"),
-        QStringLiteral("主动识屏"),        QStringLiteral("功能模块激活"),
-        QStringLiteral("表达风格"),        QStringLiteral("Agent 联动"),
-        QStringLiteral("模块开关"),
-        QStringLiteral("在线更新"),        QStringLiteral("关于鲸鱼娘 C++ 桌宠"),
+        QStringLiteral("直播捕获（高级）"), QStringLiteral("显示"),
+        QStringLiteral("动画与移动"),      QStringLiteral("拖拽与弹射"),
+        QStringLiteral("边缘探头"),        QStringLiteral("多开碰撞"),
+        QStringLiteral("碰撞参数（高级）"), QStringLiteral("点击反馈"),
+        QStringLiteral("位置"),            QStringLiteral("自言自语"),
+        QStringLiteral("天气"),            QStringLiteral("抽签"),
+        QStringLiteral("快捷键"),          QStringLiteral("内容与布局"),
+        QStringLiteral("菜单外观"),        QStringLiteral("高级配色"),
+        QStringLiteral("彩蛋入口"),        QStringLiteral("DSH 连接"),
+        QStringLiteral("系统通知"),        QStringLiteral("助手回复朗读"),
+        QStringLiteral("对话窗口"),        QStringLiteral("文案风格与模板"),
+        QStringLiteral("自定义台词（逐事件文案）"), QStringLiteral("事件气泡文案"),
+        QStringLiteral("本地语音引擎"),    QStringLiteral("待办提醒"),
+        QStringLiteral("主动识屏 · 节奏"), QStringLiteral("主动识屏 · 什么时候看"),
+        QStringLiteral("主动识屏 · 看哪些软件"), QStringLiteral("主动识屏 · 细调（高级）"),
+        QStringLiteral("拖文件解读"),      QStringLiteral("翻译服务"),
+        QStringLiteral("语音报时"),        QStringLiteral("何时提醒"),
+        QStringLiteral("提醒哪些日子"),    QStringLiteral("怎么提醒"),
+        QStringLiteral("你的生日"),        QStringLiteral("少用项"),
+        QStringLiteral("在线更新"),        QStringLiteral("关于桌宠"),
         QStringLiteral("作者账号"),        QStringLiteral("已安装的角色包"),
-        QStringLiteral("可下载的角色包")};
+        QStringLiteral("可下载")};
     for (const QString &title : titles) {
         const QString text = settingsguide::description(title);
         QVERIFY2(!text.isEmpty(), qPrintable(title));
@@ -7683,7 +7739,7 @@ void TestCore::settingsSectionGuide() {
     // 自动换行）。角色包页的两块与截图翻译的供应商小卡不走 makeCard，一并守。
     const auto checkDialog = [](SettingsDialog &dialog, int expectedTitles) {
         const QList<QLabel *> sectionTitles =
-            dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle"));
+            dialog.findChildren<QLabel *>(QStringLiteral("sectionTitle"));
         QCOMPARE(sectionTitles.size(), expectedTitles);
         for (QLabel *title : sectionTitles) {
             QVERIFY2(!title->text().isEmpty(), "分区标题不该为空");
@@ -7691,7 +7747,7 @@ void TestCore::settingsSectionGuide() {
             QVERIFY2(!want.isEmpty(), qPrintable(title->text()));
             QLabel *desc = nullptr;
             for (QLabel *candidate :
-                 title->parentWidget()->findChildren<QLabel *>(QStringLiteral("settingSectionDesc"))) {
+                 title->parentWidget()->findChildren<QLabel *>(QStringLiteral("sectionDescription"))) {
                 if (candidate->parentWidget() == title->parentWidget()) {
                     QVERIFY(desc == nullptr);  // 一个分区只有一行说明
                     desc = candidate;
@@ -7704,25 +7760,24 @@ void TestCore::settingsSectionGuide() {
     };
     {
         SettingsDialog dialog(theme, QString(), Config::defaults());
-        checkDialog(dialog, 36);  // 34 张卡片 + 角色包页两块
-        // makeCard 的卡片：说明紧跟标题（同一布局里的下一项）
+        checkDialog(dialog, 44);  // 42 个分区 + 角色包页两块
+        // 分区说明紧跟标题（同一容器布局里的下一项）；翻译小卡标题在标题行里不算。
         int checked = 0;
-        for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle"))) {
-            QWidget *card = title->parentWidget();
-            if (card->objectName() != QLatin1String("settingsCard"))
+        for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("sectionTitle"))) {
+            QWidget *host = title->parentWidget();
+            auto *layout = host != nullptr ? qobject_cast<QVBoxLayout *>(host->layout()) : nullptr;
+            if (layout == nullptr || layout->indexOf(title) < 0)
                 continue;
-            auto *layout = qobject_cast<QVBoxLayout *>(card->layout());
-            QVERIFY(layout != nullptr);
             QLabel *desc = nullptr;
-            for (QLabel *candidate : card->findChildren<QLabel *>(QStringLiteral("settingSectionDesc"))) {
-                if (candidate->parentWidget() == card)
+            for (QLabel *candidate : host->findChildren<QLabel *>(QStringLiteral("sectionDescription"))) {
+                if (candidate->parentWidget() == host)
                     desc = candidate;
             }
             QVERIFY(desc != nullptr);
             QCOMPARE(layout->indexOf(title) + 1, layout->indexOf(desc));
             ++checked;
         }
-        QCOMPARE(checked, 34);
+        QCOMPARE(checked, 44);
     }
     {
         // 配置里有一家翻译供应商 → 供应商小卡也带说明（35 = 34 + 1）
@@ -7732,7 +7787,7 @@ void TestCore::settingsSectionGuide() {
         provider.type = QStringLiteral("baidu");
         withProvider.translationProviders.append(provider);
         SettingsDialog dialog(theme, QString(), withProvider);
-        checkDialog(dialog, 37);
+        checkDialog(dialog, 45);
     }
 
     // 3) 说明进搜索索引：「缩回去」只出现在「边缘探头」的说明里（标题与控件文案里都没有），
@@ -7756,7 +7811,11 @@ void TestCore::settingsSectionGuide() {
     while (card != nullptr && card->objectName() != QLatin1String("settingsCard"))
         card = card->parentWidget();
     QVERIFY(card != nullptr);
-    auto *cardTitle = card->findChild<QLabel *>(QStringLiteral("settingsSectionTitle"));
+    // 新版结构：sectionTitle 是卡片容器的兄弟（同挂在 section 下）。
+    QWidget *section = card->parentWidget();
+    auto *cardTitle = section != nullptr
+                          ? section->findChild<QLabel *>(QStringLiteral("sectionTitle"))
+                          : nullptr;
     QVERIFY(cardTitle != nullptr);
     QCOMPARE(cardTitle->text(), QStringLiteral("边缘探头"));
     // 这张卡片所在的页被翻到前台
@@ -8748,7 +8807,7 @@ void TestCore::chatUiStyleDualWindow() {
     QCOMPARE(chat.uiStyle(), QStringLiteral("modern"));
     QVERIFY(sidebar->isVisibleTo(&chat));
     QVERIFY(!combo->isVisibleTo(&chat));
-    QCOMPARE(chat.size(), QSize(700, 700));
+    QCOMPARE(chat.size(), QSize(960, 700));
     QCOMPARE(chat.activeSessionId(), QStringLiteral("s2"));
 }
 
@@ -8955,6 +9014,9 @@ void TestCore::packRegistryParseAndTrust() {
         "https://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/packs-index.json")));
     QVERIFY(isTrustedPackUrl(QStringLiteral(
         "https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases/download/assets-v1/a.zip")));
+    // 改名前的旧仓库下载地址仍可信（CDN 清单里可能还是旧地址；GitHub 自动跳转）。
+    QVERIFY(isTrustedPackUrl(QStringLiteral(
+        "https://github.com/PangBai-x/dsh-pet-indesktop/releases/download/assets-v1/a.zip")));
     QVERIFY(!isTrustedPackUrl(QStringLiteral(
         "http://cdn.jsdelivr.net/gh/PangBai-x/dsh-pet-desktop-cpp@main/packs-index.json")));
     QVERIFY(!isTrustedPackUrl(QStringLiteral("https://evil.example.com/a.zip")));
@@ -9296,8 +9358,10 @@ void TestCore::settingsPacksPageAndUseThis() {
         QString(), base, tmp.path());
     auto *sidebar = dialog.findChild<QListWidget *>(QStringLiteral("settingsSidebar"));
     QVERIFY(sidebar != nullptr);
-    const auto labels = sidebar->findItems(QStringLiteral("角色与素材"), Qt::MatchExactly);
-    QCOMPARE(labels.size(), 1);
+    bool hasPacksTab = false;
+    for (QPushButton *tab : dialog.findChildren<QPushButton *>(QStringLiteral("settingsTaskTab")))
+        hasPacksTab = hasPacksTab || tab->text() == QStringLiteral("角色与素材");
+    QVERIFY2(hasPacksTab, "桌宠页应有「角色与素材」页签");
     auto *panel = dialog.findChild<pet::PacksPanel *>();
     QVERIFY(panel != nullptr);
     // 「已安装」卡片里应有「使用这套」按钮，点击后写 active.json。
@@ -9375,7 +9439,7 @@ void TestCore::packFetchCancelStopsPromptly() {
     QVERIFY(!held.isEmpty());
 
     // 3) 重试之间取消：假抓取器一直失败，第 2 次调用时翻取消位 → 不再换地址重试
-    //    （不取消的话是 2 个地址 × 10 次瞬断重试）。
+    //    （不取消的话是 2 个地址 × 3 次无进展重试）。
     std::atomic<int> calls{0};
     std::atomic<bool> flip{false};
     const Fetcher failing = [&calls, &flip](const QString &, qint64, QIODevice *, int *, QString *) {
@@ -9393,13 +9457,43 @@ void TestCore::packFetchCancelStopsPromptly() {
     QCOMPARE(err, cancelledText());
     QCOMPARE(calls.load(), 2);
 
-    // 4) 不给取消谓词：行为同此前（假抓取器失败到底，逐地址逐次重试后报错）。
+    // 4) 不给取消谓词：假抓取器失败到底，逐地址重试 3 次无进展后换源并报错。
     calls.store(0);
     err.clear();
     QVERIFY(downloadPart(two, tmp.path(), nullptr, failing, &err, never).isEmpty());
-    QCOMPARE(calls.load(), 2 * 10);
+    QCOMPARE(calls.load(), 2 * 3);
     QVERIFY2(err != cancelledText() && err.contains(QStringLiteral("https://b.example")),
              qPrintable(err));
+    // 5) 慢速网络续传：每次请求只推进 1 字节（远超连续无进展上限），仍应不断
+    //    Range 续传直至整包完成，并通过进度回调实时上报已收字节。
+    {
+        const QByteArray body(12, 'x');
+        QString sha = QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
+        const pet::packreg::PackPart slow{QStringLiteral("core"),
+                                          {QStringLiteral("https://slow.example/x.zip")},
+                                          body.size(), sha, 0, QStringLiteral("slow.zip"), 1};
+        QList<qint64> progressGot;
+        const Fetcher drip = [&body](const QString &, qint64 rangeFrom, QIODevice *out,
+                                     int *statusOut, QString *) {
+            *statusOut = 206;
+            out->write(body.mid(static_cast<int>(rangeFrom), 1));
+            return true;
+        };
+        QString dripErr;
+        const QString dripPath = downloadPart(
+            slow, tmp.path(),
+            [&progressGot](qint64 got, qint64 total) {
+                QCOMPARE(total, 12);
+                progressGot.append(got);
+            },
+            drip, &dripErr, never);
+        QVERIFY2(!dripPath.isEmpty(), qPrintable(dripErr));
+        QFile dripFile(dripPath);
+        QVERIFY(dripFile.open(QIODevice::ReadOnly));
+        QCOMPARE(dripFile.readAll(), body);
+        QCOMPARE(progressGot.last(), 12);
+        QVERIFY(progressGot.size() >= 12);
+    }
     // 清单地址不可信：在发请求之前就被挡下，报的是白名单错误而不是「已取消」。
     QString registryError;
     QVERIFY(!fetchRegistry({QStringLiteral("https://invalid.example.com/packs-index.json")},
@@ -9906,11 +10000,11 @@ void TestCore::multiScreenVirtualCanvasAndVisionJpeg() {
     QCOMPARE(decoded.width(), screenask::kMaxEdge);
     QCOMPARE(decoded.height(), screenask::kMaxEdge * 600 / 1400);
     const QString prompt = pet::ocr::buildLookUserText(
-        QStringLiteral("code.exe | main.cpp"), QStringLiteral("鲸鱼娘"),
+        QStringLiteral("code.exe | main.cpp"), QStringLiteral("桌宠"),
         QStringLiteral("最近在写代码"));
     QVERIFY(prompt.contains(QStringLiteral("code.exe | main.cpp")));
     QVERIFY(prompt.contains(QStringLiteral("（陪伴记忆：最近在写代码）")));
-    QVERIFY(prompt.contains(QStringLiteral("「鲸鱼娘」")));
+    QVERIFY(prompt.contains(QStringLiteral("「桌宠」")));
     QVERIFY(!prompt.contains(QStringLiteral("本地 OCR")));
 }
 
@@ -10021,6 +10115,7 @@ void TestCore::trayChatEntriesFollowChatEnabled() {
 void TestCore::featureCardsBadgesDepHintsAndPendingMark() {
     using namespace pet;
     Config cfg = Config::defaults();
+    cfg.proactiveScreenEnabled = true;  // 旧版：主动识屏卡初始开 = 行为开关 && 模块在启用集
     cfg.featureActivation = featureactivation::makeActivationBlock(
         QStringList{QStringLiteral("vision"), QStringLiteral("proactive")});
     SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
@@ -10048,16 +10143,16 @@ void TestCore::featureCardsBadgesDepHintsAndPendingMark() {
     QVERIFY(vision != nullptr && proactive != nullptr);
     QVERIFY(vision->isChecked() && proactive->isChecked());
     QVERIFY(proactive->isEnabled());
-    QVERIFY(!labels(visionCard).contains(QStringLiteral("· 待重启生效")));
-    QVERIFY(!labels(proCard).contains(QStringLiteral("· 待重启生效")));
+    QVERIFY(!labels(visionCard).contains(QStringLiteral("· 保存后生效")));
+    QVERIFY(!labels(proCard).contains(QStringLiteral("· 保存后生效")));
 
-    // 取消看看屏幕 → 主动识屏勾选框禁用 + 依赖提示挂在看看屏幕卡下 + 两卡点亮「待重启生效」。
+    // 取消看看屏幕 → 主动识屏勾选框禁用 + 依赖提示挂在看看屏幕卡下 + 两卡点亮「保存后生效」。
     vision->setChecked(false);
     QVERIFY(!proactive->isEnabled());
     QVERIFY(labels(visionCard).contains(QStringLiteral("「主动识屏」需要它才能用")));
-    QVERIFY(labels(visionCard).contains(QStringLiteral("· 待重启生效")));
-    // 主动识屏自己的开关没被拨动（只是被前置禁用），不点亮「待重启生效」。
-    QVERIFY(!labels(proCard).contains(QStringLiteral("· 待重启生效")));
+    QVERIFY(labels(visionCard).contains(QStringLiteral("· 保存后生效")));
+    // 主动识屏自己的开关没被拨动（只是被前置禁用），不点亮「保存后生效」。
+    QVERIFY(!labels(proCard).contains(QStringLiteral("· 保存后生效")));
 
     // 重勾后回到打开本页时的基准：提示与待重启标记消失，主动识屏恢复可选。
     vision->setChecked(true);
@@ -10066,7 +10161,7 @@ void TestCore::featureCardsBadgesDepHintsAndPendingMark() {
                             .arg(vision->isChecked())
                             .arg(proactive->isEnabled())));
     QVERIFY(!labels(visionCard).contains(QStringLiteral("「主动识屏」需要它才能用")));
-    QVERIFY(!labels(visionCard).contains(QStringLiteral("· 待重启生效")));
+    QVERIFY(!labels(visionCard).contains(QStringLiteral("· 保存后生效")));
 
     // 详细解算：blocked 记缺失的直接硬依赖（chat 是 pinned，只缺 vision）。
     const auto resolved = featureactivation::resolveDependenciesDetailed(
@@ -10111,7 +10206,7 @@ void TestCore::settingsSearchFeatureAliasesAndInactiveRedirect() {
 
     search->setText(QStringLiteral("OCR"));
     QVERIFY(visionCheck->property("searchMatch").toBool());
-    search->setText(QStringLiteral("频控参数"));
+    search->setText(QStringLiteral("每日请求上限"));
     QVERIFY2(proactiveCheck->property("searchMatch").toBool(),
              "未激活模块设置行应重定向到对应功能卡");
 
@@ -10123,7 +10218,7 @@ void TestCore::settingsSearchFeatureAliasesAndInactiveRedirect() {
     auto *search2 = dialog2.findChild<QLineEdit *>(QStringLiteral("settingsSearch"));
     auto *visionCheck2 = dialog2.findChild<QCheckBox *>(QStringLiteral("feature_vision"));
     QVERIFY(search2 != nullptr && visionCheck2 != nullptr);
-    search2->setText(QStringLiteral("频控参数"));
+    search2->setText(QStringLiteral("每日请求上限"));
     QVERIFY2(visionCheck2->property("searchMatch").toBool(),
              "前置也停用时重定向到可点开的前置模块卡");
 }
@@ -10872,6 +10967,12 @@ void TestCore::chatWindowPinFollowMicAndRetry() {
     QVERIFY(pin != nullptr && follow != nullptr && mic != nullptr && retry != nullptr);
     QVERIFY(!pin->isChecked() && !follow->isChecked());
     QVERIFY(retry->isHidden());
+    // 旧版 D97：无转写能力不摆麦克风；有转写能力才显示图标按钮。
+    QVERIFY(mic->isHidden());
+    chat.setVoiceAvailable(true);
+    QVERIFY(!mic->isHidden());
+    auto *hintLabel = chat.findChild<QLabel *>(QStringLiteral("chatComposerHint"));
+    QVERIFY(hintLabel != nullptr);
 
     int pinCount = 0, followCount = 0, micCount = 0, retryCount = 0;
     QList<bool> pinValues;
@@ -10920,11 +11021,16 @@ void TestCore::chatWindowPinFollowMicAndRetry() {
     mic->click();
     QCOMPARE(micCount, 1);
     chat.setRecording(true);
-    QCOMPARE(mic->text(), QStringLiteral("结束录音"));
+    QVERIFY(mic->property("recording").toBool());
+    QCOMPARE(mic->toolTip(), QStringLiteral("结束并转写"));
+    QVERIFY(hintLabel->text().contains(QStringLiteral("正在录音")));
     chat.setRecording(false, true);
-    QCOMPARE(mic->text(), QStringLiteral("识别中…"));
+    QVERIFY(!mic->property("recording").toBool());
+    QCOMPARE(hintLabel->text(), QStringLiteral("识别中…"));
     chat.setRecording(false);
-    QCOMPARE(mic->text(), QStringLiteral("麦克风"));
+    QVERIFY(hintLabel->text().contains(QStringLiteral("内容会保存到")));
+    chat.showVoiceStatus(QStringLiteral("已取消这段录音"));
+    QCOMPARE(hintLabel->text(), QStringLiteral("已取消这段录音"));
 
     auto *cancel = chat.findChild<QPushButton *>(QStringLiteral("chatVoiceCancelButton"));
     QVERIFY(cancel != nullptr);
@@ -11036,7 +11142,22 @@ void TestCore::bubbleStylePresetsAndConfig() {
     QVERIFY(combo != nullptr);
     QCOMPARE(combo->count(), 5);
     QCOMPARE(combo->currentData().toString(), QStringLiteral("breath_bubble"));
+    QVERIFY2(!combo->isHidden(), "气泡方案下拉应显示在自言自语页");
     combo->setCurrentIndex(combo->findData(QStringLiteral("soft_blue_top")));
+    // 自绘胶囊开关：点在右侧胶囊上也要能切换（原先命中区只覆盖文字，点胶囊无反应）。
+    QCheckBox *selfTalkToggle = nullptr;
+    for (QCheckBox *cb : dialog.findChildren<QCheckBox *>()) {
+        if (cb->text().startsWith(QStringLiteral("气泡自言自语")))
+            selfTalkToggle = cb;
+    }
+    QVERIFY(selfTalkToggle != nullptr);
+    dialog.resize(800, 560);
+    dialog.show();
+    QTest::qWait(20);
+    const bool before = selfTalkToggle->isChecked();
+    QTest::mouseClick(selfTalkToggle, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(selfTalkToggle->width() - 12, selfTalkToggle->height() / 2));
+    QCOMPARE(selfTalkToggle->isChecked(), !before);
     Config captured;
     bool applied = false;
     QObject::connect(&dialog, &SettingsDialog::settingsApplied,
@@ -11044,6 +11165,30 @@ void TestCore::bubbleStylePresetsAndConfig() {
     dialog.accept();
     QVERIFY(applied);
     QCOMPARE(captured.selfTalkBubbleStyle, QStringLiteral("soft_blue_top"));
+    QCOMPARE(captured.selfTalkEnabled, !before);
+
+    // 主动识屏卡：显示「行为开关 ∧ 模块在启用集」，但未拨动时保存不得丢掉启用集里的 proactive
+    // （旧版 FeaturesPage._pending 与卡片显示态解耦；丢了会让右键菜单凭空少「主动识屏」）。
+    Config proCfg = Config::defaults();
+    proCfg.proactiveScreenEnabled = false;
+    proCfg.featureActivation = featureactivation::makeActivationBlock(
+        QStringList{QStringLiteral("vision"), QStringLiteral("proactive")});
+    SettingsDialog proDialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
+                             assets, proCfg);
+    auto *proCheck = proDialog.findChild<QCheckBox *>(QStringLiteral("feature_proactive"));
+    QVERIFY(proCheck != nullptr);
+    QVERIFY(!proCheck->isChecked());
+    Config proSaved;
+    bool proApplied = false;
+    QObject::connect(&proDialog, &SettingsDialog::settingsApplied,
+                     [&](const Config &c) { proSaved = c; proApplied = true; });
+    proDialog.accept();
+    QVERIFY(proApplied);
+    const featureactivation::Normalized proNorm =
+        featureactivation::normalizeEnabled(
+            proSaved.featureActivation.value(QStringLiteral("enabled")));
+    QVERIFY(proNorm.valid);
+    QVERIFY(proNorm.enabled.contains(QStringLiteral("proactive")));
 }
 
 void TestCore::dshBridgeInstallAndUninstall() {
@@ -11939,7 +12084,7 @@ void TestCore::collisionSettingsAndStreamCaptureMode() {
     QVERIFY(!window.streamCaptureMode());
     QVERIFY(window.windowFlags() & Qt::Tool);
     QVERIFY(window.windowFlags() & Qt::WindowDoesNotAcceptFocus);
-    QCOMPARE(window.windowTitle(), QStringLiteral("鲸鱼娘 · C++"));
+    QCOMPARE(window.windowTitle(), QStringLiteral("dsh-pet-desktop-cpp"));
     QVERIFY(window.isVisible());
     // 关闭捕获兼容：气泡回到独立窗口，头顶余量收回
     QVERIFY(!window.bubble()->captureCompat());
@@ -12066,23 +12211,14 @@ void TestCore::chatSessionPinsAndBatchMultiSelect() {
     QCOMPARE(spy.size(), 1);
     QCOMPARE(spy.first().at(1).toString(), QStringLiteral("s1"));
     QVERIFY(spy.first().at(2).toBool());
-
-    auto *manage = chat.findChild<QPushButton *>(QStringLiteral("chatBatchManageButton"));
-    auto *batchPin = chat.findChild<QPushButton *>(QStringLiteral("chatBatchPinButton"));
-    QVERIFY(manage != nullptr);
-    QVERIFY(batchPin != nullptr);
-    manage->click();
-    QVERIFY(!batchPin->isEnabled());
-    list->item(3)->setSelected(true);
-    list->item(4)->setSelected(true);
-    QVERIFY(batchPin->isEnabled());
     spy.clear();
-    batchPin->click();
-    QCOMPARE(spy.size(), 2);
-    QVERIFY(!manage->isChecked());
 
-    // 4.4.197（B12）：会话右键菜单 = 重命名 / 置顶 / 删除；DSH 投影下改名/删除给
-    // 可见状态提示（旧版 SessionRow._show_menu + _session_action 口径）。
+    // 不再提供批量管理（旧批量删除入口已移除）。
+    QVERIFY(chat.findChild<QPushButton *>(QStringLiteral("chatBatchManageButton")) == nullptr);
+    QVERIFY(chat.findChild<QPushButton *>(QStringLiteral("chatBatchPinButton")) == nullptr);
+    QVERIFY(chat.findChild<QPushButton *>(QStringLiteral("chatBatchDeleteButton")) == nullptr);
+
+    // 会话右键菜单只保留置顶开关（改名/删除归 DSH，不再出现在菜单里）。
     chat.show();
     QCoreApplication::processEvents();
     const auto triggerSessionMenu = [&chat, list](int row,
@@ -12110,22 +12246,14 @@ void TestCore::chatSessionPinsAndBatchMultiSelect() {
                                   Q_ARG(QPoint, pos));
         return texts;
     };
-    auto *status = chat.findChild<QLabel *>(QStringLiteral("chatNotice"));
-    QVERIFY(status != nullptr);
-    QStringList menuTexts = triggerSessionMenu(1, QStringLiteral("重命名"));
-    QCOMPARE(menuTexts,
-             (QStringList{QStringLiteral("重命名"), QStringLiteral("取消置顶"),
-                          QStringLiteral("删除")}));
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
-    status->clear();
-    menuTexts = triggerSessionMenu(1, QStringLiteral("删除"));
-    QCOMPARE(menuTexts.size(), 3);
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
-    spy.clear();
-    triggerSessionMenu(1, QStringLiteral("取消置顶"));
+    QStringList menuTexts = triggerSessionMenu(1, QStringLiteral("取消置顶"));
+    QCOMPARE(menuTexts, QStringList{QStringLiteral("取消置顶")});
     QCOMPARE(spy.size(), 1);
     QCOMPARE(spy.first().at(1).toString(), QStringLiteral("s3"));
     QVERIFY(!spy.first().at(2).toBool());
+    menuTexts = triggerSessionMenu(3, QStringLiteral("置顶 / 取消置顶"));
+    QCOMPARE(menuTexts, QStringList{QStringLiteral("置顶 / 取消置顶")});
+    QCOMPARE(spy.size(), 2);
     chat.close();
 }
 
@@ -12470,11 +12598,11 @@ void TestCore::chatBubbleCopyAndSpeakActions() {
     QCOMPARE(speakSpy.count(), 1);
     QCOMPARE(speakSpy.at(0).at(0).toString(), QStringLiteral("第一条 **回复**"));
     chat.setSpeakingBubbleText(QStringLiteral("第一条 **回复**"));
-    QCOMPARE(speakBtns.at(0)->text(), QStringLiteral("停止朗读"));
+    QCOMPARE(speakBtns.at(0)->toolTip(), QStringLiteral("停止朗读"));
     QVERIFY(speakBtns.at(0)->isChecked());
-    QCOMPARE(speakBtns.at(1)->text(), QStringLiteral("朗读"));
+    QCOMPARE(speakBtns.at(1)->toolTip(), QStringLiteral("朗读这条回复"));
     chat.setSpeakingBubbleText(QString());
-    QCOMPARE(speakBtns.at(0)->text(), QStringLiteral("朗读"));
+    QCOMPARE(speakBtns.at(0)->toolTip(), QStringLiteral("朗读这条回复"));
     if (QClipboard *clipboard = QGuiApplication::clipboard()) {
         QTest::mouseClick(copyBtns.at(0), Qt::LeftButton);
         QCOMPARE(clipboard->text(), QStringLiteral("第一条 **回复**"));
@@ -12713,6 +12841,19 @@ void TestCore::bubbleSubtitleQuietHideAndModelAlertDismiss() {
     withSub.showImage(pm, QPoint(200, 300), 5000);
     QVERIFY(withSub.subtitle().isEmpty());
     QVERIFY(withSub.accent().isEmpty());
+    // 图片气泡按旧版 220×140 盒内等比缩放再略放大 4%（16:9 图 ≈ 229×129，
+    // 不再像原先固定 240 宽那样明显偏大）；小图不小于 96×64。
+    const int oldChromeW = 2 * 13;
+    const int oldChromeH = 10 + 17;
+    const QPixmap wide(640, 360);
+    withSub.showImage(wide, QPoint(200, 300), 5000, 100);
+    QVERIFY2(withSub.width() >= oldChromeW + 220 && withSub.width() <= oldChromeW + 234,
+             qPrintable(QStringLiteral("图片气泡宽度 %1 偏大").arg(withSub.width())));
+    QVERIFY2(withSub.height() >= oldChromeH + 120 && withSub.height() <= oldChromeH + 134,
+             qPrintable(QStringLiteral("图片气泡高度 %1 偏大").arg(withSub.height())));
+    withSub.showImage(pm, QPoint(200, 300), 5000, 100);
+    QVERIFY2(withSub.width() >= oldChromeW + 96 && withSub.height() >= oldChromeH + 64,
+             "小图应保持最小尺寸下限");
 
     // 2) hideQuietly 不发 hidden（设置页抑制 / 关闭桌宠让位不丢提醒队列），dismiss 正常发。
     SpeechBubble quiet;
@@ -14405,6 +14546,36 @@ void TestCore::legacyParityRound46P2B() {
     featureactivation::freezeForSettingsProcess(emptyDir.path());
     QVERIFY(!featureactivation::isActive(QStringLiteral("file_interpret")));
 
+    // ── 2b) 运行期热更新快照（保存设置/外部配置重载后即时生效，无需重启）──
+    featureactivation::decideAndFreeze(dir.path(), featureactivation::makeActivationBlock({}));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("vision")));
+    // 缺配置块保持当前快照、返回 false。
+    QVERIFY(!featureactivation::updateSnapshotFromConfig(QJsonValue()));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("vision")));
+    // 打开 vision + proactive：立即可用（proactive 的硬依赖 chat 为 pinned、vision 已同时开启）。
+    QVERIFY(featureactivation::updateSnapshotFromConfig(
+        featureactivation::makeActivationBlock(
+            QStringList{QStringLiteral("vision"), QStringLiteral("proactive")})));
+    QVERIFY(featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(featureactivation::isActive(QStringLiteral("proactive")));
+    // 只开 proactive 不开 vision：依赖不满足 → blocked 不可用（不替用户补前置）。
+    QVERIFY(featureactivation::updateSnapshotFromConfig(
+        featureactivation::makeActivationBlock(QStringList{QStringLiteral("proactive")})));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("proactive")));
+    // 关掉全部可停用模块：立即生效；损坏值回退保守基线（与启动判定一致）。
+    QVERIFY(featureactivation::updateSnapshotFromConfig(
+        featureactivation::makeActivationBlock({})));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(featureactivation::updateSnapshotFromConfig(QJsonValue(QStringLiteral("corrupt"))));
+    QVERIFY(featureactivation::isActive(QStringLiteral("vision")));
+    QVERIFY(!featureactivation::isActive(QStringLiteral("live")));
+    // 未冻结（测试/工具默认态）不因热更新函数被冻结。
+    featureactivation::resetForTests();
+    QVERIFY(!featureactivation::updateSnapshotFromConfig(
+        featureactivation::makeActivationBlock(QStringList{QStringLiteral("vision")})));
+    QVERIFY(!featureactivation::snapshot(&snap));
+
     // ── 3) 设置页投影 + staged 写回（未知 ID 保留/不写未激活模块/卡片归属业务域）──
     featureactivation::decideAndFreeze(
         dir.path(), featureactivation::makeActivationBlock(
@@ -14418,15 +14589,27 @@ void TestCore::legacyParityRound46P2B() {
     cfg.agentLink = QJsonObject{{QStringLiteral("dsh"), true}};
     SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
                           QString(), cfg);
-    QVERIFY2(dialog.findChild<QWidget *>(QStringLiteral("featureSettings_file_interpret")) == nullptr,
-             "未激活模块文件识别的设置卡片不应构造");
-    QVERIFY(dialog.findChild<QCheckBox *>(QStringLiteral("fileInterpretProgressInterval")) == nullptr);
-    for (QLabel *title : dialog.findChildren<QLabel *>(QStringLiteral("settingsSectionTitle")))
-        QVERIFY2(title->text() != QStringLiteral("文件识别"), "未激活时不应挂文件识别卡片");
+    // 控件恒构造（便于在页签里拨动功能卡后即时展开配置）；未激活时整块隐藏。
+    auto *fileControls = dialog.findChild<QWidget *>(QStringLiteral("featureSettings_file_interpret"));
+    auto *fileInterval = dialog.findChild<QSpinBox *>(QStringLiteral("fileInterpretProgressInterval"));
+    QVERIFY(fileControls != nullptr && fileInterval != nullptr);
+    QWidget *fileCardFrame = fileControls->parentWidget();  // fileHost
+    while (fileCardFrame != nullptr && fileCardFrame->objectName() != QStringLiteral("settingsCard"))
+        fileCardFrame = fileCardFrame->parentWidget();
+    QVERIFY(fileCardFrame != nullptr);
+    QWidget *fileSection = fileCardFrame->parentWidget();
+    QVERIFY(fileSection != nullptr);
+    auto *fileCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_file_interpret"));
+    QVERIFY(fileCard != nullptr);
+    QVERIFY(fileSection->isHidden());
+    fileCard->findChild<QCheckBox *>(QStringLiteral("feature_file_interpret"))->setChecked(true);
+    QVERIFY(!fileSection->isHidden());
+    fileCard->findChild<QCheckBox *>(QStringLiteral("feature_file_interpret"))->setChecked(false);
+    QVERIFY(fileSection->isHidden());
 
     auto pageTitleOf = [](QWidget *w) {
         for (QWidget *p = w; p != nullptr; p = p->parentWidget()) {
-            QLabel *title = p->findChild<QLabel *>(QStringLiteral("settingsPageTitle"));
+            QLabel *title = p->findChild<QLabel *>(QStringLiteral("pageTitle"));
             if (title != nullptr && title->parentWidget() == p)
                 return title->text();
         }
@@ -14434,7 +14617,6 @@ void TestCore::legacyParityRound46P2B() {
     };
     auto *liveCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_live"));
     auto *agentCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_agent_link"));
-    auto *fileCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_file_interpret"));
     auto *visionCard = dialog.findChild<QFrame *>(QStringLiteral("featureCard_vision"));
     QVERIFY(liveCard != nullptr && agentCard != nullptr && fileCard != nullptr && visionCard != nullptr);
     QCOMPARE(pageTitleOf(liveCard), QStringLiteral("DSH 连接"));
@@ -14572,7 +14754,7 @@ void TestCore::legacyParityRound47P2C() {
     QVERIFY(chat.width() >= leftWidthBefore + 28);
     QCOMPARE(chat.geometry().right(), rightBefore);
 
-    // ── 3) 会话管理控件（modern 侧栏 / classic 顶栏）与 DSH 投影提示 ──
+    // ── 3) 会话只同步 DSH：不提供本地新建 / 改名 / 删除 / 清空 / 批量管理入口 ──
     chat.setProjectedSessions(
         {ProjectedSession{QStringLiteral("pet-ai"), QStringLiteral("s1"),
                           QStringLiteral("AI 会话 1"), QStringLiteral("我的档")},
@@ -14580,65 +14762,27 @@ void TestCore::legacyParityRound47P2C() {
                           QStringLiteral("文件会话"), QStringLiteral("我的档")}});
     chat.switchToSession(QStringLiteral("pet-ai"), QStringLiteral("s1"));
     QCOMPARE(chat.activeSessionId(), QStringLiteral("s1"));
-    auto *status = chat.findChild<QLabel *>(QStringLiteral("chatNotice"));
-    auto *sidebarRename = chat.findChild<QPushButton *>(QStringLiteral("chatRenameSessionButton"));
-    auto *sidebarDelete = chat.findChild<QPushButton *>(QStringLiteral("chatDeleteSessionButton"));
-    auto *sidebarClear = chat.findChild<QPushButton *>(QStringLiteral("chatClearSessionButton"));
-    QVERIFY(status != nullptr);
-    QVERIFY(sidebarRename != nullptr && sidebarDelete != nullptr && sidebarClear != nullptr);
-    QCOMPARE(sidebarDelete->toolTip(), QStringLiteral("删除当前会话"));
-    QCOMPARE(sidebarClear->toolTip(), QStringLiteral("清空当前会话"));
-    sidebarRename->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
-    sidebarDelete->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
-    sidebarClear->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：清空请在 DSH 里做"));
-
-    // classic：顶栏四个会话管理按钮 + 右下角 QSizeGrip。
+    for (const QString &name :
+         {QStringLiteral("chatRenameSessionButton"), QStringLiteral("chatDeleteSessionButton"),
+          QStringLiteral("chatClearSessionButton"), QStringLiteral("chatBatchManageButton"),
+          QStringLiteral("chatBatchPinButton"), QStringLiteral("chatBatchDeleteButton"),
+          QStringLiteral("chatNewSessionButton"),
+          QStringLiteral("chatRenameSessionButtonClassic"),
+          QStringLiteral("chatDeleteSessionButtonClassic"),
+          QStringLiteral("chatClearSessionButtonClassic"),
+          QStringLiteral("chatReadAloudButton"), QStringLiteral("chatStopReadButton")}) {
+        QVERIFY2(chat.findChild<QPushButton *>(name) == nullptr,
+                 qPrintable(QStringLiteral("不应存在会话管理/全局朗读按钮：%1").arg(name)));
+    }
+    // 旧版有「开启新对话」入口（DSH 投影下给出提示），但改名/删除/清空不提供。
+    auto *newBtn = chat.findChild<QPushButton *>(QStringLiteral("chatSidebarNewButton"));
+    QVERIFY(newBtn != nullptr);
+    QCOMPARE(newBtn->text(), QStringLiteral("开启新对话"));
+    // classic：顶栏只保留会话下拉 + 右下角 QSizeGrip。
     chat.setUiStyle(QStringLiteral("classic"));
-    auto *classicNew = chat.findChild<QPushButton *>(QStringLiteral("chatNewSessionButton"));
-    auto *classicRename = chat.findChild<QPushButton *>(QStringLiteral("chatRenameSessionButtonClassic"));
-    auto *classicDelete = chat.findChild<QPushButton *>(QStringLiteral("chatDeleteSessionButtonClassic"));
-    auto *classicClear = chat.findChild<QPushButton *>(QStringLiteral("chatClearSessionButtonClassic"));
-    QVERIFY(classicNew != nullptr && classicRename != nullptr && classicDelete != nullptr
-            && classicClear != nullptr);
-    QVERIFY(classicNew->isVisibleTo(&chat));
-    QVERIFY(classicDelete->isVisibleTo(&chat));
     QVERIFY(chat.sizeGrip()->isVisibleTo(&chat));
-    classicNew->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档创建：在 DSH 里新建档即可开新对话"));
-    classicRename->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：改名/删除请在 DSH 里做"));
-    classicDelete->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
-    classicClear->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：清空请在 DSH 里做"));
     chat.setUiStyle(QStringLiteral("modern"));
     QVERIFY(!chat.sizeGrip()->isVisibleTo(&chat));
-
-    // 批量管理新增「删除」按钮：随选择启用，点击给出 DSH 管理提示且保留批量状态。
-    auto *list = chat.findChild<QListWidget *>(QStringLiteral("chatSessionList"));
-    auto *manage = chat.findChild<QPushButton *>(QStringLiteral("chatBatchManageButton"));
-    auto *batchPin = chat.findChild<QPushButton *>(QStringLiteral("chatBatchPinButton"));
-    auto *batchDelete = chat.findChild<QPushButton *>(QStringLiteral("chatBatchDeleteButton"));
-    QVERIFY(list != nullptr && manage != nullptr && batchPin != nullptr && batchDelete != nullptr);
-    manage->click();
-    QVERIFY(!batchDelete->isEnabled());
-    int selected = 0;
-    for (int row = 0; row < list->count() && selected < 2; ++row) {
-        QListWidgetItem *item = list->item(row);
-        if (item != nullptr && !item->data(Qt::UserRole + 1).toString().isEmpty()) {
-            item->setSelected(true);
-            ++selected;
-        }
-    }
-    QCOMPARE(selected, 2);
-    QVERIFY(batchDelete->isEnabled());
-    status->clear();
-    batchDelete->click();
-    QCOMPARE(status->text(), QStringLiteral("会话由 DSH 按档管理：删除请在 DSH 里做"));
-    QVERIFY(manage->isChecked());
 
     // 关闭按钮收窗。
     close->click();
@@ -15082,7 +15226,11 @@ void TestCore::legacyParityRound52P3D() {
                           assets, cfg);
     auto *toggle = dialog.findChild<QPushButton *>(QStringLiteral("festivalFoldToggle"));
     auto *body = dialog.findChild<QWidget *>(QStringLiteral("festivalFoldBody"));
-    auto *title = dialog.findChild<QLabel *>(QStringLiteral("festivalFoldTitle"));
+    QLabel *title = nullptr;
+    for (QLabel *label : dialog.findChildren<QLabel *>(QStringLiteral("settingLabel"))) {
+        if (label->text() == QStringLiteral("自定义文案（折叠）"))
+            title = label;
+    }
     auto *cn = dialog.findChild<QPlainTextEdit *>(QStringLiteral("festivalCustomCnEdit"));
     auto *west = dialog.findChild<QPlainTextEdit *>(QStringLiteral("festivalCustomWestEdit"));
     auto *preview = dialog.findChild<QPushButton *>(QStringLiteral("festivalPreviewButton"));
@@ -16178,11 +16326,11 @@ void TestCore::legacyParityRound61P2G() {
         QVERIFY2(chat.typewriterActive(), "delta 应启动 18ms 打字机");
         QVERIFY2(!chat.transcriptPlainText().contains(text),
                  "delta 不应一次性把全文显示出来");
-        QVERIFY(chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：")));
+        QVERIFY(chat.transcriptPlainText().contains(QStringLiteral("桌宠：")));
         chat.finishAssistantReply(QStringLiteral("completed"));
         QVERIFY2(chat.typewriterActive(), "缓冲未排空时 finish 应延后收尾");
         QTRY_VERIFY_WITH_TIMEOUT(
-            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：") + text), 5000);
+            chat.transcriptPlainText().contains(QStringLiteral("桌宠：") + text), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
         QCOMPARE(chat.lastAssistantText(), text);
     }
@@ -16197,7 +16345,7 @@ void TestCore::legacyParityRound61P2G() {
         chat.finishAssistantReply(QStringLiteral("completed"),
                                   QStringLiteral("最终😀版本"));
         QTRY_VERIFY_WITH_TIMEOUT(
-            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：最终😀版本")), 5000);
+            chat.transcriptPlainText().contains(QStringLiteral("桌宠：最终😀版本")), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
         const QString transcript = chat.transcriptPlainText();
         QVERIFY(!transcript.contains(QStringLiteral("旧的错误")));
@@ -16206,7 +16354,7 @@ void TestCore::legacyParityRound61P2G() {
             chat.findChildren<QLabel *>(QStringLiteral("assistantBubble"));
         QVERIFY(!bubbles.isEmpty());
         QCOMPARE(bubbles.last()->property("transcriptRow").toString(),
-                 QStringLiteral("鲸鱼娘：最终😀版本"));
+                 QStringLiteral("桌宠：最终😀版本"));
     }
 
     // 3) 权威 final 以当前正文开头：只补尾巴，不重复已显示前缀。
@@ -16217,7 +16365,7 @@ void TestCore::legacyParityRound61P2G() {
         chat.finishAssistantReply(QStringLiteral("completed"),
                                   QStringLiteral("开头并补全"));
         QTRY_VERIFY_WITH_TIMEOUT(
-            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：开头并补全")), 5000);
+            chat.transcriptPlainText().contains(QStringLiteral("桌宠：开头并补全")), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
         QVERIFY(!chat.transcriptPlainText().contains(QStringLiteral("开头开头")));
         QCOMPARE(chat.lastAssistantText(), QStringLiteral("开头并补全"));
@@ -16229,12 +16377,12 @@ void TestCore::legacyParityRound61P2G() {
         chat.beginAssistantReply();
         chat.appendAssistantDelta(QString(120, QChar(0x957F)));  // 「长」×120
         QTRY_VERIFY_WITH_TIMEOUT(
-            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：长")), 2000);
+            chat.transcriptPlainText().contains(QStringLiteral("桌宠：长")), 2000);
         chat.finishAssistantReply(QStringLiteral("completed"), QStringLiteral("短"));
         QTRY_VERIFY_WITH_TIMEOUT(
-            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：短")), 5000);
+            chat.transcriptPlainText().contains(QStringLiteral("桌宠：短")), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
-        QCOMPARE(chat.transcriptPlainText().trimmed(), QStringLiteral("鲸鱼娘：短"));
+        QCOMPARE(chat.transcriptPlainText().trimmed(), QStringLiteral("桌宠：短"));
     }
 
     // 5) cancelled（旧版 _stopped）：丢弃未排空输出、保留已显示正文并立即收尾。
@@ -16245,7 +16393,7 @@ void TestCore::legacyParityRound61P2G() {
             QStringLiteral("取消前已经显示的一部分") + QString(100, QChar(0x5C3E));
         chat.appendAssistantDelta(text);
         QTRY_VERIFY_WITH_TIMEOUT(
-            chat.transcriptPlainText().contains(QStringLiteral("鲸鱼娘：取")), 2000);
+            chat.transcriptPlainText().contains(QStringLiteral("桌宠：取")), 2000);
         chat.finishAssistantReply(QStringLiteral("cancelled"), text);
         QVERIFY(!chat.typewriterActive());
         QVERIFY(!chat.transcriptPlainText().contains(text));
@@ -16279,11 +16427,15 @@ void TestCore::legacyParityRound61P2G() {
     // 7) 完成态才亮朗读/动作，最终正文按权威全文渲染 Markdown。
     {
         ChatWindow chat(theme);
+        chat.setSpeakAvailable(true);
         chat.beginAssistantReply();
         chat.appendAssistantDelta(QStringLiteral("**流式**"));
         chat.finishAssistantReply(QStringLiteral("completed"));
         QTRY_VERIFY_WITH_TIMEOUT(!chat.typewriterActive(), 2000);
-        QVERIFY(chat.readAloudEnabled());
+        const QList<QPushButton *> speakBtns =
+            chat.findChildren<QPushButton *>(QStringLiteral("message-speak-button"));
+        QVERIFY(!speakBtns.isEmpty());
+        QVERIFY(speakBtns.last()->isVisibleTo(&chat));
         QCOMPARE(chat.lastAssistantText(), QStringLiteral("**流式**"));
         const QList<QLabel *> bubbles =
             chat.findChildren<QLabel *>(QStringLiteral("assistantBubble"));

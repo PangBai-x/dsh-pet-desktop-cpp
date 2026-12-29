@@ -12,7 +12,7 @@ namespace pet::chatbg {
 const QList<Theme> &themes() {
     // 与旧版 pet/chat/themes.py THEMES 一一对应。
     static const QList<Theme> list = {
-        {QStringLiteral("whale"), QStringLiteral("蓝色幻想 · 鲸鱼娘"),
+        {QStringLiteral("whale"), QStringLiteral("蓝色幻想 · 桌宠"),
          QStringLiteral("whale.jpg"), QStringLiteral("#4a5fa8"),
          QRectF(0.56, 0.04, 0.38, 0.94), QStringLiteral("right"), false,
          QColor(253, 246, 236, 128)},

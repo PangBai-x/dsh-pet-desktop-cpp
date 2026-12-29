@@ -384,6 +384,8 @@ private:
     QPoint frameBaseOffsetLocal() const;
     /// 窗口局部坐标下的身体框（含头顶余量；贴边落位用）。
     QRect bodyWindowLocalRect() const;
+    /// 拖拽/抛掷贴边钳制用的身体框：并上当前帧可见轮廓，防止头顶/手脚超出 body_box 被裁。
+    QRect bodyWindowLocalRectForClamp() const;
     void applyVirtualFramePos(const QPointF &virtualTopLeft,
                               const QRect &bodyBounds = QRect());
     /// 拖动目标钳制（allow_cross_screen 关：身体贴边、窗口留屏内；开：不钳制）。

@@ -5,6 +5,7 @@
 #include <QPainter>
 #include <QPen>
 #include <QTimer>
+#include <QVariant>
 
 namespace pet::menucheck {
 
@@ -32,8 +33,18 @@ protected:
                 continue;
             const QRect rect = menu->actionGeometry(action);
             const QPointF center(width() - 21.0, rect.center().y());
+            QColor accent(QStringLiteral("#1677e8"));
+            for (const QWidget *scope = menu; scope != nullptr; scope = scope->parentWidget()) {
+                const QVariant value = scope->property("petMenuAccent");
+                if (value.isValid()) {
+                    const QColor themed(value.toString());
+                    if (themed.isValid())
+                        accent = themed;
+                    break;
+                }
+            }
             painter.setPen(Qt::NoPen);
-            painter.setBrush(QColor(QStringLiteral("#1677e8")));
+            painter.setBrush(accent);
             painter.drawEllipse(QRectF(center.x() - 6.5, center.y() - 6.5, 13.0, 13.0));
             painter.setBrush(Qt::NoBrush);
             painter.setPen(

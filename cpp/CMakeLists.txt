@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(whale_pet_cpp
-    VERSION 4.5.8
+    VERSION 4.5.9
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -529,6 +529,11 @@ set_target_properties(whale_pet_cpp PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 target_link_libraries(whale_pet_cpp PRIVATE pet_cpp_core)
+# Windows 资源管理器 / 快捷方式取 exe 内嵌图标；沿用旧版待机封面帧图标（app_icon.ico）
+if(WIN32)
+    target_sources(whale_pet_cpp PRIVATE src/platform/win/app_icon.rc)
+    target_include_directories(whale_pet_cpp PRIVATE src/platform/win)
+endif()
 pet_copy_ffmpeg_runtime(whale_pet_cpp)
 pet_copy_onnxruntime_runtime(whale_pet_cpp)
 if(MSVC)

@@ -21,6 +21,12 @@ namespace pet::packreg {
 namespace {
 
 const QString kUpdateRepo = QStringLiteral("PangBai-x/dsh-pet-desktop-cpp");
+// 改名前的旧仓库名：CDN 上的 packs-index.json 仍可能指向旧地址（GitHub 会自动跳转），
+// 两个仓库路径都按可信处理，避免清单因旧地址整份被拒导致「没有可下载的内容」。
+const QStringList kTrustedRepos = {
+    kUpdateRepo,
+    QStringLiteral("PangBai-x/dsh-pet-indesktop"),
+};
 const QStringList kTrustedHosts = {
     QStringLiteral("github.com"),
     QStringLiteral("objects.githubusercontent.com"),
@@ -120,8 +126,13 @@ bool isTrustedPackUrl(const QString &url) {
         return false;
     if (host == QLatin1String("github.com")) {
         const QString path = parsed.path().toLower();
-        const QString prefix = QStringLiteral("/%1/").arg(kUpdateRepo.toLower());
-        return path.startsWith(prefix) || path == QStringLiteral("/%1").arg(kUpdateRepo.toLower());
+        for (const QString &repo : kTrustedRepos) {
+            const QString lower = repo.toLower();
+            if (path.startsWith(QStringLiteral("/%1/").arg(lower))
+                || path == QStringLiteral("/%1").arg(lower))
+                return true;
+        }
+        return false;
     }
     return true;
 }

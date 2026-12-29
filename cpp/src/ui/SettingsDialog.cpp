@@ -17,6 +17,12 @@
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGuiApplication>
+#include <QLayout>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QPolygonF>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -42,6 +48,17 @@
 #include <QStackedWidget>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <dwmapi.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -86,6 +103,31 @@
 #include "platform/ForegroundWindow.h"
 
 namespace pet {
+
+#ifdef Q_OS_WIN
+namespace {
+// 让 settings 窗的 Windows 原生标题栏/边框跟随角色主题（蓝白 / 橙白），
+// 不再在深色系统模式下变成一条黑边（用户口径：上边框颜色与整体不一致）。
+void applySettingsNativeCaption(QWidget *widget, const uitheme::ThemePalette &pal) {
+    if (widget == nullptr)
+        return;
+    const HWND hwnd = reinterpret_cast<HWND>(widget->winId());
+    if (hwnd == nullptr)
+        return;
+    const auto colorref = [](const QColor &c) -> COLORREF {
+        return static_cast<COLORREF>((c.blue() << 16) | (c.green() << 8) | c.red());
+    };
+    const DWORD dark = 0;
+    const DWORD caption = colorref(pal.surfaceAlt);
+    const DWORD text = colorref(pal.ink);
+    const DWORD border = colorref(pal.border);
+    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &caption, sizeof(caption));
+    DwmSetWindowAttribute(hwnd, 36 /*DWMWA_TEXT_COLOR*/, &text, sizeof(text));
+    DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof(border));
+}
+}  // namespace
+#endif
 
 namespace {
 
@@ -270,48 +312,537 @@ QWidget *buildAuthorRow(const authors::Account &account, int index, QWidget *par
     return row;
 }
 
+
+// ── 旧版设置窗控件移植（1:1 复刻 pet/settings_widgets.py + pet/context_menus/icons.py）──
+
+/// 页签流式布局：放不下自动换行（旧版 _WrappingTabLayout 口径）。
+class FlowLayout : public QLayout {
+public:
+    explicit FlowLayout(QWidget *parent = nullptr, int hSpacing = 2, int vSpacing = 2)
+        : QLayout(parent), m_hSpacing(hSpacing), m_vSpacing(vSpacing) {
+        setContentsMargins(3, 3, 3, 3);
+    }
+    ~FlowLayout() override {
+        while (QLayoutItem *item = takeAt(0))
+            delete item;
+    }
+    void addItem(QLayoutItem *item) override { m_items.append(item); }
+    int count() const override { return m_items.size(); }
+    QLayoutItem *itemAt(int index) const override { return m_items.value(index); }
+    QLayoutItem *takeAt(int index) override {
+        return index >= 0 && index < m_items.size() ? m_items.takeAt(index) : nullptr;
+    }
+    Qt::Orientations expandingDirections() const override { return {}; }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override { return doLayout(QRect(0, 0, width, 0), true); }
+    void setGeometry(const QRect &rect) override {
+        QLayout::setGeometry(rect);
+        doLayout(rect, false);
+    }
+    QSize sizeHint() const override {
+        // 自然尺寸 = 全部按钮一行排开（父布局据此决定实际宽度，放不下才换行）。
+        int width = 0;
+        int height = 0;
+        for (QLayoutItem *item : m_items) {
+            const QSize hint = item->sizeHint();
+            width += hint.width() + m_hSpacing;
+            height = qMax(height, hint.height());
+        }
+        if (!m_items.isEmpty())
+            width -= m_hSpacing;
+        const QMargins m = contentsMargins();
+        return QSize(width + m.left() + m.right(), height + m.top() + m.bottom());
+    }
+    QSize minimumSize() const override {
+        QSize size;
+        for (QLayoutItem *item : m_items)
+            size = size.expandedTo(item->minimumSize());
+        const QMargins m = contentsMargins();
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom());
+    }
+
+private:
+    int doLayout(const QRect &rect, bool testOnly) const {
+        const QMargins m = contentsMargins();
+        const QRect effective = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
+        int x = effective.x();
+        int y = effective.y();
+        int lineHeight = 0;
+        for (QLayoutItem *item : m_items) {
+            const QSize hint = item->sizeHint();
+            int nextX = x + hint.width() + m_hSpacing;
+            if (nextX - m_hSpacing > effective.right() + 1 && lineHeight > 0) {
+                x = effective.x();
+                y += lineHeight + m_vSpacing;
+                nextX = x + hint.width() + m_hSpacing;
+                lineHeight = 0;
+            }
+            if (!testOnly)
+                item->setGeometry(QRect(QPoint(x, y), hint));
+            x = nextX;
+            lineHeight = qMax(lineHeight, hint.height());
+        }
+        return y + lineHeight - rect.y() + m.bottom();
+    }
+    QList<QLayoutItem *> m_items;
+    int m_hSpacing;
+    int m_vSpacing;
+};
+
+/// 只按当前页算尺寸的堆叠（旧版 _CurrentPageStack 口径）：隐藏页签不把自身高度
+/// 强加给当前页，否则切到短页会留大段空白滚动条。
+class CurrentPageStack : public QStackedWidget {
+public:
+    explicit CurrentPageStack(QWidget *parent = nullptr) : QStackedWidget(parent) {}
+    QSize sizeHint() const override {
+        QWidget *w = currentWidget();
+        return w != nullptr ? w->sizeHint() : QSize();
+    }
+    QSize minimumSizeHint() const override {
+        QWidget *w = currentWidget();
+        if (w == nullptr)
+            return QSize();
+        return QSize(0, w->minimumSizeHint().height());
+    }
+    bool hasHeightForWidth() const override {
+        QWidget *w = currentWidget();
+        return w != nullptr && w->hasHeightForWidth();
+    }
+    int heightForWidth(int width) const override {
+        QWidget *w = currentWidget();
+        if (w == nullptr)
+            return -1;
+        const int h = w->heightForWidth(width);
+        return h >= 0 ? h : w->sizeHint().height();
+    }
+};
+
+/// 页内页签容器（旧版 SettingsTabContainer 口径）：高度 = 页签栏 + 当前页内容。
+class TabContainerWidget : public QWidget {
+public:
+    explicit TabContainerWidget(QWidget *parent = nullptr) : QWidget(parent) {}
+    void setParts(QWidget *bar, CurrentPageStack *stack) {
+        m_bar = bar;
+        m_stack = stack;
+    }
+    void setTabs(const QList<QPushButton *> &tabs) { m_tabs = tabs; }
+    /// 搜索跳转：命中页签内隐藏控件时先把对应页签切到前台。
+    void activateFor(QWidget *target) {
+        if (m_stack == nullptr || target == nullptr)
+            return;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            QWidget *page = m_stack->widget(i);
+            if (page == target || page->isAncestorOf(target)) {
+                if (m_stack->currentIndex() != i) {
+                    m_stack->setCurrentIndex(i);
+                    if (i < m_tabs.size())
+                        m_tabs.at(i)->setChecked(true);
+                    m_stack->updateGeometry();
+                    updateGeometry();
+                }
+                return;
+            }
+        }
+    }
+    QSize sizeHint() const override {
+        const int w = QWidget::sizeHint().width();
+        return QSize(w, heightForWidth(w));
+    }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override {
+        const QLayout *lay = layout();
+        const int spacing = lay != nullptr ? lay->spacing() : 0;
+        int pageHeight = 0;
+        if (m_stack != nullptr && m_stack->count() > 0)
+            pageHeight = m_stack->heightForWidth(width);
+        if (pageHeight < 0)
+            pageHeight = m_stack != nullptr ? m_stack->sizeHint().height() : 0;
+        const int tabHeight = (m_bar != nullptr && width > 0) ? m_bar->heightForWidth(width)
+                                                              : (m_bar != nullptr ? m_bar->sizeHint().height() : 0);
+        return tabHeight + spacing + qMax(0, pageHeight);
+    }
+
+private:
+    QWidget *m_bar = nullptr;
+    CurrentPageStack *m_stack = nullptr;
+    QList<QPushButton *> m_tabs;
+};
+
+constexpr double kNavPi = 3.14159265358979323846;
+
+/// 旧版 pet/context_menus/icons.py 的 16 单位矢量图标（单色描边，深色 #d6d6d6 / 浅色 #595959）。
+QPixmap navGlyphPixmap(const QString &name, int size, bool dark,
+                       const QColor &stroke = QColor()) {
+    const int px = qMax(1, size);
+    QPixmap pm(px, px);
+    pm.fill(Qt::transparent);
+    QPainter painter(&pm);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.scale(px / 16.0, px / 16.0);
+    const QColor color = stroke.isValid()
+                             ? stroke
+                             : QColor(dark ? QStringLiteral("#d6d6d6") : QStringLiteral("#595959"));
+    painter.setPen(QPen(color, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    QPainterPath path;
+    if (name == QLatin1String("search")) {
+        painter.drawEllipse(QPointF(6.5, 6.5), 4.5, 4.5);
+        painter.drawLine(QPointF(9.8, 9.8), QPointF(14.0, 14.0));
+    } else if (name == QLatin1String("chat")) {
+        painter.drawRoundedRect(QRectF(1.5, 2.0, 13.0, 9.5), 2.4, 2.4);
+        path.moveTo(5.2, 11.2);
+        path.lineTo(4.0, 14.0);
+        path.lineTo(7.4, 11.5);
+        painter.drawPath(path);
+        painter.drawLine(QPointF(4.6, 6.7), QPointF(11.4, 6.7));
+    } else if (name == QLatin1String("update")) {
+        painter.drawArc(QRectF(2.0, 2.0, 12.0, 12.0), 35 * 16, 285 * 16);
+        const QPointF pts[] = {QPointF(10.7, 1.8), QPointF(14.0, 2.5), QPointF(12.0, 5.3)};
+        painter.drawPolygon(QPolygonF(QList<QPointF>(pts, pts + 3)));
+    } else if (name == QLatin1String("settings")) {
+        QPolygonF gear;
+        for (int index = 0; index < 24; ++index) {
+            const double angle = -kNavPi / 2 + index * kNavPi / 12;
+            const double radius = index % 3 == 1 ? 6.2 : 5.15;
+            gear.append(QPointF(8.0 + std::cos(angle) * radius, 8.0 + std::sin(angle) * radius));
+        }
+        painter.drawPolygon(gear);
+        painter.drawEllipse(QPointF(8.0, 8.0), 2.15, 2.15);
+    } else if (name == QLatin1String("pet")) {
+        painter.drawEllipse(QPointF(8.0, 9.4), 3.8, 3.2);
+        const QPointF toes[] = {QPointF(3.8, 5.2), QPointF(6.5, 3.6), QPointF(9.5, 3.6),
+                                QPointF(12.2, 5.2)};
+        for (const QPointF &pt : toes)
+            painter.drawEllipse(pt, 1.25, 1.45);
+    } else if (name == QLatin1String("interaction")) {
+        painter.drawEllipse(QPointF(7.0, 8.0), 3.0, 3.0);
+        painter.drawLine(QPointF(10.0, 10.2), QPointF(13.7, 13.5));
+        painter.drawLine(QPointF(2.0, 3.4), QPointF(3.5, 4.9));
+        painter.drawLine(QPointF(6.2, 1.5), QPointF(6.2, 3.5));
+        painter.drawLine(QPointF(1.5, 8.0), QPointF(3.5, 8.0));
+    } else if (name == QLatin1String("template")) {
+        painter.drawRoundedRect(QRectF(1.5, 2.0, 5.0, 12.0), 1.0, 1.0);
+        painter.drawRoundedRect(QRectF(8.0, 2.0, 6.5, 5.0), 1.0, 1.0);
+        painter.drawRoundedRect(QRectF(8.0, 8.5, 6.5, 5.5), 1.0, 1.0);
+    } else if (name == QLatin1String("application")) {
+        painter.drawRoundedRect(QRectF(2.0, 2.0, 12.0, 12.0), 2.0, 2.0);
+        const QPointF dots[] = {QPointF(5.0, 5.0), QPointF(11.0, 5.0), QPointF(5.0, 11.0),
+                                QPointF(11.0, 11.0)};
+        for (const QPointF &pt : dots)
+            painter.drawEllipse(pt, 1.15, 1.15);
+    } else if (name == QLatin1String("automation")) {
+        painter.drawLine(QPointF(4.0, 4.0), QPointF(11.8, 7.8));
+        painter.drawLine(QPointF(4.0, 12.0), QPointF(11.8, 8.2));
+        painter.drawEllipse(QPointF(3.5, 3.8), 2.0, 2.0);
+        painter.drawEllipse(QPointF(3.5, 12.2), 2.0, 2.0);
+        painter.drawEllipse(QPointF(12.5, 8.0), 2.0, 2.0);
+    } else if (name == QLatin1String("sound")) {
+        path.moveTo(3.0, 6.0);
+        path.lineTo(6.0, 6.0);
+        path.lineTo(9.5, 3.0);
+        path.lineTo(9.5, 13.0);
+        path.lineTo(6.0, 10.0);
+        path.lineTo(3.0, 10.0);
+        path.closeSubpath();
+        painter.drawPath(path);
+        painter.drawArc(QRectF(10.0, 5.5, 4.0, 5.0), -60 * 16, 120 * 16);
+        painter.drawArc(QRectF(9.0, 3.5, 7.0, 9.0), -60 * 16, 120 * 16);
+    } else if (name == QLatin1String("save")) {
+        painter.drawRoundedRect(QRectF(2.7, 2.2, 10.6, 11.6), 1.3, 1.3);
+        painter.drawLine(QPointF(5.9, 2.2), QPointF(5.9, 6.3));
+        painter.drawLine(QPointF(5.9, 6.3), QPointF(10.1, 6.3));
+        painter.drawLine(QPointF(10.1, 6.3), QPointF(10.1, 2.2));
+        painter.drawRoundedRect(QRectF(5.3, 9.9, 5.4, 3.9), 0.7, 0.7);
+    } else if (name == QLatin1String("retry")) {
+        painter.drawArc(QRectF(2.4, 2.4, 11.2, 11.2), 35 * 16, 285 * 16);
+        painter.drawLine(QPointF(10.8, 2.8), QPointF(13.8, 3.2));
+        painter.drawLine(QPointF(13.8, 3.2), QPointF(12.4, 6.0));
+    }
+    return pm;
+}
+
+QIcon navGlyphIcon(const QString &name, int size, bool dark,
+                   const QColor &stroke = QColor()) {
+    return QIcon(navGlyphPixmap(name, size, dark, stroke));
+}
+
+/// 主题色查询：沿父链读取 SettingsDialog 在构造时挂上的调色属性（自绘胶囊开关用）。
+QColor widgetThemeColor(const QWidget *widget, const char *propertyName,
+                        const QColor &fallback) {
+    for (const QWidget *p = widget; p != nullptr; p = p->parentWidget()) {
+        const QVariant value = p->property(propertyName);
+        if (!value.isValid())
+            continue;
+        const QColor color(value.toString());
+        if (color.isValid())
+            return color;
+    }
+    return fallback;
+}
+
+/// 旧版 ToggleSwitch + SettingRow 的 C++ 口径：仍继承 QCheckBox（保留 isChecked/toggled/
+/// setObjectName 等既有语义与测试），自绘为「左文字（标题 + 灰色说明）+ 右胶囊开关」；
+/// 文案里末尾全角括号「（…）」自动拆成说明行（对应旧版 title/hint 两行结构）。
+class ToggleSwitch : public QCheckBox {
+public:
+    explicit ToggleSwitch(QWidget *parent = nullptr) : QCheckBox(parent) {
+        setCursor(Qt::PointingHandCursor);
+    }
+    ToggleSwitch(const QString &text, QWidget *parent = nullptr) : QCheckBox(text, parent) {
+        setCursor(Qt::PointingHandCursor);
+    }
+
+    QSize sizeHint() const override {
+        if (text().isEmpty())
+            return QSize(48, 28);
+        // 高度按当前实际宽度算（未布局前用 480 估算）；否则 QFormLayout 取到的是
+        // 宽行时的矮高度，窄窗口里多行说明会互相压叠。
+        const int w = width() > 240 ? width() : 480;
+        return QSize(w, heightForWidth(w));
+    }
+    void resizeEvent(QResizeEvent *event) override {
+        QCheckBox::resizeEvent(event);
+        const int need = heightForWidth(width());
+        if (minimumHeight() != need) {
+            setMinimumHeight(need);
+            updateGeometry();
+        }
+    }
+    // 自绘胶囊开关：整行（标题、说明与右侧胶囊）都可点；默认 QCheckBox 命中区
+    // 只覆盖原生 indicator+文字，右侧胶囊点下去反而没反应。
+    bool hitButton(const QPoint &pos) const override { return rect().contains(pos); }
+    QSize minimumSizeHint() const override {
+        return text().isEmpty() ? QSize(48, 28) : QSize(140, 30);
+    }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int w) const override {
+        if (text().isEmpty())
+            return 28;
+        const int textW = qMax(60, w - 38 - 22);
+        int h = textHeight(titleText(), 13, static_cast<int>(QFont::Medium), textW);
+        const QString hint = hintText();
+        if (!hint.isEmpty())
+            h += 2 + textHeight(hint, 12, QFont::Normal, textW);
+        return qMax(34, h + 16);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        // 设置窗统一使用角色主题浅色，开关轨道也按浅色取色。
+        const bool dark = false;
+        const bool on = isChecked();
+        const bool enabled = isEnabled();
+        const QRectF track(width() - 38.0, (height() - 22.0) / 2.0 + 1.0, 38.0, 20.0);
+        const QColor accent = widgetThemeColor(this, "themeAccent",
+                                               QColor(QStringLiteral("#4a90d9")));
+        QColor trackColor = on ? (dark ? accent.lighter(112) : accent)
+                               : widgetThemeColor(this, "themeTrackOff",
+                                                  QColor(dark ? QStringLiteral("#3a3a42")
+                                                              : QStringLiteral("#dedede")));
+        if (!enabled)
+            trackColor.setAlphaF(0.45);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(trackColor);
+        painter.drawRoundedRect(track, 10.0, 10.0);
+        const double knobX = track.x() + (on ? 19.0 : 2.0);
+        painter.setBrush(QColor(QStringLiteral("#ffffff")));
+        painter.setPen(QPen(widgetThemeColor(this, "themeTrackOff",
+                                             QColor(dark ? QStringLiteral("#3a3a42")
+                                                         : QStringLiteral("#c9c9c9"))),
+                            0.5));
+        painter.drawEllipse(QRectF(knobX, track.y() + 1.0, 18.0, 18.0));
+
+        const QString title = titleText();
+        if (title.isEmpty())
+            return;
+        const int textW = qMax(60, width() - 38 - 22);
+        const QColor titleColor =
+            !enabled ? widgetThemeColor(this, "themeInkDisabled",
+                                        QColor(dark ? QStringLiteral("#66666e")
+                                                    : QStringLiteral("#a6a8ac")))
+                     : widgetThemeColor(this, "themeInk",
+                                        QColor(dark ? QStringLiteral("#e0e0e6")
+                                                    : QStringLiteral("#252525")));
+        const QColor hintColor =
+            !enabled ? widgetThemeColor(this, "themeInkDisabled",
+                                        QColor(dark ? QStringLiteral("#66666e")
+                                                    : QStringLiteral("#a6a8ac")))
+                     : widgetThemeColor(this, "themeInkMuted",
+                                        QColor(dark ? QStringLiteral("#9a9aa3")
+                                                    : QStringLiteral("#777777")));
+        const int titleH = textHeight(title, 13, static_cast<int>(QFont::Medium), textW);
+        const QString hint = hintText();
+        const int hintH = hint.isEmpty() ? 0 : textHeight(hint, 12, static_cast<int>(QFont::Normal), textW);
+        const int y = (height() - (titleH + (hint.isEmpty() ? 0 : 2 + hintH))) / 2;
+
+        QFont titleFont = font();
+        titleFont.setPixelSize(13);
+        titleFont.setWeight(QFont::Medium);
+        painter.setFont(titleFont);
+        painter.setPen(titleColor);
+        painter.drawText(QRect(0, y, textW, titleH),
+                         Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, title);
+        if (!hint.isEmpty()) {
+            QFont hintFont = font();
+            hintFont.setPixelSize(12);
+            painter.setFont(hintFont);
+            painter.setPen(hintColor);
+            painter.drawText(QRect(0, y + titleH + 2, textW, hintH),
+                             Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, hint);
+        }
+    }
+
+private:
+    static QString textPart(const QString &raw, bool wantHint) {
+        const int idx = raw.indexOf(QChar(0xFF08));
+        const bool hasHint = idx > 0 && raw.endsWith(QChar(0xFF09));
+        if (!hasHint)
+            return wantHint ? QString() : raw.trimmed();
+        return wantHint ? raw.mid(idx + 1, raw.size() - idx - 2).trimmed()
+                        : raw.left(idx).trimmed();
+    }
+    QString titleText() const { return textPart(text(), false); }
+    QString hintText() const { return textPart(text(), true); }
+    static int textHeight(const QString &text, int pixelSize, int weight, int width) {
+        QFont f;
+        f.setPixelSize(pixelSize);
+        f.setWeight(static_cast<QFont::Weight>(weight));
+        const QFontMetrics fm(f);
+        const QRect r = fm.boundingRect(QRect(0, 0, width, 10000),
+                                        Qt::TextWordWrap | Qt::AlignLeft, text);
+        return qMax(fm.height(), r.height());
+    }
+};
 }  // namespace
 
 // ── 分类分页骨架（M4-T11R：域对齐旧版）────────────────────────────────────
 
-QWidget *SettingsDialog::makePage(const QString &title, const QList<QWidget *> &cards) {
-    auto *page = new QWidget(m_pages);
-    auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(4, 4, 8, 8);
-    layout->setSpacing(12);
-    auto *pageTitle = new QLabel(title, page);
-    pageTitle->setObjectName(QStringLiteral("settingsPageTitle"));
-    layout->addWidget(pageTitle);
+namespace {
+QWidget *buildTabContent(QWidget *parent, const QList<QWidget *> &cards) {
+    auto *content = new QWidget(parent);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(18);
     for (QWidget *card : cards) {
-        card->setParent(page);
+        if (card == nullptr)
+            continue;
+        card->setParent(content);
         layout->addWidget(card);
     }
     layout->addStretch(1);
-    auto *scroll = new QScrollArea(m_pages);
+    return content;
+}
+
+QWidget *buildPageShell(QWidget *stackParent, const QString &title, QWidget *content) {
+    auto *page = new QWidget(stackParent);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(30, 24, 28, 20);
+    layout->setSpacing(12);
+    auto *heading = new QLabel(title, page);
+    heading->setObjectName(QStringLiteral("pageTitle"));
+    layout->addWidget(heading, 0, Qt::AlignLeft);
+    content->setMaximumWidth(800);
+    auto *scroll = new QScrollArea(page);
     scroll->setObjectName(QStringLiteral("settingsScroll"));
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidget(page);
-    return scroll;
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+    scroll->setWidget(content);
+    layout->addWidget(scroll, 1);
+    return page;
+}
+}  // namespace
+
+QWidget *SettingsDialog::makePage(const QString &title, const QList<QWidget *> &cards) {
+    QWidget *content = buildTabContent(nullptr, cards);
+    return buildPageShell(m_pages, title, content);
 }
 
-QFrame *SettingsDialog::makeCard(const QString &sectionTitle, QWidget *formWidget) {
-    auto *card = new QFrame(this);
-    card->setObjectName(QStringLiteral("settingsCard"));
-    auto *layout = new QVBoxLayout(card);
-    layout->setContentsMargins(14, 12, 14, 12);
-    layout->setSpacing(10);
-    if (!sectionTitle.isEmpty()) {
-        auto *label = new QLabel(sectionTitle, card);
-        label->setObjectName(QStringLiteral("settingsSectionTitle"));
-        layout->addWidget(label);
-        // M4-T88：标题下一句「这里是什么」（旧版 settings_page_guide 组描述）；没登记的不挂。
-        if (QLabel *desc = settingsguide::makeDescriptionLabel(sectionTitle, card))
-            layout->addWidget(desc);
+QWidget *SettingsDialog::makeTabsPage(
+    const QString &title, const QList<QPair<QString, QList<QWidget *>>> &tabs) {
+    if (tabs.isEmpty())
+        return makePage(title, {});
+    auto *container = new TabContainerWidget;
+    container->setObjectName(QStringLiteral("settingsTaskTabs"));
+    auto *layout = new QVBoxLayout(container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(12);
+    auto *bar = new QWidget(container);
+    bar->setObjectName(QStringLiteral("settingsTaskTabBar"));
+    bar->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    auto *barLayout = new FlowLayout(bar, 2, 2);
+    auto *stack = new CurrentPageStack(container);
+    stack->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    container->setParts(bar, stack);
+    QList<QPushButton *> tabButtons;
+    for (int i = 0; i < tabs.size(); ++i) {
+        const auto &tab = tabs.at(i);
+        auto *btn = new QPushButton(tab.first, bar);
+        btn->setObjectName(QStringLiteral("settingsTaskTab"));
+        btn->setCheckable(true);
+        btn->setAutoExclusive(true);
+        btn->setFocusPolicy(Qt::StrongFocus);
+        btn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        btn->setAccessibleName(QStringLiteral("切换到") + tab.first);
+        connect(btn, &QPushButton::clicked, this, [stack, container, i]() {
+            stack->setCurrentIndex(i);
+            stack->updateGeometry();
+            container->updateGeometry();
+        });
+        barLayout->addWidget(btn);
+        tabButtons.append(btn);
+        stack->addWidget(buildTabContent(stack, tab.second));
+        if (i == 0)
+            btn->setChecked(true);
     }
+    container->setTabs(tabButtons);
+    layout->addWidget(bar, 0, Qt::AlignLeft);
+    layout->addWidget(stack);
+    stack->setCurrentIndex(0);
+    return buildPageShell(m_pages, title, container);
+}
+
+QWidget *SettingsDialog::makeCard(const QString &sectionTitle, QWidget *formWidget) {
+    auto *section = new QWidget(this);
+    auto *outer = new QVBoxLayout(section);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(7);
+    if (!sectionTitle.isEmpty()) {
+        auto *label = new QLabel(sectionTitle, section);
+        label->setObjectName(QStringLiteral("sectionTitle"));
+        outer->addWidget(label);
+        if (QLabel *desc = settingsguide::makeDescriptionLabel(sectionTitle, section)) {
+            desc->setObjectName(QStringLiteral("sectionDescription"));
+            desc->setWordWrap(true);
+            outer->addWidget(desc);
+        }
+    }
+    auto *card = new QFrame(section);
+    card->setObjectName(QStringLiteral("settingsCard"));
+    auto *cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(0, 6, 0, 6);
+    cardLayout->setSpacing(0);
     formWidget->setParent(card);
-    layout->addWidget(formWidget);
-    return card;
+    if (auto *form = qobject_cast<QFormLayout *>(formWidget->layout())) {
+        form->setContentsMargins(16, 6, 16, 6);
+        form->setHorizontalSpacing(16);
+        form->setVerticalSpacing(4);
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        for (int row = 0; row < form->rowCount(); ++row) {
+            if (QLayoutItem *item = form->itemAt(row, QFormLayout::LabelRole)) {
+                if (QWidget *label = item->widget())
+                    label->setProperty("settingLabel", true);
+            }
+        }
+    }
+    cardLayout->addWidget(formWidget);
+    outer->addWidget(card);
+    return section;
 }
 
 QWidget *SettingsDialog::makeHint(const QString &text) {
@@ -321,46 +852,139 @@ QWidget *SettingsDialog::makeHint(const QString &text) {
     return label;
 }
 
+namespace {
+
+/// 旧版 SettingRow 口径的普通设置行：左（标题 + 灰色说明）右（控件）；stacked 时控件另起一行。
+QWidget *settingRowWidget(const QString &title, const QString &hint, QWidget *control,
+                          QWidget *parent, bool stacked = false) {
+    auto *row = new QWidget(parent);
+    auto *titleLabel = new QLabel(title, row);
+    titleLabel->setObjectName(QStringLiteral("settingLabel"));
+    titleLabel->setWordWrap(true);
+    auto *hintLabel = new QLabel(hint, row);
+    hintLabel->setObjectName(QStringLiteral("settingHint"));
+    hintLabel->setWordWrap(true);
+    hintLabel->setVisible(!hint.isEmpty());
+    if (control != nullptr) {
+        control->setParent(row);
+        control->setAccessibleName(title);
+        if (!hint.isEmpty())
+            control->setAccessibleDescription(hint);
+    }
+    if (stacked) {
+        auto *outer = new QVBoxLayout(row);
+        outer->setContentsMargins(0, 10, 0, 10);
+        outer->setSpacing(0);
+        outer->addWidget(titleLabel);
+        outer->addWidget(hintLabel);
+        outer->addSpacing(7);
+        if (control != nullptr)
+            outer->addWidget(control);
+    } else {
+        auto *outer = new QHBoxLayout(row);
+        outer->setContentsMargins(0, 10, 0, 10);
+        outer->setSpacing(18);
+        auto *copy = new QVBoxLayout;
+        copy->setContentsMargins(0, 0, 0, 0);
+        copy->setSpacing(2);
+        copy->addWidget(titleLabel);
+        copy->addWidget(hintLabel);
+        copy->addStretch(1);
+        outer->addLayout(copy, 1);
+        if (control != nullptr)
+            outer->addWidget(control, 0, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    return row;
+}
+
+QWidget *addSettingRow(QFormLayout *form, const QString &title, const QString &hint,
+                       QWidget *control, bool stacked = false) {
+    if (form == nullptr)
+        return nullptr;
+    QWidget *row = settingRowWidget(title, hint, control, form->parentWidget(), stacked);
+    form->addRow(row);
+    return row;
+}
+
+}  // namespace
+
 SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &assetsDir,
                                const Config &current, const QString &userDataDir,
                                QWidget *parent)
     : QDialog(parent), m_base(current), m_assetsDir(assetsDir),
       m_userDataDir(userDataDir), m_theme(theme) {
-    setWindowTitle(QStringLiteral("鲸鱼娘 · 设置"));
-    // 标题栏图标（4.4.195，旧版 modern_settings_dialog → load_application_icon）。
+    setWindowTitle(QStringLiteral("桌宠设置"));
+    // 标题栏图标（旧版 modern_settings_dialog → load_application_icon）。
     setWindowIcon(loadApplicationIcon(m_assetsDir));
-    resize(760, 640);
-    setMinimumSize(680, 540);
-    // 二次元样式（M4-T11R）：底座 + 侧栏导航/白卡片（分类对齐旧版一级域）
-    setStyleSheet(uitheme::dialogStyleSheet(theme) + uitheme::settingsStyleSheet(theme)
-                  + QStringLiteral("[searchMatch=\"true\"]{border:1px solid #ff7aa2;border-radius:4px;}"));
+    resize(800, 560);
+    setMinimumSize(720, 500);
+    // 旧版设置窗 1:1 复刻：跟随系统深浅色（UiTheme::settingsStyleSheet 原样移植）、
+    // 侧栏「保存并退出」+ 搜索 + 图标九域 + 底部命令组；主区大标题 + 页内页签 +
+    // 圆角卡片 + 胶囊开关（旧版 settings_theme_qss.py / settings_widgets.py 口径）。
+    // 设置窗统一使用角色主题浅色（蓝白 / 橙白），不跟随系统深色变成黑底。
+    const bool darkPalette = false;
+    const uitheme::ThemePalette palette = uitheme::paletteForTheme(theme);
+    const QString accentFocus = darkPalette ? palette.darkAccent : palette.accentStrong;
+    // 自绘胶囊开关沿父链读取这些主题色属性（浅/深各一套语义色）。
+    setProperty("themeAccent", palette.accent);
+    setProperty("themeTrackOff",
+                darkPalette ? palette.darkBorderStrong : palette.borderStrong);
+    setProperty("themeInk", darkPalette ? palette.darkText : palette.ink);
+    setProperty("themeInkMuted", darkPalette ? palette.darkMuted : palette.inkMuted);
+    setProperty("themeInkDisabled", darkPalette ? palette.darkFaint : palette.inkDisabled);
+    setStyleSheet(uitheme::settingsStyleSheet(theme)
+                  + QStringLiteral("[searchMatch=\"true\"]{border:1px solid %1;"
+                                   "background:%2;border-radius:4px;}")
+                        .arg(accentFocus,
+                             darkPalette ? palette.darkSelected : palette.accentSoft));
+    const QColor navIconNormal(darkPalette ? palette.darkMuted : palette.inkMuted);
+    const QColor navIconAccent(accentFocus);
+    auto makeNavIcon = [&](const QString &name, const QColor &normal) {
+        QIcon icon;
+        icon.addPixmap(navGlyphPixmap(name, 16, darkPalette, normal), QIcon::Normal,
+                       QIcon::Off);
+        icon.addPixmap(navGlyphPixmap(name, 16, darkPalette, navIconAccent), QIcon::Selected,
+                       QIcon::On);
+        return icon;
+    };
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(10, 10, 10, 10);
-    root->setSpacing(10);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
     auto *body = new QHBoxLayout;
-    body->setSpacing(10);
+    body->setSpacing(0);
+    body->setContentsMargins(0, 0, 0, 0);
     root->addLayout(body, 1);
 
     // ---- 左侧分类导航 ----
     auto *sidebarPane = new QWidget(this);
     sidebarPane->setObjectName(QStringLiteral("sidebarPane"));
-    sidebarPane->setFixedWidth(172);
+    sidebarPane->setFixedWidth(200);
     auto *sideLayout = new QVBoxLayout(sidebarPane);
-    sideLayout->setContentsMargins(0, 0, 0, 0);
-    sideLayout->setSpacing(0);
-    auto *brand = new QLabel(QStringLiteral("鲸鱼娘"), sidebarPane);
-    brand->setObjectName(QStringLiteral("sidebarBrand"));
-    sideLayout->addWidget(brand);
-    auto *version = new QLabel(QStringLiteral("C++ 桌宠 v" PET_CPP_VERSION), sidebarPane);
-    version->setObjectName(QStringLiteral("sidebarVersion"));
-    sideLayout->addWidget(version);
+    sideLayout->setContentsMargins(12, 16, 12, 12);
+    sideLayout->setSpacing(3);
+
+    auto *saveExitBtn = new QPushButton(QStringLiteral("保存并退出"), sidebarPane);
+    saveExitBtn->setObjectName(QStringLiteral("saveAndExit"));
+    saveExitBtn->setIcon(navGlyphIcon(QStringLiteral("save"), 16, darkPalette,
+                                      navIconAccent));
+    saveExitBtn->setToolTip(QStringLiteral(
+        "写入设置并关闭窗口。只有点这个按钮才会保存；直接关窗（X 或 Esc）不保存，"
+        "本次改动会丢弃。"));
+    saveExitBtn->setAutoDefault(false);
+    saveExitBtn->setDefault(false);
+    sideLayout->addWidget(saveExitBtn);
+    connect(saveExitBtn, &QPushButton::clicked, this, &SettingsDialog::accept);
+
     // 设置搜索（M4-T36，对齐旧版 settingsSearch / searchStatus）：Ctrl+F 聚焦，
     // 输入即时切页并高亮命中控件，回车循环跳到下一项。
     m_searchEdit = new QLineEdit(sidebarPane);
     m_searchEdit->setObjectName(QStringLiteral("settingsSearch"));
     m_searchEdit->setPlaceholderText(QStringLiteral("搜索设置…"));
     m_searchEdit->setClearButtonEnabled(true);
+    m_searchEdit->addAction(navGlyphIcon(QStringLiteral("search"), 16, darkPalette,
+                                         navIconNormal),
+                            QLineEdit::LeadingPosition);
     sideLayout->addWidget(m_searchEdit);
     m_searchStatus = new QLabel(sidebarPane);
     m_searchStatus->setObjectName(QStringLiteral("searchStatus"));
@@ -370,13 +994,62 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
 
     m_sidebar = new QListWidget(sidebarPane);
     m_sidebar->setObjectName(QStringLiteral("settingsSidebar"));
-    for (const QString &label : {QStringLiteral("常规"), QStringLiteral("桌宠行为"),
-                                 QStringLiteral("互动"), QStringLiteral("菜单"),
-                                 QStringLiteral("DSH 连接"), QStringLiteral("功能"),
-                                 QStringLiteral("Agent 联动"), QStringLiteral("角色与素材"),
-                                 QStringLiteral("更新与关于")})
-        m_sidebar->addItem(label);
-    sideLayout->addWidget(m_sidebar, 1);  // 列表吃满剩余高度（全部分类可见）
+    m_sidebar->setIconSize(QSize(18, 18));
+    m_sidebar->setSpacing(1);
+    const QList<QPair<QString, QString>> navItems{
+        {QStringLiteral("常规"), QStringLiteral("settings")},
+        {QStringLiteral("桌宠"), QStringLiteral("pet")},
+        {QStringLiteral("互动"), QStringLiteral("interaction")},
+        {QStringLiteral("菜单"), QStringLiteral("application")},
+        {QStringLiteral("功能"), QStringLiteral("template")},
+        {QStringLiteral("DSH 连接"), QStringLiteral("chat")},
+        {QStringLiteral("Agent 联动"), QStringLiteral("automation")},
+        {QStringLiteral("TTS"), QStringLiteral("sound")},
+        {QStringLiteral("更新"), QStringLiteral("update")},
+    };
+    for (const auto &item : navItems) {
+        auto *entry = new QListWidgetItem(makeNavIcon(item.second, navIconNormal), item.first);
+        entry->setSizeHint(QSize(0, 34));
+        m_sidebar->addItem(entry);
+    }
+    sideLayout->addWidget(m_sidebar, 1);
+
+    // 全局兜底命令组（旧版 settings_reset_defaults.create_reset_button）：
+    // 「重置设置…」整行 + 「配置导出 / 配置导入」并排 + 底部版本号。
+    m_resetDefaultsBtn = new QPushButton(QStringLiteral("重置设置…"), sidebarPane);
+    m_resetDefaultsBtn->setObjectName(QStringLiteral("resetDefaults"));
+    m_resetDefaultsBtn->setIcon(navGlyphIcon(QStringLiteral("retry"), 16, darkPalette,
+                                             navIconNormal));
+    m_resetDefaultsBtn->setToolTip(QStringLiteral(
+        "把桌宠设置恢复为默认值；保留 AI 密钥、桌宠档案与会话历史；开机自启按默认关闭。"));
+    m_exportConfigBtn = new QPushButton(QStringLiteral("配置导出"), sidebarPane);
+    m_exportConfigBtn->setObjectName(QStringLiteral("exportConfig"));
+    m_exportConfigBtn->setToolTip(QStringLiteral("把当前全部设置导出为 JSON 文件（可直接再导入）。"));
+    m_importConfigBtn = new QPushButton(QStringLiteral("配置导入"), sidebarPane);
+    m_importConfigBtn->setObjectName(QStringLiteral("importConfig"));
+    m_importConfigBtn->setToolTip(QStringLiteral("从 JSON 文件导入设置，只接受本应用认识的配置键。"));
+    for (QPushButton *btn : {m_resetDefaultsBtn, m_exportConfigBtn, m_importConfigBtn}) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
+    sideLayout->addWidget(m_resetDefaultsBtn);
+    auto *pairRow = new QWidget(sidebarPane);
+    auto *pairLayout = new QHBoxLayout(pairRow);
+    pairLayout->setContentsMargins(0, 0, 0, 0);
+    pairLayout->setSpacing(6);
+    pairLayout->addWidget(m_exportConfigBtn, 1);
+    pairLayout->addWidget(m_importConfigBtn, 1);
+    sideLayout->addWidget(pairRow);
+    auto *versionFooter = new QLabel(QStringLiteral("版本 v" PET_CPP_VERSION), sidebarPane);
+    versionFooter->setObjectName(QStringLiteral("settingsVersion"));
+    versionFooter->setAlignment(Qt::AlignCenter);
+    versionFooter->setToolTip(QStringLiteral("当前运行版本"));
+    versionFooter->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    sideLayout->addWidget(versionFooter);
+    connect(m_resetDefaultsBtn, &QPushButton::clicked, this, &SettingsDialog::onResetDefaults);
+    connect(m_exportConfigBtn, &QPushButton::clicked, this, &SettingsDialog::onExportConfig);
+    connect(m_importConfigBtn, &QPushButton::clicked, this, &SettingsDialog::onImportConfig);
+
     body->addWidget(sidebarPane);
 
     m_pages = new QStackedWidget(this);
@@ -390,6 +1063,10 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
     m_agentFeatureLayout = new QVBoxLayout(m_agentFeatureHost);
     m_agentFeatureLayout->setContentsMargins(0, 0, 0, 0);
     m_agentFeatureLayout->setSpacing(8);
+    // 各页页签的卡片收集（key = 「域/页签」）；所有页面控件构造完后按旧版九域统一装配。
+    QHash<QString, QList<QWidget *>> tabCards;
+    // 功能模块激活卡：每张卡跟随业务页（D91，旧版 settings_features EXTERNAL_CARDS）。
+    QHash<QString, QWidget *> featureFrames;
 
     // ════ 常规：应用启动 ════
     {
@@ -397,104 +1074,115 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         auto *appForm = new QFormLayout(appHost);
         // 系统自启配置是唯一真相（不进 config.json），勾选状态直接查注册表；
         // 保存时即时生效并回读验证。
-        m_autostart = new QCheckBox(QStringLiteral("开机自动启动鲸鱼娘"), appHost);
+        m_autostart = new ToggleSwitch(
+            QStringLiteral("开机自启（登录系统后自动启动桌宠。）"), appHost);
         m_autostart->setChecked(AutoStart::isEnabled());
         appForm->addRow(m_autostart);
 #ifdef Q_OS_WIN
-        m_runElevated = new QCheckBox(
-            QStringLiteral("以管理员权限运行（重启后生效；启动时弹管理员授权，"
-                           "拒绝则取消本次启动。提权不等于防误杀：被 360/反作弊"
-                           "误报时仍需加信任区并提交申诉）"),
+        m_runElevated = new ToggleSwitch(
+            QStringLiteral("以管理员权限运行（以管理员权限重启桌宠（重启后生效；影响所有桌宠）。"
+                           "启动时系统会弹出管理员授权确认，拒绝则本次不启动桌宠。提权可改变部分"
+                           "安全软件对桌宠的自动处置，但不等于防误杀：被 360/反作弊误报时，请在其"
+                           "信任区添加桌宠主程序并提交误报申诉。注意：提权期间无法从普通权限窗口"
+                           "拖放文件到桌宠（文件解读的拖图入口会失效）。）"),
             appHost);
         m_runElevated->setObjectName(QStringLiteral("runElevated"));
         m_runElevated->setChecked(current.runElevated);
         appForm->addRow(m_runElevated);
 #endif
-        m_autoUpdate = new QCheckBox(QStringLiteral("启动后自动检查更新（手动「检查更新」不受影响）"), appHost);
+        // 旧版设置页没有「启动后自动检查更新」这一行：控件保留（保存/搜索兼容），不挂进布局。
+        m_autoUpdate = new ToggleSwitch(QStringLiteral("启动后自动检查更新（手动「检查更新」不受影响）"), appHost);
         m_autoUpdate->setChecked(current.autoUpdateEnabled);
-        appForm->addRow(m_autoUpdate);
+        m_autoUpdate->hide();
 
         // 窗口与系统（M4-T27，旧版「常规 · 窗口与系统」分组）：全屏隐藏 / 全屏穿透 /
         // 录屏隐藏（仅 Windows 生效项标 Windows 口径）/ 跨屏 / 桌面通知。
         QWidget *windowHost = formHost(this);
         auto *windowForm = new QFormLayout(windowHost);
+        QWidget *captureHost = nullptr;
 #ifdef Q_OS_WIN
-        m_autoHideFullscreen = new QCheckBox(
-            QStringLiteral("全屏时自动隐藏（全屏游戏/视频期间自动隐藏，并同时进入免打扰等效）"),
-            windowHost);
+        m_onTop = new ToggleSwitch(
+            QStringLiteral("窗口置顶（始终将桌宠保持在其他窗口上方。）"), windowHost);
+        m_onTop->setObjectName(QStringLiteral("onTopCheck"));
+        m_onTop->setChecked(current.onTop);
+        windowForm->addRow(m_onTop);
+
+        m_autoHideFullscreen = new ToggleSwitch(
+            QStringLiteral("全屏时自动隐藏（全屏游戏或视频期间自动隐藏桌宠，并同时进入免打扰："
+                           "普通提醒先攒着，退出全屏后统一汇报；审批、提问、报错这类要你回应的"
+                           "提示不受影响，任何时候都会冒出来。）"), windowHost);
         m_autoHideFullscreen->setObjectName(QStringLiteral("windowAutoHideFullscreen"));
         m_autoHideFullscreen->setChecked(current.autoHideFullscreen);
         windowForm->addRow(m_autoHideFullscreen);
 
-        m_fullscreenPassthrough = new QCheckBox(
-            QStringLiteral("全屏时鼠标穿透（隐藏优先：需关闭上一项才生效）"), windowHost);
+        m_fullscreenPassthrough = new ToggleSwitch(
+            QStringLiteral("全屏时鼠标穿透（全屏游戏或视频期间桌宠不隐藏，而是整窗鼠标穿透："
+                           "看得见、点不到，不会挡住游戏里的点击。隐藏优先：同时开着「全屏时"
+                           "自动隐藏」时先按隐藏处理，要用穿透请关闭那一项。）"), windowHost);
         m_fullscreenPassthrough->setObjectName(QStringLiteral("windowFullscreenPassthrough"));
         m_fullscreenPassthrough->setChecked(current.fullscreenPassthrough);
-        m_fullscreenPassthrough->setToolTip(QStringLiteral(
-            "全屏游戏或视频期间桌宠不隐藏，而是整窗鼠标穿透：看得见、点不到，"
-            "不会挡住游戏里的点击。隐藏优先：同时开着「全屏时自动隐藏」时先按隐藏处理，"
-            "要用穿透请关闭那一项。"));
         windowForm->addRow(m_fullscreenPassthrough);
 
-        m_hideFromCapture = new QCheckBox(QStringLiteral("不出现在截屏/录屏中（Windows 捕获排除）"),
-                                          windowHost);
+        m_hideFromCapture = new ToggleSwitch(
+            QStringLiteral("不出现在截屏/录屏（让桌宠不出现在截屏、录屏和直播画面里"
+                           "（Windows 捕获排除）。⚠ 与「直播捕获兼容」同时开启时，直播/录屏"
+                           "软件的窗口捕获也会看不到桌宠（Windows 的捕获排除对截图与录屏"
+                           "一视同仁）。）"), windowHost);
         m_hideFromCapture->setObjectName(QStringLiteral("windowHideFromCapture"));
         m_hideFromCapture->setChecked(current.hideFromCapture);
-        m_hideFromCapture->setToolTip(
-            QStringLiteral("让桌宠不出现在截屏、录屏和直播画面里（Windows 捕获排除）。"));
         windowForm->addRow(m_hideFromCapture);
 
         // 直播捕获兼容（M4-T63，旧版 stream_capture_mode）：Tool → 普通顶层窗 + 标题。
-        // M4-T85：头顶气泡与快速对话并入桌宠窗口（主窗子控件），随主窗一起被捕获。
-        m_streamCaptureMode = new QCheckBox(
-            QStringLiteral("直播捕获兼容（让 OBS / 直播姬枚举到桌宠窗口）"), windowHost);
+        captureHost = formHost(this);
+        auto *captureForm = new QFormLayout(captureHost);
+        m_streamCaptureMode = new ToggleSwitch(
+            QStringLiteral("直播捕获兼容（让 OBS 等工具能够枚举并捕获桌宠窗口；OBS 捕获方式请选 "
+                           "Windows 10（1903 及以上），BitBlt 会是黑屏。保存后立即生效。"), captureHost);
         m_streamCaptureMode->setObjectName(QStringLiteral("windowStreamCaptureMode"));
         m_streamCaptureMode->setChecked(current.streamCaptureMode);
-        m_streamCaptureMode->setToolTip(QStringLiteral(
-            "让 OBS 等工具能够枚举并捕获桌宠窗口；OBS 捕获方式请选 Windows 10（1903 及以上），"
-            "BitBlt 会是黑屏。开启后桌宠改为普通顶层窗并显示标题「dsh-pet 桌宠」，"
-            "任务栏会出现图标；头顶气泡与快速对话会并进桌宠窗口一起被捕获"
-            "（快速对话打开时桌宠窗口向上多出一截透明空间，关掉即收回）；"
-            "与「不出现在截屏/录屏中」同时开启时以捕获排除为准。"));
-        windowForm->addRow(m_streamCaptureMode);
+        captureForm->addRow(m_streamCaptureMode);
 #endif
 #ifdef Q_OS_MACOS
-        m_showDockIcon = new QCheckBox(
+        m_showDockIcon = new ToggleSwitch(
             QStringLiteral("显示 Dock 图标（关闭后桌宠仍常驻，可从菜单栏托盘图标恢复）"),
             windowHost);
         m_showDockIcon->setObjectName(QStringLiteral("showDockIcon"));
         m_showDockIcon->setChecked(current.showDockIcon);
         windowForm->addRow(m_showDockIcon);
 #endif
-        m_onTop = new QCheckBox(
-            QStringLiteral("窗口置顶（始终将桌宠保持在其他窗口上方）"), windowHost);
-        m_onTop->setObjectName(QStringLiteral("onTopCheck"));
-        m_onTop->setChecked(current.onTop);
-        windowForm->addRow(m_onTop);
-
-        m_allowCrossScreen = new QCheckBox(
-            QStringLiteral("允许桌宠跨屏（开启后可拖到其他显示器，关闭时留在当前屏）"),
-            windowHost);
+        m_allowCrossScreen = new ToggleSwitch(
+            QStringLiteral("允许桌宠跨屏（开启后，桌宠可以被直接拖到任意一块显示器上；默认关闭，"
+                           "保存后立即生效。有多块屏且任一块屏的缩放不是 100% 时，每块屏各自有一张"
+                           "合成窗，桌宠按它所在那块屏的缩放呈现；多块屏的缩放全是 100% 时，"
+                           "仍是一张合成窗铺满整个桌面。关闭时所有桌宠只留在启动时那块屏，"
+                           "拖不过去；各宠原来记着的屏与位置不会被清掉，重新开启后仍回到各自"
+                           "那块屏的原位置。）"), windowHost);
         m_allowCrossScreen->setObjectName(QStringLiteral("windowAllowCrossScreen"));
         m_allowCrossScreen->setChecked(current.allowCrossScreen);
         windowForm->addRow(m_allowCrossScreen);
 
-        m_systemNotifications = new QCheckBox(
-            QStringLiteral("弹右下角桌面通知（更新检查、运行提示等）"), windowHost);
+        // 系统通知归「DSH 连接 → 通知与朗读」，网络信息归「菜单 → 菜单编排」（旧版位置）。
+        m_systemNotifications = new ToggleSwitch(
+            QStringLiteral("系统通知（对话完成 / 生成失败 / 需要授权时，即使切走窗口也会在桌面"
+                           "右下角提醒。）"), windowHost);
         m_systemNotifications->setObjectName(QStringLiteral("systemNotificationsEnabled"));
         m_systemNotifications->setChecked(current.systemNotificationsEnabled);
-        windowForm->addRow(m_systemNotifications);
-        m_networkInfoMenu = new QCheckBox(
-            QStringLiteral("右键菜单显示「网络信息」入口（公网 IP / 属地 / 外网连通性，打开时取一次）"),
-            windowHost);
+        m_networkInfoMenu = new ToggleSwitch(
+            QStringLiteral("「网络信息」菜单入口（右键菜单里显示「网络信息」：公网 IP、IP 属地"
+                           "（及是否在中国大陆）、Google / GitHub 可达性。只在打开弹窗时取一次"
+                           "（约 1 KB），不轮询；关掉后菜单里保留该入口并置灰，悬停能看到关闭"
+                           "原因。）"), windowHost);
         m_networkInfoMenu->setObjectName(QStringLiteral("networkInfoMenuEnabled"));
         m_networkInfoMenu->setChecked(current.networkInfoMenuEnabled);
-        windowForm->addRow(m_networkInfoMenu);
+        m_networkInfoMenu->hide();
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("常规"),
-            {makeCard(QStringLiteral("应用启动"), appHost),
-             makeCard(QStringLiteral("窗口与系统"), windowHost)}));
+        tabCards[QStringLiteral("general/startup")].append(
+            makeCard(QStringLiteral("应用启动"), appHost));
+        tabCards[QStringLiteral("general/window")].append(
+            makeCard(QStringLiteral("窗口与系统"), windowHost));
+        if (captureHost != nullptr)
+            tabCards[QStringLiteral("general/capture")].append(
+                makeCard(QStringLiteral("直播捕获（高级）"), captureHost));
     }
 
     // ════ 桌宠行为：显示 + 动画与移动 + 拖拽与弹射（旧版域内标签口径）════
@@ -504,7 +1192,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_character = new QComboBox(displayHost);
         m_character->setObjectName(QStringLiteral("characterCombo"));
         collectCharacters(assetsDir, current.character);
-        displayForm->addRow(QStringLiteral("角色"), m_character);
+        // 旧版「显示」页不摆角色下拉（角色在「角色与素材」页）；控件保留供保存/绑定。
+        m_character->hide();
         // 桌宠大小（M4-T23，旧版 scale：SCALE_STEPS 四档，标签按 640 画布宽换算 px）。
         m_petScale = new QComboBox(displayHost);
         {
@@ -534,7 +1223,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             }
             m_petScale->setCurrentIndex(idx >= 0 ? idx : 1);
         }
-        displayForm->addRow(QStringLiteral("桌宠大小"), m_petScale);
+        addSettingRow(displayForm, QStringLiteral("桌宠大小"),
+                      QStringLiteral("调整桌宠在桌面上的显示尺寸。"), m_petScale);
 
         // 气泡文字缩放（M4-T24，旧版 bubble_text_scale 50–300%）：字号与换行宽度等比。
         m_bubbleTextScale = new QSpinBox(displayHost);
@@ -542,7 +1232,10 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_bubbleTextScale->setSingleStep(5);
         m_bubbleTextScale->setSuffix(QStringLiteral(" %"));
         m_bubbleTextScale->setValue(qBound(50, current.bubbleTextScale, 300));
-        displayForm->addRow(QStringLiteral("气泡文字缩放"), m_bubbleTextScale);
+        addSettingRow(displayForm, QStringLiteral("气泡文字大小"),
+                      QStringLiteral("气泡里文字的显示尺寸：气泡与字号一起等比放大（100% 为默认）。"
+                                     "大屏上嫌气泡字小时调大；审批/提问气泡为固定布局，不随本项变化。"),
+                      m_bubbleTextScale);
         // 气泡方案预设（M4-T56，旧版 self_talk_bubble_style 五套，含方位与配色）。
         m_bubbleStyle = new QComboBox(displayHost);
         m_bubbleStyle->setObjectName(QStringLiteral("selfTalkBubbleStyle"));
@@ -550,7 +1243,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_bubbleStyle->addItem(p.label, p.id);
         m_bubbleStyle->setCurrentIndex(m_bubbleStyle->findData(
             bubblestyle::cleanStyle(current.selfTalkBubbleStyle)));
-        displayForm->addRow(QStringLiteral("气泡方案"), m_bubbleStyle);
+        m_bubbleStyle->hide();  // 旧版「气泡方案」在 互动 · 自言自语
 
         // 桌宠不透明度（M4-T24，旧版 pet_opacity 10–100%）。
         m_petOpacity = new QSpinBox(displayHost);
@@ -558,7 +1251,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_petOpacity->setSingleStep(5);
         m_petOpacity->setSuffix(QStringLiteral(" %"));
         m_petOpacity->setValue(qBound(10, current.petOpacity, 100));
-        displayForm->addRow(QStringLiteral("不透明度"), m_petOpacity);
+        addSettingRow(displayForm, QStringLiteral("不透明度"),
+                      QStringLiteral("调整桌宠窗口的整体透明度；100% 为完全不透明。"), m_petOpacity);
         // 导入角色包（M4-T10-7）：选目录 → 校验 videos/manifest.json → 拷到
         // <userDataDir>/characters/<id> → 重载下拉；角色素材重启加载，保存后提示。
         if (!userDataDir.isEmpty()) {
@@ -569,7 +1263,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_importStatus->setObjectName(QStringLiteral("settingHint"));
             importRow->addWidget(importBtn);
             importRow->addWidget(m_importStatus, 1);
-            displayForm->addRow(importRow);
+            importBtn->hide();
+            m_importStatus->hide();
             connect(importBtn, &QPushButton::clicked, this, [this]() {
                 const QString source = QFileDialog::getExistingDirectory(
                     this, QStringLiteral("选择角色包目录（含 videos/manifest.json）"),
@@ -625,16 +1320,12 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                 if (index >= 0)
                     m_character->setCurrentIndex(index);
                 m_importStatus->setText(
-                    QStringLiteral("已导入角色包「%1」。选中后点「保存」，重启鲸鱼娘生效。").arg(packName));
+                    QStringLiteral("已导入角色包「%1」。选中后点「保存」，重启桌宠生效。").arg(packName));
             });
         }
 
         QWidget *animHost = formHost(this);
         auto *animForm = new QFormLayout(animHost);
-        m_noMove = new QCheckBox(QStringLiteral("禁止自动走动（转向与随机动作仍会播放）"),
-                                 animHost);
-        m_noMove->setChecked(current.noMove);
-        animForm->addRow(m_noMove);
 
         // 播放速率（M4-T23，旧版 playback_speed：0.5/0.75/1.0/1.25/1.5/2.0/3.0/4.0，
         // 配置里若是列表外的值则追加保当前值）。
@@ -664,24 +1355,23 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             }
             m_playbackSpeed->setCurrentIndex(idx >= 0 ? idx : 2);
         }
-        animForm->addRow(QStringLiteral("播放速率"), m_playbackSpeed);
+        addSettingRow(animForm, QStringLiteral("播放速率"),
+                      QStringLiteral("控制这只桌宠动画的播放速度。"), m_playbackSpeed);
 
-        // 动画间隔与闲置省电降帧（M4-T49，旧版 animation_gap_seconds /
-        // idle_low_fps_enabled / idle_low_fps_threshold）。
+        // 动画间隔与闲置省电降帧（M4-T49）。
         m_animationGap = new QDoubleSpinBox(animHost);
         m_animationGap->setObjectName(QStringLiteral("animationGap"));
         m_animationGap->setRange(0.0, 3600.0);
         m_animationGap->setSingleStep(0.5);
         m_animationGap->setDecimals(1);
         m_animationGap->setSuffix(QStringLiteral(" 秒"));
-        m_animationGap->setToolTip(QStringLiteral(
-            "非待机动作之间的休息时间；0 秒表示连续播放。"));
         m_animationGap->setValue(qBound(0.0, current.animationGapSeconds, 3600.0));
-        animForm->addRow(QStringLiteral("动作等待间隔"), m_animationGap);
+        addSettingRow(animForm, QStringLiteral("动作等待间隔"),
+                      QStringLiteral("非待机动作之间的休息时间；0 秒表示连续播放。"), m_animationGap);
 
-        m_idleLowFpsCheck = new QCheckBox(
-            QStringLiteral("闲置省电降帧（一段时间不操作桌宠时按半帧率呈现，交互即恢复）"),
-            animHost);
+        m_idleLowFpsCheck = new ToggleSwitch(
+            QStringLiteral("省电模式（一段时间不操作桌宠时，动画按半帧率呈现（24fps 素材 → 12fps 效果）"
+                           "并停止后台动画预热，任何交互立即恢复全帧率。）"), animHost);
         m_idleLowFpsCheck->setObjectName(QStringLiteral("idleLowFpsEnabled"));
         m_idleLowFpsCheck->setChecked(current.idleLowFpsEnabled);
         animForm->addRow(m_idleLowFpsCheck);
@@ -693,17 +1383,39 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_idleLowFpsThreshold->setDecimals(1);
         m_idleLowFpsThreshold->setSuffix(QStringLiteral(" 秒"));
         m_idleLowFpsThreshold->setValue(qBound(1.0, current.idleLowFpsThreshold, 3600.0));
-        animForm->addRow(QStringLiteral("闲置判定秒数"), m_idleLowFpsThreshold);
+        m_idleLowFpsThreshold->hide();  // 旧版设置页不暴露阈值（仅内部/导入导出保留）
         connect(m_idleLowFpsCheck, &QCheckBox::toggled, m_idleLowFpsThreshold,
                 &QWidget::setEnabled);
         m_idleLowFpsThreshold->setEnabled(current.idleLowFpsEnabled);
 
+        m_noMove = new ToggleSwitch(QStringLiteral("不移动（暂停桌宠在桌面上的自动移动。）"),
+                                    animHost);
+        m_noMove->setChecked(current.noMove);
+        animForm->addRow(m_noMove);
+
+        QWidget *positionHost = formHost(this);
+        auto *positionForm = new QFormLayout(positionHost);
+        m_lockPosition = new ToggleSwitch(
+            QStringLiteral("锁定位置（桌宠固定不动，无法拖动；点击互动仍有效）"), positionHost);
+        m_lockPosition->setChecked(current.lockPosition);
+        positionForm->addRow(m_lockPosition);
+        tabCards[QStringLiteral("interaction/position")].append(
+            makeCard(QStringLiteral("位置"), positionHost));
+
         QWidget *dragHost = formHost(this);
         auto *dragForm = new QFormLayout(dragHost);
-        m_dragPhysics = new QCheckBox(QStringLiteral("拖拽物理（弹簧跟随鼠标，松手按速度甩出）"),
-                                      dragHost);
+        m_dragPhysics = new ToggleSwitch(QStringLiteral("拖动物理（启用拖拽惯性、重力和边缘反弹。）"),
+                                         dragHost);
         m_dragPhysics->setChecked(current.dragPhysics);
         dragForm->addRow(m_dragPhysics);
+
+        // 拖拽与弹射输入开关（M4-T23，旧版键 drop_gravity / throw_strength / slingshot_enabled / shift_drag）。
+        m_dropGravity = new ToggleSwitch(
+            QStringLiteral("静止放手下落（松开鼠标时如果宠物几乎没移动，它不再停在半空，而是自然落下、"
+                           "落地静止；贴地松手不会弹起。与「拖动物理」无关：关掉拖动物理后甩出惯性"
+                           "依然不生效。）"), dragHost);
+        m_dropGravity->setChecked(current.dropGravity);
+        dragForm->addRow(m_dropGravity);
 
         m_throwStrength = new QComboBox(dragHost);
         m_throwStrength->addItem(QStringLiteral("轻"), QStringLiteral("gentle"));
@@ -713,164 +1425,137 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         const int strengthIndex =
             m_throwStrength->findData(physics::normalizeThrowStrength(current.throwStrength));
         m_throwStrength->setCurrentIndex(strengthIndex >= 0 ? strengthIndex : 1);
-        dragForm->addRow(QStringLiteral("甩出力度"), m_throwStrength);
+        addSettingRow(dragForm, QStringLiteral("甩出力度"),
+                      QStringLiteral("控制桌宠被甩出或弹射发射时的最大速度限制。"),
+                      m_throwStrength);
         connect(m_dragPhysics, &QCheckBox::toggled, m_throwStrength, &QWidget::setEnabled);
         m_throwStrength->setEnabled(current.dragPhysics);
 
-        // 拖拽与弹射输入开关（M4-T23，旧版键 drop_gravity / slingshot_enabled /
-        // lock_position / shift_drag）。
-        m_dropGravity = new QCheckBox(
-            QStringLiteral("静止放手下落（低速松手自然落地，默认关）"), dragHost);
-        m_dropGravity->setChecked(current.dropGravity);
-        dragForm->addRow(m_dropGravity);
-        m_slingshot = new QCheckBox(
-            QStringLiteral("弹弓弹射（拖拽中右键进入蓄力瞄准，松开左键弹射）"), dragHost);
+        m_slingshot = new ToggleSwitch(
+            QStringLiteral("弹弓弹射（拖拽桌宠时点击右键进入蓄力瞄准，松开左键弹射飞出"
+                           "（Esc或右键取消）。）"), dragHost);
         m_slingshot->setChecked(current.slingshotEnabled);
         dragForm->addRow(m_slingshot);
-        m_lockPosition = new QCheckBox(
-            QStringLiteral("锁定位置（桌宠固定不动，无法拖动；点击互动仍有效）"), dragHost);
-        m_lockPosition->setChecked(current.lockPosition);
-        dragForm->addRow(m_lockPosition);
-        m_shiftDrag = new QCheckBox(
-            QStringLiteral("SHIFT+左键拖动（开启后必须按住 SHIFT 再左键才能拖动）"), dragHost);
+        m_shiftDrag = new ToggleSwitch(
+            QStringLiteral("SHIFT+左键拖动（开启后必须按住 SHIFT 再左键才能拖动桌宠。）"),
+            dragHost);
         m_shiftDrag->setChecked(current.shiftDrag);
         dragForm->addRow(m_shiftDrag);
 
         // 边缘探头（M4-T28，旧键 edge_probe_enabled，默认关）。
         QWidget *probeHost = formHost(this);
         auto *probeForm = new QFormLayout(probeHost);
-        m_edgeProbe = new QCheckBox(
-            QStringLiteral("边缘探头（拖到屏幕左右边缘后自动以 45° 探头姿态窥视；点击真实角色拉直约 5 秒后自动退回）"),
+        m_edgeProbe = new ToggleSwitch(
+            QStringLiteral("边缘探头（拖到屏幕左/右边缘后自动以 45° 探头姿态窥视；点击真实角色会拉直"
+                           "约 5 秒后自动退回。）"),
             probeHost);
         m_edgeProbe->setObjectName(QStringLiteral("edgeProbeEnabled"));
         m_edgeProbe->setChecked(current.edgeProbeEnabled);
         probeForm->addRow(m_edgeProbe);
 
-        // 多开碰撞（M4-T63，旧版 7 键；C++ 单宠拓扑下保留参数与导入导出语义）。
+        // 多开碰撞（M4-T63，旧版 7 键）：主组 2 开关 + 「碰撞参数（高级）」5 项。
         QWidget *collisionHost = formHost(this);
         auto *collisionForm = new QFormLayout(collisionHost);
         const collision::Settings cs = collision::clean(current.collision);
-        m_collisionEnabled = new QCheckBox(
-            QStringLiteral("碰撞开关（多开桌宠之间发生碰撞物理互动）"), collisionHost);
+        m_collisionEnabled = new ToggleSwitch(
+            QStringLiteral("碰撞开关（多开桌宠之间发生碰撞物理互动。开启鼠标穿透的桌宠仍会参与碰撞，"
+                           "锁定位置的桌宠作为固定障碍。）"), collisionHost);
         m_collisionEnabled->setObjectName(QStringLiteral("collisionEnabled"));
         m_collisionEnabled->setChecked(cs.enabled);
-        m_collisionEnabled->setToolTip(QStringLiteral(
-            "多开桌宠之间发生碰撞物理互动。开启鼠标穿透的桌宠仍会参与碰撞，"
-            "锁定位置的桌宠作为固定障碍。"));
         collisionForm->addRow(m_collisionEnabled);
 
-        m_collisionRestitution = new QDoubleSpinBox(collisionHost);
+        m_collisionSoundEnabled = new ToggleSwitch(
+            QStringLiteral("碰撞音效（碰撞时播放音效反馈。）"), collisionHost);
+        m_collisionSoundEnabled->setObjectName(QStringLiteral("collisionSoundEnabled"));
+        m_collisionSoundEnabled->setChecked(cs.soundEnabled);
+        collisionForm->addRow(m_collisionSoundEnabled);
+
+        QWidget *collisionAdvHost = formHost(this);
+        auto *collisionAdvForm = new QFormLayout(collisionAdvHost);
+        m_collisionRestitution = new QDoubleSpinBox(collisionAdvHost);
         m_collisionRestitution->setObjectName(QStringLiteral("collisionRestitution"));
         m_collisionRestitution->setRange(0.0, 1.0);
         m_collisionRestitution->setDecimals(2);
         m_collisionRestitution->setSingleStep(0.02);
         m_collisionRestitution->setValue(cs.restitution);
-        m_collisionRestitution->setToolTip(QStringLiteral(
-            "碰撞反弹的能量保留程度（0~1.00，默认 0.82）。"));
-        collisionForm->addRow(QStringLiteral("撞后弹力"), m_collisionRestitution);
+        addSettingRow(collisionAdvForm, QStringLiteral("撞后弹力"),
+                      QStringLiteral("碰撞反弹的能量保留程度（0~1.00，默认 0.82）。"),
+                      m_collisionRestitution);
 
-        m_collisionFriction = new QDoubleSpinBox(collisionHost);
+        m_collisionFriction = new QDoubleSpinBox(collisionAdvHost);
         m_collisionFriction->setObjectName(QStringLiteral("collisionFriction"));
         m_collisionFriction->setRange(0.0, 0.30);
         m_collisionFriction->setDecimals(2);
         m_collisionFriction->setSingleStep(0.01);
         m_collisionFriction->setValue(cs.friction);
-        m_collisionFriction->setToolTip(QStringLiteral(
-            "擦边碰撞时的切向摩擦阻力（0~0.30，默认 0.08）。"));
-        collisionForm->addRow(QStringLiteral("摩擦系数"), m_collisionFriction);
+        addSettingRow(collisionAdvForm, QStringLiteral("摩擦系数"),
+                      QStringLiteral("擦边碰撞时的切向摩擦阻力（0~0.30，默认 0.08）。"),
+                      m_collisionFriction);
 
-        m_collisionMassScale = new QDoubleSpinBox(collisionHost);
+        m_collisionMassScale = new QDoubleSpinBox(collisionAdvHost);
         m_collisionMassScale->setObjectName(QStringLiteral("collisionMassScale"));
         m_collisionMassScale->setRange(0.5, 2.0);
         m_collisionMassScale->setDecimals(2);
         m_collisionMassScale->setSingleStep(0.1);
         m_collisionMassScale->setValue(cs.massScale);
-        m_collisionMassScale->setToolTip(QStringLiteral(
-            "桌宠的基础质量加权倍率（0.5~2.0，默认 1.0）。"));
-        collisionForm->addRow(QStringLiteral("体重倍率"), m_collisionMassScale);
+        addSettingRow(collisionAdvForm, QStringLiteral("体重倍率"),
+                      QStringLiteral("桌宠的基础质量加权倍率（0.5~2.0，默认 1.0）。"),
+                      m_collisionMassScale);
 
-        m_collisionImpulseCap = new QDoubleSpinBox(collisionHost);
+        m_collisionImpulseCap = new QDoubleSpinBox(collisionAdvHost);
         m_collisionImpulseCap->setObjectName(QStringLiteral("collisionImpulseCap"));
         m_collisionImpulseCap->setRange(1000.0, 12000.0);
         m_collisionImpulseCap->setDecimals(0);
         m_collisionImpulseCap->setSingleStep(500.0);
         m_collisionImpulseCap->setValue(cs.impulseCap);
-        m_collisionImpulseCap->setToolTip(QStringLiteral(
-            "单次碰撞能施加的最大冲量上限（1000~12000，默认 9000）。"));
-        collisionForm->addRow(QStringLiteral("最大撞击力度"), m_collisionImpulseCap);
+        addSettingRow(collisionAdvForm, QStringLiteral("最大撞击力度"),
+                      QStringLiteral("单次碰撞能施加的最大冲量上限（1000~12000，默认 9000）。"),
+                      m_collisionImpulseCap);
 
-        m_collisionSoundEnabled = new QCheckBox(
-            QStringLiteral("碰撞音效（碰撞时播放音效反馈）"), collisionHost);
-        m_collisionSoundEnabled->setObjectName(QStringLiteral("collisionSoundEnabled"));
-        m_collisionSoundEnabled->setChecked(cs.soundEnabled);
-        collisionForm->addRow(m_collisionSoundEnabled);
-
-        m_collisionSoundVolume = new QDoubleSpinBox(collisionHost);
+        m_collisionSoundVolume = new QDoubleSpinBox(collisionAdvHost);
         m_collisionSoundVolume->setObjectName(QStringLiteral("collisionSoundVolume"));
         m_collisionSoundVolume->setRange(0.0, 1.0);
         m_collisionSoundVolume->setDecimals(2);
         m_collisionSoundVolume->setSingleStep(0.05);
         m_collisionSoundVolume->setValue(cs.soundVolume);
-        m_collisionSoundVolume->setToolTip(QStringLiteral("调整碰撞音效播放音量。"));
-        collisionForm->addRow(QStringLiteral("碰撞音量"), m_collisionSoundVolume);
-        collisionForm->addRow(makeHint(QStringLiteral(
-            "碰撞参数由当前协调者桌宠的设置决定；C++ 版为单宠拓扑，"
-            "这组参数与旧版一一对应并随配置导入导出保留。")));
+        addSettingRow(collisionAdvForm, QStringLiteral("碰撞音量"),
+                      QStringLiteral("调整碰撞音效播放音量。"), m_collisionSoundVolume);
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("桌宠行为"),
-            {makeCard(QStringLiteral("显示"), displayHost),
-             makeCard(QStringLiteral("动画与移动"), animHost),
-             makeCard(QStringLiteral("拖拽与弹射"), dragHost),
-             makeCard(QStringLiteral("边缘探头"), probeHost)}));
-    // M4-T77：多开碰撞 7 键在单宠 C++ 拓扑下无执行面，设置页不再摆出这组假开关；
-    // 控件与 Config::collision 仍保留，配置导入/导出与旧版一一对应。
+        tabCards[QStringLiteral("pet/display")].append(
+            makeCard(QStringLiteral("显示"), displayHost));
+        tabCards[QStringLiteral("pet/motion")].append(
+            makeCard(QStringLiteral("动画与移动"), animHost));
+        tabCards[QStringLiteral("pet/motion")].append(
+            makeCard(QStringLiteral("拖拽与弹射"), dragHost));
+        tabCards[QStringLiteral("pet/motion")].append(
+            makeCard(QStringLiteral("边缘探头"), probeHost));
+        tabCards[QStringLiteral("pet/motion")].append(
+            makeCard(QStringLiteral("多开碰撞"), collisionHost));
+        tabCards[QStringLiteral("pet/motion")].append(
+            makeCard(QStringLiteral("碰撞参数（高级）"), collisionAdvHost));
     }
 
     // ════ 互动：点击与音效 + 自言自语（含配图）+ 全局快捷键 ════
     {
         QWidget *clickHost = formHost(this);
         auto *clickForm = new QFormLayout(clickHost);
-        auto *soundRow = new QWidget(clickHost);
-        auto *soundLayout = new QHBoxLayout(soundRow);
-        soundLayout->setContentsMargins(0, 0, 0, 0);
-        m_clickSoundEnabled = new QCheckBox(QStringLiteral("点击音效"), soundRow);
+        m_clickSoundEnabled = new ToggleSwitch(
+            QStringLiteral("点击音效（点击桌宠时播放轻量反馈音效。）"), clickHost);
         m_clickSoundEnabled->setChecked(current.clickSoundEnabled);
-        m_clickSoundVolume = new QSpinBox(soundRow);
-        m_clickSoundVolume->setRange(0, 100);
-        m_clickSoundVolume->setSingleStep(5);
-        m_clickSoundVolume->setSuffix(QStringLiteral(" %"));
-        m_clickSoundVolume->setValue(qBound(0, current.clickSoundVolume, 100));
-        soundLayout->addWidget(m_clickSoundEnabled);
-        soundLayout->addSpacing(16);
-        soundLayout->addWidget(new QLabel(QStringLiteral("音量"), soundRow));
-        soundLayout->addWidget(m_clickSoundVolume);
-        soundLayout->addStretch(1);
-        connect(m_clickSoundEnabled, &QCheckBox::toggled, m_clickSoundVolume,
-                &QSpinBox::setEnabled);
-        m_clickSoundVolume->setEnabled(current.clickSoundEnabled);
-        clickForm->addRow(soundRow);
+        clickForm->addRow(m_clickSoundEnabled);
 
         // 音效音源（M4-T26，旧版 click_sound_pack）：内置默认/小黄鸭包、自定义单文件/文件夹。
         auto *packRow = new QWidget(clickHost);
         auto *packLayout = new QVBoxLayout(packRow);
         packLayout->setContentsMargins(0, 0, 0, 0);
         packLayout->setSpacing(6);
-        auto *packTop = new QWidget(packRow);
-        auto *packTopLayout = new QHBoxLayout(packTop);
-        packTopLayout->setContentsMargins(0, 0, 0, 0);
-        m_clickSoundPackMode = new QComboBox(packTop);
+        m_clickSoundPackMode = new QComboBox(packRow);
         m_clickSoundPackMode->setObjectName(QStringLiteral("clickSoundPackMode"));
         m_clickSoundPackMode->addItem(QStringLiteral("默认包"), QStringLiteral("builtin:default"));
         m_clickSoundPackMode->addItem(QStringLiteral("小黄鸭包"), QStringLiteral("builtin:duck"));
         m_clickSoundPackMode->addItem(QStringLiteral("自定义单文件"), QStringLiteral("file"));
         m_clickSoundPackMode->addItem(QStringLiteral("自定义文件夹（随机）"), QStringLiteral("folder"));
-        m_clickSoundPreview = new QPushButton(QStringLiteral("试听"), packTop);
-        m_clickSoundPreview->setObjectName(QStringLiteral("clickSoundPreview"));
-        packTopLayout->addWidget(m_clickSoundPackMode);
-        packTopLayout->addWidget(m_clickSoundPreview);
-        packTopLayout->addStretch(1);
-        packLayout->addWidget(packTop);
+        packLayout->addWidget(m_clickSoundPackMode);
 
         m_clickSoundPathRow = new QWidget(packRow);
         auto *packPathLayout = new QHBoxLayout(m_clickSoundPathRow);
@@ -883,7 +1568,9 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         packPathLayout->addWidget(m_clickSoundPackPath, 1);
         packPathLayout->addWidget(m_clickSoundBrowse);
         packLayout->addWidget(m_clickSoundPathRow);
-        clickForm->addRow(QStringLiteral("音效音源"), packRow);
+        addSettingRow(clickForm, QStringLiteral("音效音源"),
+                      QStringLiteral("选择预设音效包、自定义音频文件或文件夹随机播放。"),
+                      packRow, true);
 
         {
             const clicksound::ClickSoundPack pack = clicksound::cleanPack(current.clickSoundPack);
@@ -929,17 +1616,48 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                     m_clickSoundPackPath->setText(QDir::toNativeSeparators(picked));
             }
         });
+
+        m_clickSoundVolume = new QSpinBox(clickHost);
+        m_clickSoundVolume->setRange(0, 100);
+        m_clickSoundVolume->setSingleStep(5);
+        m_clickSoundVolume->setSuffix(QStringLiteral(" %"));
+        m_clickSoundVolume->setValue(qBound(0, current.clickSoundVolume, 100));
+        addSettingRow(clickForm, QStringLiteral("音效音量"),
+                      QStringLiteral("调整点击音效播放音量。"), m_clickSoundVolume);
+        connect(m_clickSoundEnabled, &QCheckBox::toggled, m_clickSoundVolume,
+                &QSpinBox::setEnabled);
+        m_clickSoundVolume->setEnabled(current.clickSoundEnabled);
+
+        m_clickSoundPreview = new QPushButton(QStringLiteral("试听"), clickHost);
+        m_clickSoundPreview->setObjectName(QStringLiteral("clickSoundPreview"));
+        addSettingRow(clickForm, QStringLiteral("试听音效"),
+                      QStringLiteral("测试当前选择的点击音效。"), m_clickSoundPreview);
         connect(m_clickSoundPreview, &QPushButton::clicked, this, [this]() {
             clicksound::play(clickSoundPackFromUi(), m_assetsDir, m_userDataDir,
                              m_clickSoundVolume->value());
         });
 
-        m_clickShowSelfTalk = new QCheckBox(QStringLiteral("点击回应时弹一句自言自语"), clickHost);
+        m_clickShowSelfTalk = new ToggleSwitch(
+            QStringLiteral("点击触发自言自语（点击时随机显示一条自言自语内容；打开后可用下方两项"
+                           "把同一句读出来。）"), clickHost);
         m_clickShowSelfTalk->setChecked(current.clickShowSelfTalk);
         clickForm->addRow(m_clickShowSelfTalk);
+        m_selfTalkSpeak = new ToggleSwitch(
+            QStringLiteral("点击台词朗读（点击触发自言自语时，用语音报时的音色把这句话读出来"
+                           "（与报时共用音频通道，不会叠音）。）"), clickHost);
+        m_selfTalkSpeak->setChecked(current.selfTalkSpeakEnabled);
+        clickForm->addRow(m_selfTalkSpeak);
+        m_selfTalkPrecache = new ToggleSwitch(
+            QStringLiteral("台词自动预缓存（保存设置后，在后台把点击台词与点击动画绑定台词合成为"
+                           "本机语音文件，点击时秒出、断网也能说（用与语音报时相同的语音后端和音色，"
+                           "可先在语音报时里点一次试听确认能出声；不想占磁盘就保持关闭，新台词仍走"
+                           "在线合成）。）"), clickHost);
+        m_selfTalkPrecache->setObjectName(QStringLiteral("selfTalkVoicePrecacheEnabled"));
+        m_selfTalkPrecache->setChecked(current.selfTalkVoicePrecacheEnabled);
+        clickForm->addRow(m_selfTalkPrecache);
         m_clickTalkProfiles = current.characterProfiles;
         m_clickTalkBindingsBtn =
-            new QPushButton(QStringLiteral("编辑点击动画台词绑定…"), clickHost);
+            new QPushButton(QStringLiteral("编辑…"), clickHost);
         m_clickTalkBindingsBtn->setObjectName(QStringLiteral("clickTalkBindingsButton"));
         connect(m_clickTalkBindingsBtn, &QPushButton::clicked, this, [this]() {
             const QString cid = m_character->currentData().toString();
@@ -947,45 +1665,23 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             if (dialog.exec() == QDialog::Accepted)
                 m_clickTalkProfiles = dialog.updatedProfiles();
         });
-        clickForm->addRow(QStringLiteral("点击动画台词绑定"), m_clickTalkBindingsBtn);
+        addSettingRow(clickForm, QStringLiteral("点击动画台词绑定"),
+                      QStringLiteral("为每个点击动画设置专属自言自语台词。"),
+                      m_clickTalkBindingsBtn);
 
         QWidget *talkHost = formHost(this);
         auto *talkForm = new QFormLayout(talkHost);
-        m_selfTalkEnabled = new QCheckBox(QStringLiteral("启用自动自言自语"), talkHost);
+        // 气泡方案（旧版在 互动 · 自言自语）
+        m_bubbleStyle->setParent(talkHost);
+        addSettingRow(talkForm, QStringLiteral("气泡方案"),
+                      QStringLiteral("选择气泡视觉与相对桌宠的位置；贴近屏幕边缘时自动换位。"),
+                      m_bubbleStyle);
+        m_bubbleStyle->show();  // 先前在显示页隐藏，移到自言自语行后必须显式恢复显示
+
+        m_selfTalkEnabled = new ToggleSwitch(
+            QStringLiteral("气泡自言自语（让桌宠偶尔显示一条随机思考气泡。）"), talkHost);
         m_selfTalkEnabled->setChecked(current.selfTalkEnabled);
         talkForm->addRow(m_selfTalkEnabled);
-        m_selfTalkSpeak = new QCheckBox(QStringLiteral("朗读台词（点击/自动自言自语弹台词时同步朗读）"), talkHost);
-        m_selfTalkSpeak->setChecked(current.selfTalkSpeakEnabled);
-        talkForm->addRow(m_selfTalkSpeak);
-        m_selfTalkPrecache = new QCheckBox(
-            QStringLiteral("台词自动预缓存（后台用报时同款音色提前合成全局台词与点击绑定台词，点击朗读优先命中本地；默认关）"),
-            talkHost);
-        m_selfTalkPrecache->setObjectName(QStringLiteral("selfTalkVoicePrecacheEnabled"));
-        m_selfTalkPrecache->setChecked(current.selfTalkVoicePrecacheEnabled);
-        talkForm->addRow(m_selfTalkPrecache);
-
-        auto *intervalRow = new QWidget(talkHost);
-        auto *intervalLayout = new QHBoxLayout(intervalRow);
-        intervalLayout->setContentsMargins(0, 0, 0, 0);
-        m_selfTalkMin = new QDoubleSpinBox(intervalRow);
-        m_selfTalkMin->setRange(5.0, 3600.0);
-        m_selfTalkMin->setDecimals(0);
-        m_selfTalkMin->setSingleStep(5.0);
-        m_selfTalkMin->setSuffix(QStringLiteral(" 秒"));
-        m_selfTalkMin->setValue(qBound(5.0, current.selfTalkMinInterval, 3600.0));
-        m_selfTalkMax = new QDoubleSpinBox(intervalRow);
-        m_selfTalkMax->setRange(5.0, 3600.0);
-        m_selfTalkMax->setDecimals(0);
-        m_selfTalkMax->setSingleStep(5.0);
-        m_selfTalkMax->setSuffix(QStringLiteral(" 秒"));
-        m_selfTalkMax->setValue(qBound(5.0, current.selfTalkMaxInterval, 3600.0));
-        intervalLayout->addWidget(new QLabel(QStringLiteral("最短间隔"), intervalRow));
-        intervalLayout->addWidget(m_selfTalkMin);
-        intervalLayout->addSpacing(12);
-        intervalLayout->addWidget(new QLabel(QStringLiteral("最长间隔"), intervalRow));
-        intervalLayout->addWidget(m_selfTalkMax);
-        intervalLayout->addStretch(1);
-        talkForm->addRow(intervalRow);
 
         m_selfTalkDuration = new QDoubleSpinBox(talkHost);
         m_selfTalkDuration->setRange(1.0, 300.0);
@@ -993,46 +1689,79 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_selfTalkDuration->setSingleStep(0.5);
         m_selfTalkDuration->setSuffix(QStringLiteral(" 秒"));
         m_selfTalkDuration->setValue(qBound(1.0, current.selfTalkDurationSeconds, 300.0));
-        talkForm->addRow(QStringLiteral("气泡停留"), m_selfTalkDuration);
+        addSettingRow(talkForm, QStringLiteral("显示时间"),
+                      QStringLiteral("每条文字或图片气泡保持显示的时间。"), m_selfTalkDuration);
+
+        m_selfTalkMin = new QDoubleSpinBox(talkHost);
+        m_selfTalkMin->setRange(5.0, 3600.0);
+        m_selfTalkMin->setDecimals(0);
+        m_selfTalkMin->setSingleStep(5.0);
+        m_selfTalkMin->setSuffix(QStringLiteral(" 秒"));
+        m_selfTalkMin->setValue(qBound(5.0, current.selfTalkMinInterval, 3600.0));
+        addSettingRow(talkForm, QStringLiteral("最短间隔"),
+                      QStringLiteral("上一条气泡消失后，到下一条出现前的最短空闲时间。"),
+                      m_selfTalkMin);
+
+        m_selfTalkMax = new QDoubleSpinBox(talkHost);
+        m_selfTalkMax->setRange(5.0, 3600.0);
+        m_selfTalkMax->setDecimals(0);
+        m_selfTalkMax->setSingleStep(5.0);
+        m_selfTalkMax->setSuffix(QStringLiteral(" 秒"));
+        m_selfTalkMax->setValue(qBound(5.0, current.selfTalkMaxInterval, 3600.0));
+        addSettingRow(talkForm, QStringLiteral("最长间隔"),
+                      QStringLiteral("上一条气泡消失后，到下一条出现前的最长空闲时间。"),
+                      m_selfTalkMax);
 
         m_selfTalkTexts = new QPlainTextEdit(talkHost);
         m_selfTalkTexts->setPlaceholderText(
             QStringLiteral("每行一条；留空时恢复内置文本。"));
         m_selfTalkTexts->setPlainText(current.selfTalkTexts.join(QLatin1Char('\n')));
         m_selfTalkTexts->setMinimumHeight(96);
-        talkForm->addRow(QStringLiteral("候选内容"), m_selfTalkTexts);
+        addSettingRow(talkForm, QStringLiteral("候选内容"),
+                      QStringLiteral("每行一条；留空时恢复内置文本。"), m_selfTalkTexts, true);
 
-        // 气泡配图（M4-T11R，旧版自言自语/点击回应共读同三项）
-        m_selfTalkImageDir = new QLineEdit(talkHost);
+        // 气泡配图（M4-T11R）：目录选择器（输入框 + 浏览），留空使用内置彩蛋池。
+        auto *imageDirRow = new QWidget(talkHost);
+        auto *imageDirLayout = new QHBoxLayout(imageDirRow);
+        imageDirLayout->setContentsMargins(0, 0, 0, 0);
+        imageDirLayout->setSpacing(6);
+        m_selfTalkImageDir = new QLineEdit(imageDirRow);
         m_selfTalkImageDir->setPlaceholderText(
             QStringLiteral("默认 assets/General 共用池（按角色自动补专属池："
                            "dafeiyu 系 dafeiyu / xiaoke 系 xiaoke / 未指定 other）"));
         m_selfTalkImageDir->setText(current.selfTalkImageDir);
-        talkForm->addRow(QStringLiteral("图片目录"), m_selfTalkImageDir);
-        auto *imageParamsRow = new QWidget(talkHost);
-        auto *imageParamsLayout = new QHBoxLayout(imageParamsRow);
-        imageParamsLayout->setContentsMargins(0, 0, 0, 0);
-        m_selfTalkImageChance = new QSpinBox(imageParamsRow);
-        m_selfTalkImageChance->setRange(0, 100);
-        m_selfTalkImageChance->setSingleStep(5);
-        m_selfTalkImageChance->setSuffix(QStringLiteral(" %"));
-        m_selfTalkImageChance->setValue(qBound(0, current.selfTalkImageChance, 100));
-        m_selfTalkImageScale = new QSpinBox(imageParamsRow);
+        auto *imageDirBrowse = new QPushButton(QStringLiteral("浏览…"), imageDirRow);
+        connect(imageDirBrowse, &QPushButton::clicked, this, [this]() {
+            const QString picked = QFileDialog::getExistingDirectory(
+                this, QStringLiteral("选择气泡配图目录"), m_selfTalkImageDir->text().trimmed());
+            if (!picked.isEmpty())
+                m_selfTalkImageDir->setText(QDir::toNativeSeparators(picked));
+        });
+        imageDirLayout->addWidget(m_selfTalkImageDir, 1);
+        imageDirLayout->addWidget(imageDirBrowse);
+        addSettingRow(
+            talkForm, QStringLiteral("图片目录"),
+            QStringLiteral("从目录中的常见图片格式随机选择；默认 General 共用池（按角色自动补专属池），留空时只显示文本。"),
+            imageDirRow, true);
+
+        m_selfTalkImageScale = new QSpinBox(talkHost);
         m_selfTalkImageScale->setRange(50, 300);
         m_selfTalkImageScale->setSingleStep(10);
         m_selfTalkImageScale->setSuffix(QStringLiteral(" %"));
         m_selfTalkImageScale->setValue(qBound(50, current.selfTalkImageScale, 300));
-        imageParamsLayout->addWidget(new QLabel(QStringLiteral("配图概率"), imageParamsRow));
-        imageParamsLayout->addWidget(m_selfTalkImageChance);
-        imageParamsLayout->addSpacing(12);
-        imageParamsLayout->addWidget(new QLabel(QStringLiteral("配图大小"), imageParamsRow));
-        imageParamsLayout->addWidget(m_selfTalkImageScale);
-        imageParamsLayout->addStretch(1);
-        talkForm->addRow(imageParamsRow);
+        addSettingRow(talkForm, QStringLiteral("配图大小"),
+                      QStringLiteral("气泡里配图的显示尺寸（100% 为默认）。"),
+                      m_selfTalkImageScale);
 
-        talkForm->addRow(makeHint(QStringLiteral(
-            "配图概率：点击/定时自言自语时显示配图的概率（其余显示文本）；"
-            "配图大小 100% 为默认基准宽。")));
+        m_selfTalkImageChance = new QSpinBox(talkHost);
+        m_selfTalkImageChance->setRange(0, 100);
+        m_selfTalkImageChance->setSingleStep(5);
+        m_selfTalkImageChance->setSuffix(QStringLiteral(" %"));
+        m_selfTalkImageChance->setValue(qBound(0, current.selfTalkImageChance, 100));
+        addSettingRow(talkForm, QStringLiteral("配图概率"),
+                      QStringLiteral("点击/定时自言自语时显示配图的概率，其余显示文本；0% 表示只出文本。"
+                                     "图片目录里往往有几十张图，这一项决定文本还能不能轮到（默认 30%）。"),
+                      m_selfTalkImageChance);
 
         QWidget *hotkeyHost = formHost(this);
         auto *hotkeyForm = new QFormLayout(hotkeyHost);
@@ -1040,11 +1769,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         const bool hotkeySupported =
             hotkey::platformSupported()
             && !qEnvironmentVariableIsSet("PET_CPP_TEST_HOTKEYS_UNSUPPORTED");
-        if (hotkeySupported) {
-            hotkeyForm->addRow(makeHint(
-                QStringLiteral("留空 = 不绑定；需至少一个修饰键（Ctrl/Alt/Shift/Win），F1–F24 可单键。"
-                               "Raw Input 主通道（管理员权限全屏游戏也生效），不可用时自动回退旧通道。")));
-        } else {
+        if (!hotkeySupported) {
             hotkeyForm->addRow(makeHint(
                 QStringLiteral("留空 = 不绑定；需至少一个修饰键（Ctrl/Alt/Shift/Win），F1–F24 可单键。")));
             hotkeyForm->addRow(makeHint(
@@ -1104,11 +1829,12 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_voiceMaxSeconds->setValue(qBound(10, current.voiceInputMaxSeconds, 240));
         hotkeyForm->addRow(QStringLiteral("录音上限"), m_voiceMaxSeconds);
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("互动"),
-            {makeCard(QStringLiteral("点击与音效"), clickHost),
-             makeCard(QStringLiteral("自言自语"), talkHost),
-             makeCard(QStringLiteral("全局快捷键"), hotkeyHost)}));
+        tabCards[QStringLiteral("interaction/click")].append(
+            makeCard(QStringLiteral("点击反馈"), clickHost));
+        tabCards[QStringLiteral("interaction/self_talk")].append(
+            makeCard(QStringLiteral("自言自语"), talkHost));
+        tabCards[QStringLiteral("interaction/hotkeys")].append(
+            makeCard(QStringLiteral("快捷键"), hotkeyHost));
     }
 
     // ════ 菜单：菜单外观 + 菜单编排（M4-T21，旧版「菜单」页外观/内容与布局口径）════
@@ -1119,15 +1845,18 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         auto *appearanceForm = new QFormLayout(appearanceHost);
         m_menuTheme = new QComboBox(appearanceHost);
         m_menuTheme->setObjectName(QStringLiteral("menuThemeSelect"));
-        m_menuTheme->addItem(QStringLiteral("跟随角色主题"), QStringLiteral("theme"));
+        m_menuTheme->addItem(QStringLiteral("跟随角色主题（蓝白 / 橙白）"),
+                             QStringLiteral("theme"));
         m_menuTheme->addItem(QStringLiteral("跟随系统"), QStringLiteral("system"));
         m_menuTheme->addItem(QStringLiteral("浅色"), QStringLiteral("light"));
         m_menuTheme->addItem(QStringLiteral("深色"), QStringLiteral("dark"));
+        if (m_menuTheme->findData(appearance.theme) < 0)
+            m_menuTheme->addItem(QStringLiteral("跟随角色主题"), QStringLiteral("theme"));
         m_menuTheme->setCurrentIndex(qMax(0, m_menuTheme->findData(appearance.theme)));
-        appearanceForm->addRow(QStringLiteral("颜色主题"), m_menuTheme);
-        appearanceForm->addRow(makeHint(QStringLiteral(
-            "「跟随角色主题」= 菜单配色随角色（大肥鱼蓝白 / 小克橙白）；选浅色/深色/跟随系统时"
-            "改用下面浅色/深色主题的三色配色。")));
+        addSettingRow(appearanceForm, QStringLiteral("颜色主题"),
+                      QStringLiteral("默认跟随角色主题（大肥鱼蓝白 / 小克橙白）；也可改为跟随系统，"
+                                     "或固定使用浅色/深色菜单。"),
+                      m_menuTheme);
 
         m_menuDensity = new QComboBox(appearanceHost);
         m_menuDensity->setObjectName(QStringLiteral("menuDensitySelect"));
@@ -1135,7 +1864,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_menuDensity->addItem(QStringLiteral("标准"), QStringLiteral("standard"));
         m_menuDensity->addItem(QStringLiteral("宽松"), QStringLiteral("spacious"));
         m_menuDensity->setCurrentIndex(qMax(0, m_menuDensity->findData(appearance.density)));
-        appearanceForm->addRow(QStringLiteral("菜单密度"), m_menuDensity);
+        addSettingRow(appearanceForm, QStringLiteral("菜单密度"),
+                      QStringLiteral("调整新版右键菜单的菜单项高度和分组留白。"), m_menuDensity);
 
         m_menuRadius = new QComboBox(appearanceHost);
         m_menuRadius->setObjectName(QStringLiteral("menuRadiusSelect"));
@@ -1145,92 +1875,91 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_menuRadius->addItem(QStringLiteral("%1 px").arg(appearance.cornerRadius),
                                   appearance.cornerRadius);
         m_menuRadius->setCurrentIndex(qMax(0, m_menuRadius->findData(appearance.cornerRadius)));
-        appearanceForm->addRow(QStringLiteral("圆角大小"), m_menuRadius);
+        addSettingRow(appearanceForm, QStringLiteral("圆角大小"),
+                      QStringLiteral("调整新版右键菜单和子菜单的外轮廓圆角。"), m_menuRadius);
 
         auto *fontCombo = new LazyFontCombo(appearanceHost);
         fontCombo->setObjectName(QStringLiteral("menuFontSelect"));
         fontCombo->preselect(appearance.uiFont);
         m_menuFont = fontCombo;
-        appearanceForm->addRow(QStringLiteral("UI 字体"), m_menuFont);
+        addSettingRow(appearanceForm, QStringLiteral("UI 字体"),
+                      QStringLiteral("设置新版菜单使用的界面字体。"), m_menuFont);
 
         m_menuFontSize = new QComboBox(appearanceHost);
         m_menuFontSize->setObjectName(QStringLiteral("menuFontSizeSelect"));
         for (int size = 10; size <= 18; ++size)
             m_menuFontSize->addItem(QStringLiteral("%1 px").arg(size), size);
         m_menuFontSize->setCurrentIndex(qMax(0, m_menuFontSize->findData(appearance.uiFontSize)));
-        appearanceForm->addRow(QStringLiteral("UI 字号"), m_menuFontSize);
+        addSettingRow(appearanceForm, QStringLiteral("UI 字号"),
+                      QStringLiteral("同步调整主菜单与多级菜单的字号。"), m_menuFontSize);
 
-        auto *translucentRow = new QWidget(appearanceHost);
-        auto *translucentLayout = new QHBoxLayout(translucentRow);
-        translucentLayout->setContentsMargins(0, 0, 0, 0);
-        translucentLayout->setSpacing(10);
-        m_menuTranslucent = new QCheckBox(QStringLiteral("半透明菜单"), translucentRow);
+        m_menuTranslucent = new ToggleSwitch(
+            QStringLiteral("半透明菜单（使用接近 Modern 的半透明浮层表面。）"), appearanceHost);
         m_menuTranslucent->setChecked(appearance.translucent);
-        translucentLayout->addWidget(m_menuTranslucent);
-        translucentLayout->addWidget(new QLabel(QStringLiteral("表面不透明度"), translucentRow));
-        m_menuOpacity = new QDoubleSpinBox(translucentRow);
+        appearanceForm->addRow(m_menuTranslucent);
+        m_menuOpacity = new QDoubleSpinBox(appearanceHost);
         m_menuOpacity->setRange(0.72, 1.0);
         m_menuOpacity->setSingleStep(0.02);
         m_menuOpacity->setDecimals(2);
         m_menuOpacity->setValue(appearance.opacity);
         m_menuOpacity->setEnabled(appearance.translucent);
-        translucentLayout->addWidget(m_menuOpacity);
-        translucentLayout->addStretch(1);
+        addSettingRow(appearanceForm, QStringLiteral("表面不透明度"),
+                      QStringLiteral("调整菜单背景透出桌面内容的程度。"), m_menuOpacity);
         connect(m_menuTranslucent, &QCheckBox::toggled, m_menuOpacity, &QWidget::setEnabled);
-        appearanceForm->addRow(translucentRow);
 
-        auto addColorRows = [&](const QString &sectionTitle, const QString &prefix,
-                                const QString &bg, const QString &fg, const QString &hover) {
-            QWidget *host = formHost(this);
-            auto *form = new QFormLayout(host);
-            const struct {
-                QString label;
-                QString key;
-                QString value;
-            } rows[] = {
-                {QStringLiteral("背景色"), prefix + QStringLiteral("_background"), bg},
-                {QStringLiteral("文字色"), prefix + QStringLiteral("_foreground"), fg},
-                {QStringLiteral("悬停色"), prefix + QStringLiteral("_hover"), hover},
-            };
-            for (const auto &row : rows) {
-                auto *line = new QWidget(host);
-                auto *lineLayout = new QHBoxLayout(line);
-                lineLayout->setContentsMargins(0, 0, 0, 0);
-                lineLayout->setSpacing(6);
-                auto *edit = new QLineEdit(row.value, line);
-                edit->setObjectName(QStringLiteral("menuColor_") + row.key);
-                edit->setMaximumWidth(110);
-                edit->setPlaceholderText(QStringLiteral("#rrggbb"));
-                auto *pick = new QPushButton(QStringLiteral("选色…"), line);
-                pick->setAutoDefault(false);
-                pick->setDefault(false);
-                lineLayout->addWidget(edit);
-                lineLayout->addWidget(pick);
-                lineLayout->addStretch(1);
-                connect(pick, &QPushButton::clicked, this, [this, edit]() {
-                    const QColor initial(edit->text().trimmed());
-                    const QColor picked = QColorDialog::getColor(
-                        initial.isValid() ? initial : QColor(Qt::white), this,
-                        QStringLiteral("选择菜单颜色"));
-                    if (picked.isValid())
-                        edit->setText(picked.name());
-                });
-                m_menuColorEdits.insert(row.key, edit);
-                form->addRow(row.label, line);
-            }
-            return makeCard(sectionTitle, host);
+        // 高级配色（旧版单卡 6 行：浅色三色在前、深色三色在后）
+        QWidget *colorHost = formHost(this);
+        auto *colorForm = new QFormLayout(colorHost);
+        const struct {
+            QString title;
+            QString hint;
+            QString key;
+            QString value;
+        } colorRows[] = {
+            {QStringLiteral("背景色"), QStringLiteral("浅色菜单的浮层背景。"),
+             QStringLiteral("light_background"), appearance.lightBackground},
+            {QStringLiteral("文字色"), QStringLiteral("浅色菜单的主要文字与图标颜色。"),
+             QStringLiteral("light_foreground"), appearance.lightForeground},
+            {QStringLiteral("悬停色"), QStringLiteral("鼠标悬停菜单项时的背景。"),
+             QStringLiteral("light_hover"), appearance.lightHover},
+            {QStringLiteral("背景色"), QStringLiteral("深色菜单的浮层背景。"),
+             QStringLiteral("dark_background"), appearance.darkBackground},
+            {QStringLiteral("文字色"), QStringLiteral("深色菜单的主要文字与图标颜色。"),
+             QStringLiteral("dark_foreground"), appearance.darkForeground},
+            {QStringLiteral("悬停色"), QStringLiteral("鼠标悬停菜单项时的背景。"),
+             QStringLiteral("dark_hover"), appearance.darkHover},
         };
-        QWidget *lightCard = addColorRows(QStringLiteral("浅色主题"),
-                                          QStringLiteral("light"), appearance.lightBackground,
-                                          appearance.lightForeground, appearance.lightHover);
-        QWidget *darkCard = addColorRows(QStringLiteral("深色主题"), QStringLiteral("dark"),
-                                         appearance.darkBackground, appearance.darkForeground,
-                                         appearance.darkHover);
+        for (const auto &row : colorRows) {
+            auto *line = new QWidget(colorHost);
+            auto *lineLayout = new QHBoxLayout(line);
+            lineLayout->setContentsMargins(0, 0, 0, 0);
+            lineLayout->setSpacing(6);
+            auto *edit = new QLineEdit(row.value, line);
+            edit->setObjectName(QStringLiteral("menuColor_") + row.key);
+            edit->setMaximumWidth(110);
+            edit->setPlaceholderText(QStringLiteral("#rrggbb"));
+            auto *pick = new QPushButton(QStringLiteral("选色…"), line);
+            pick->setAutoDefault(false);
+            pick->setDefault(false);
+            lineLayout->addWidget(edit);
+            lineLayout->addWidget(pick);
+            connect(pick, &QPushButton::clicked, this, [this, edit]() {
+                const QColor initial(edit->text().trimmed());
+                const QColor picked = QColorDialog::getColor(
+                    initial.isValid() ? initial : QColor(Qt::white), this,
+                    QStringLiteral("选择菜单颜色"));
+                if (picked.isValid())
+                    edit->setText(picked.name());
+            });
+            m_menuColorEdits.insert(row.key, edit);
+            addSettingRow(colorForm, row.title, row.hint, line);
+        }
 
         // 彩蛋入口（M4-T29，旧版「菜单 · 外观 · 彩蛋入口」五行：开关/标题/提示/头像/目录）
         QWidget *eggHost = formHost(this);
         auto *eggForm = new QFormLayout(eggHost);
-        m_eggEnabled = new QCheckBox(QStringLiteral("显示彩蛋（右键菜单首行的头像入口）"), eggHost);
+        m_eggEnabled = new ToggleSwitch(
+            QStringLiteral("显示彩蛋（控制新版菜单首行彩蛋入口是否显示。）"), eggHost);
         m_eggEnabled->setObjectName(QStringLiteral("eggEnabled"));
         m_eggEnabled->setChecked(current.menuEasterEggEnabled);
         eggForm->addRow(m_eggEnabled);
@@ -1239,13 +1968,15 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_eggTitle->setObjectName(QStringLiteral("eggTitleEdit"));
         m_eggTitle->setMaxLength(40);
         m_eggTitle->setText(current.menuEasterEggTitle);
-        eggForm->addRow(QStringLiteral("入口标题"), m_eggTitle);
+        addSettingRow(eggForm, QStringLiteral("入口标题"),
+                      QStringLiteral("显示在圆形头像右侧的文字。"), m_eggTitle);
 
         m_eggHint = new QLineEdit(eggHost);
         m_eggHint->setObjectName(QStringLiteral("eggHintEdit"));
         m_eggHint->setMaxLength(20);
         m_eggHint->setText(current.menuEasterEggHint);
-        eggForm->addRow(QStringLiteral("右侧提示"), m_eggHint);
+        addSettingRow(eggForm, QStringLiteral("右侧提示"),
+                      QStringLiteral("显示在鼠标指针图标后的短提示。"), m_eggHint);
 
         auto *eggAvatarRow = new QWidget(eggHost);
         auto *eggAvatarLayout = new QHBoxLayout(eggAvatarRow);
@@ -1267,7 +1998,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         });
         eggAvatarLayout->addWidget(m_eggAvatar, 1);
         eggAvatarLayout->addWidget(eggAvatarBrowse);
-        eggForm->addRow(QStringLiteral("头像图片"), eggAvatarRow);
+        addSettingRow(eggForm, QStringLiteral("头像图片"),
+                      QStringLiteral("使用绝对路径；支持常见图片格式。"), eggAvatarRow);
 
         auto *eggDirRow = new QWidget(eggHost);
         auto *eggDirLayout = new QHBoxLayout(eggDirRow);
@@ -1288,11 +2020,9 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         });
         eggDirLayout->addWidget(m_funImageDir, 1);
         eggDirLayout->addWidget(eggDirBrowse);
-        eggForm->addRow(QStringLiteral("弹窗图片目录"), eggDirRow);
+        addSettingRow(eggForm, QStringLiteral("弹窗图片目录"),
+                      QStringLiteral("默认 General 共用池（按角色自动补专属池）；也可填绝对路径，每次点击随机选一张。"), eggDirRow);
 
-        eggForm->addRow(makeHint(QStringLiteral(
-            "标题显示在圆形头像右侧；右侧提示显示在鼠标指针图标后；弹窗图片目录每次"
-            "点击随机出一张图。相对路径按内置 assets 解析，失效回退内置彩蛋池。")));
         auto syncEggEnabled = [this, eggAvatarBrowse, eggDirBrowse](bool on) {
             m_eggTitle->setEnabled(on);
             m_eggHint->setEnabled(on);
@@ -1309,9 +2039,6 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         auto *editorLayout = new QVBoxLayout(editorHost);
         editorLayout->setContentsMargins(0, 0, 0, 0);
         editorLayout->setSpacing(8);
-        editorLayout->addWidget(makeHint(QStringLiteral(
-            "左边编辑右键菜单的显示项、顺序、名称与子菜单，右边是实时预览。"
-            "保存后立即生效；「恢复默认」回到内置菜单。")));
         m_menuEditor = new MenuLayoutEditor(editorHost);
         m_menuEditor->setObjectName(QStringLiteral("menuLayoutEditor"));
         m_menuEditor->setLayoutOverride(current.menuLayout);
@@ -1334,29 +2061,41 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             return QString();
         });
         editorLayout->addWidget(m_menuEditor);
+        m_networkInfoMenu->setParent(editorHost);
+        editorLayout->addWidget(settingRowWidget(
+            QStringLiteral("「网络信息」菜单入口"),
+            QStringLiteral("右键菜单里显示「网络信息」：公网 IP、IP 属地（及是否在中国大陆）、"
+                           "Google / GitHub 可达性。只在打开弹窗时取一次（约 1 KB），不轮询；"
+                           "关掉后菜单里保留该入口并置灰，悬停能看到关闭原因。"),
+            m_networkInfoMenu, editorHost));
+        m_networkInfoMenu->show();  // 先前在窗口与系统页隐藏，移到菜单编排后恢复显示
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("菜单"),
-            {makeCard(QStringLiteral("菜单外观"), appearanceHost), lightCard, darkCard,
-             makeCard(QStringLiteral("彩蛋入口"), eggHost),
-             makeCard(QStringLiteral("菜单编排"), editorHost)}));
+        tabCards[QStringLiteral("menu/layout")].append(
+            makeCard(QStringLiteral("内容与布局"), editorHost));
+        tabCards[QStringLiteral("menu/appearance")].append(
+            makeCard(QStringLiteral("菜单外观"), appearanceHost));
+        tabCards[QStringLiteral("menu/appearance")].append(
+            makeCard(QStringLiteral("高级配色"), colorHost));
+        tabCards[QStringLiteral("menu/appearance")].append(
+            makeCard(QStringLiteral("彩蛋入口"), eggHost));
     }
 
     // ════ DSH 连接：AI 对话 + 回复朗读（旧版朗读行在 DSH 域）════
     {
         QWidget *dshHost = formHost(this);
         auto *dshForm = new QFormLayout(dshHost);
-        dshForm->addRow(makeHint(
-            QStringLiteral("所有 AI 能力由 DSH 提供（无本地模型回退）；未启用时对话等入口会显式提示未连接。")));
-
-        m_dshEnabled = new QCheckBox(QStringLiteral("启用 DSH 原生后端"), dshHost);
+        m_dshEnabled = new ToggleSwitch(
+            QStringLiteral("启用 DSH 原生后端（对话交给 DSH 插件（/pet/v1）：会话、人格、记忆、模型"
+                           "都在那边，桌宠只是壳。未连接会显式报错；视觉模型也在插件设置里配。）"),
+            dshHost);
         m_dshEnabled->setChecked(current.dshEnabled);
         dshForm->addRow(m_dshEnabled);
 
         m_dshBaseUrl = new QLineEdit(dshHost);
-        m_dshBaseUrl->setPlaceholderText(QStringLiteral("http://127.0.0.1:3001"));
+        m_dshBaseUrl->setPlaceholderText(QStringLiteral("留空用同机默认（本机部署不用改）"));
         m_dshBaseUrl->setText(current.dshBaseUrl);
-        dshForm->addRow(QStringLiteral("DSH 地址"), m_dshBaseUrl);
+        addSettingRow(dshForm, QStringLiteral("DSH 地址"),
+                      QStringLiteral("留空用同机默认（本机部署不用改）。"), m_dshBaseUrl, true);
 
         auto *tokenRow = new QWidget(dshHost);
         auto *tokenLayout = new QHBoxLayout(tokenRow);
@@ -1379,12 +2118,15 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                 });
         tokenLayout->addWidget(m_dshToken, 1);
         tokenLayout->addWidget(tokenReveal);
-        dshForm->addRow(QStringLiteral("口令"), tokenRow);
+        addSettingRow(dshForm, QStringLiteral("连接口令"),
+                      QStringLiteral("与 DSH 插件设置里的连接口令一致；同机开放模式留空。"),
+                      tokenRow, true);
 
+        // 旧版设置页没有「对话入口」这一行（入口固定 pet-ai）；控件保留供保存。
         m_dshEntry = new QLineEdit(dshHost);
         m_dshEntry->setPlaceholderText(QStringLiteral("pet-ai"));
         m_dshEntry->setText(current.dshEntry);
-        dshForm->addRow(QStringLiteral("对话入口"), m_dshEntry);
+        m_dshEntry->hide();
 
         connect(m_dshEnabled, &QCheckBox::toggled, m_dshBaseUrl, &QWidget::setEnabled);
         connect(m_dshEnabled, &QCheckBox::toggled, m_dshToken, &QWidget::setEnabled);
@@ -1393,30 +2135,45 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_dshToken->setEnabled(current.dshEnabled);
         m_dshEntry->setEnabled(current.dshEnabled);
 
+        QWidget *notifyHost = formHost(this);
+        auto *notifyForm = new QFormLayout(notifyHost);
+        m_systemNotifications->setParent(notifyHost);
+        m_systemNotifications->setText(
+            QStringLiteral("系统通知（对话完成 / 生成失败 / 需要授权时，即使切走窗口也会在桌面"
+                           "右下角提醒。）"));
+        notifyForm->addRow(m_systemNotifications);
+
         QWidget *readHost = formHost(this);
         auto *readForm = new QFormLayout(readHost);
-        readForm->addRow(makeHint(
-            QStringLiteral("朗读优先走 DSH 插件语音合成（供应商 / 音色在 DSH 设置里配）；"
-                           "DSH 未启用或合成失败时自动改用本地 edge 语音兜底（免 Key，需联网）；"
-                           "语音期间点击音效自动压低。")));
-        auto *voiceRow = new QWidget(readHost);
-        auto *voiceLayout = new QHBoxLayout(voiceRow);
-        voiceLayout->setContentsMargins(0, 0, 0, 0);
-        m_replyRead = new QCheckBox(QStringLiteral("念出回复（自动朗读 AI 回复）"), voiceRow);
+        m_replyRead = new ToggleSwitch(
+            QStringLiteral("念出回复（所有 AI 回复都按句念出来：AI 对话、文件解读、截图提问、"
+                           "看看屏幕。关闭后不朗读，也不会发起语音合成请求。与语音报时共用同一条"
+                           "音频通道，因此不会叠音；只念对话内容，不念歌词与代码。默认关闭。）"),
+            readHost);
         m_replyRead->setChecked(current.chatReplyVoiceEnabled);
-        m_voiceVolume = new QSpinBox(voiceRow);
+        readForm->addRow(m_replyRead);
+        m_voiceVolume = new QSpinBox(readHost);
         m_voiceVolume->setRange(0, 100);
         m_voiceVolume->setSingleStep(5);
         m_voiceVolume->setSuffix(QStringLiteral(" %"));
         m_voiceVolume->setValue(qBound(0, current.chatReplyVoiceVolume, 100));
-        voiceLayout->addWidget(m_replyRead);
-        voiceLayout->addSpacing(16);
-        voiceLayout->addWidget(new QLabel(QStringLiteral("朗读音量"), voiceRow));
-        voiceLayout->addWidget(m_voiceVolume);
-        voiceLayout->addStretch(1);
-        readForm->addRow(voiceRow);
+        m_voiceVolume->hide();
 
-        m_edgeVoice = new QComboBox(readHost);
+        // 本地语音引擎（旧版独立「TTS」域）：引擎 / 音色 / 语速 / 音调。
+        QWidget *ttsHost = formHost(this);
+        auto *ttsForm = new QFormLayout(ttsHost);
+        auto *engineCombo = new QComboBox(ttsHost);
+        engineCombo->addItem(QStringLiteral("edge-tts（微软 · 免 Key）"), QStringLiteral("edge"));
+        addSettingRow(ttsForm, QStringLiteral("语音引擎"),
+                      QStringLiteral("插件合成不可用时的本地兜底；只剩 edge（微软在线，免凭据）。"),
+                      engineCombo);
+        auto *edgeToggle = new QPushButton(QStringLiteral("收起"), ttsHost);
+        edgeToggle->setCheckable(true);
+        edgeToggle->setChecked(true);
+        addSettingRow(ttsForm, QStringLiteral("edge-tts（未启用）"),
+                      QStringLiteral("微软 · 免 Key"), edgeToggle);
+
+        m_edgeVoice = new QComboBox(ttsHost);
         for (const auto &option : EdgeTts::voiceOptions())
             m_edgeVoice->addItem(option.second, option.first);
         const QString edgeVoice = EdgeTts::normalizeVoice(current.edgeTtsVoice);
@@ -1426,27 +2183,26 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             edgeVoiceIndex = m_edgeVoice->count() - 1;
         }
         m_edgeVoice->setCurrentIndex(edgeVoiceIndex);
-        readForm->addRow(QStringLiteral("本地兜底音色"), m_edgeVoice);
-        auto *edgeParamsRow = new QWidget(readHost);
-        auto *edgeParamsLayout = new QHBoxLayout(edgeParamsRow);
-        edgeParamsLayout->setContentsMargins(0, 0, 0, 0);
-        m_edgeRate = new QSpinBox(edgeParamsRow);
+        addSettingRow(ttsForm, QStringLiteral("音色"),
+                      QStringLiteral("微软在线音色，不用配 Key。"), m_edgeVoice);
+
+        m_edgeRate = new QSpinBox(ttsHost);
         m_edgeRate->setRange(-100, 100);
         m_edgeRate->setSingleStep(5);
         m_edgeRate->setSuffix(QStringLiteral(" %"));
         m_edgeRate->setValue(qBound(-100, current.edgeTtsRate, 100));
-        m_edgePitch = new QSpinBox(edgeParamsRow);
+        addSettingRow(ttsForm, QStringLiteral("语速"),
+                      QStringLiteral("0 正常，正数更快，负数更慢。"), m_edgeRate);
+
+        m_edgePitch = new QSpinBox(ttsHost);
         m_edgePitch->setRange(-50, 50);
         m_edgePitch->setSingleStep(5);
         m_edgePitch->setSuffix(QStringLiteral(" Hz"));
         m_edgePitch->setValue(qBound(-50, current.edgeTtsPitch, 50));
-        edgeParamsLayout->addWidget(new QLabel(QStringLiteral("语速"), edgeParamsRow));
-        edgeParamsLayout->addWidget(m_edgeRate);
-        edgeParamsLayout->addSpacing(12);
-        edgeParamsLayout->addWidget(new QLabel(QStringLiteral("音调"), edgeParamsRow));
-        edgeParamsLayout->addWidget(m_edgePitch);
-        edgeParamsLayout->addStretch(1);
-        readForm->addRow(QStringLiteral("兜底语速 / 音调"), edgeParamsRow);
+        addSettingRow(ttsForm, QStringLiteral("音调"),
+                      QStringLiteral("0 正常，正数更尖，负数更低。"), m_edgePitch);
+        tabCards[QStringLiteral("tts/main")].append(
+            makeCard(QStringLiteral("本地语音引擎"), ttsHost));
 
         // ---- 对话窗外观（M4-T32）：背景（纯色/内置主题/自定义图片）+ 不透明度 +
         // 填充方式 + 裁切取景 + 消息卡片不透明度（旧版 AI 设置「外观」行）。----
@@ -1466,19 +2222,16 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                                                              : QStringLiteral("modern");
         QWidget *chatBgHost = formHost(this);
         auto *chatBgForm = new QFormLayout(chatBgHost);
-        // M4-T44：对话窗口双样式（旧版 chat_ui_style，展示名与顺序对齐旧版
-        // CHAT_UI_STYLE_LABELS：modern 在前、classic 在后）。
+        // M4-T44：对话窗口双样式（旧版 CHAT_UI_STYLE_LABELS）。
         m_chatUiStyle = new QComboBox(chatBgHost);
         m_chatUiStyle->setObjectName(QStringLiteral("chatUiStyle"));
-        m_chatUiStyle->addItem(QStringLiteral("肥鱼版 DeepSeek（宽屏现代）"), QStringLiteral("modern"));
-        m_chatUiStyle->addItem(QStringLiteral("肥鱼牌小手机（紧凑经典）"), QStringLiteral("classic"));
+        m_chatUiStyle->addItem(QStringLiteral("肥鱼版 DeepSeek"), QStringLiteral("modern"));
+        m_chatUiStyle->addItem(QStringLiteral("肥鱼牌小手机"), QStringLiteral("classic"));
         const int uiStyleIndex = m_chatUiStyle->findData(m_chatBgStyle);
         m_chatUiStyle->setCurrentIndex(uiStyleIndex >= 0 ? uiStyleIndex : 0);
-        chatBgForm->addRow(QStringLiteral("对话窗口"), m_chatUiStyle);
-        chatBgForm->addRow(makeHint(QStringLiteral(
-            "宽屏现代窗带左侧会话列表；紧凑经典窗为手机式小窗，会话改在顶部下拉选择。"
-            "切换风格后点「保存」即生效。两种窗口各存一套自己的背景（背景图 / 不透明度 / "
-            "填充方式），下面的背景设置跟随这里选中的窗口；会话和消息卡片不透明度两者共用。")));
+        addSettingRow(chatBgForm, QStringLiteral("对话窗口"),
+                      QStringLiteral("肥鱼版 DeepSeek 提供宽屏现代体验；肥鱼牌小手机保留紧凑经典体验。"),
+                      m_chatUiStyle);
 
         m_chatBgSelect = new QComboBox(chatBgHost);
         m_chatBgSelect->setObjectName(QStringLiteral("chatBgSelect"));
@@ -1487,67 +2240,62 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_chatBgSelect->addItem(bgTheme.name, QStringLiteral("builtin:") + bgTheme.key);
         m_chatBgSelect->addItem(QStringLiteral("自定义图片"), QStringLiteral("custom"));
         m_chatBgCrops = chatbg::cleanCrops(chatbg::cropsToJson(current.chatBgCrops));
-        chatBgForm->addRow(QStringLiteral("对话背景"), m_chatBgSelect);
+        addSettingRow(chatBgForm, QStringLiteral("对话背景"),
+                      QStringLiteral("肥鱼版 DeepSeek 与肥鱼牌小手机均支持纯色、内置主题或自定义图片。"),
+                      m_chatBgSelect);
 
-        m_chatBgCustomRow = new QWidget(chatBgHost);
-        auto *chatBgCustomLayout = new QHBoxLayout(m_chatBgCustomRow);
+        auto *chatBgCustomHost = new QWidget(chatBgHost);
+        auto *chatBgCustomLayout = new QHBoxLayout(chatBgCustomHost);
         chatBgCustomLayout->setContentsMargins(0, 0, 0, 0);
-        m_chatBgPath = new QLineEdit(m_chatBgCustomRow);
+        m_chatBgPath = new QLineEdit(chatBgCustomHost);
         m_chatBgPath->setObjectName(QStringLiteral("chatBgPath"));
         m_chatBgPath->setPlaceholderText(QStringLiteral("背景图片路径（绝对路径，支持常见图片格式）"));
-        auto *chatBgBrowse = new QPushButton(QStringLiteral("浏览…"), m_chatBgCustomRow);
+        auto *chatBgBrowse = new QPushButton(QStringLiteral("浏览…"), chatBgCustomHost);
         connect(chatBgBrowse, &QPushButton::clicked, this, &SettingsDialog::browseChatBg);
         chatBgCustomLayout->addWidget(m_chatBgPath, 1);
         chatBgCustomLayout->addWidget(chatBgBrowse);
-        chatBgForm->addRow(QStringLiteral("背景图片"), m_chatBgCustomRow);
+        m_chatBgCustomRow = addSettingRow(
+            chatBgForm, QStringLiteral("自定义背景图片"),
+            QStringLiteral("支持常见图片格式，使用绝对路径。"), chatBgCustomHost);
 
-        auto *chatBgOpacityRow = new QWidget(chatBgHost);
-        auto *chatBgOpacityLayout = new QHBoxLayout(chatBgOpacityRow);
-        chatBgOpacityLayout->setContentsMargins(0, 0, 0, 0);
-        m_chatBgOpacity = new QSpinBox(chatBgOpacityRow);
+        m_chatBgOpacity = new QSpinBox(chatBgHost);
         m_chatBgOpacity->setObjectName(QStringLiteral("chatBgOpacity"));
         m_chatBgOpacity->setRange(10, 100);
         m_chatBgOpacity->setSingleStep(5);
         m_chatBgOpacity->setSuffix(QStringLiteral(" %"));
-        chatBgOpacityLayout->addWidget(m_chatBgOpacity);
-        chatBgOpacityLayout->addStretch(1);
-        chatBgForm->addRow(QStringLiteral("图片不透明度"), chatBgOpacityRow);
+        addSettingRow(chatBgForm, QStringLiteral("图片不透明度"),
+                      QStringLiteral("调节背景图可见强度；消息卡片会独立保证正文可读。"),
+                      m_chatBgOpacity);
 
         m_chatBgFill = new QComboBox(chatBgHost);
         m_chatBgFill->setObjectName(QStringLiteral("chatBgFill"));
-        m_chatBgFill->addItem(QStringLiteral("填充裁剪（可自定义取景）"), QStringLiteral("cover"));
+        m_chatBgFill->addItem(QStringLiteral("填充裁剪"), QStringLiteral("cover"));
         m_chatBgFill->addItem(QStringLiteral("完整适应"), QStringLiteral("contain"));
         m_chatBgFill->addItem(QStringLiteral("拉伸铺满"), QStringLiteral("stretch"));
-        chatBgForm->addRow(QStringLiteral("填充方式"), m_chatBgFill);
+        addSettingRow(chatBgForm, QStringLiteral("填充方式"),
+                      QStringLiteral("选择裁剪铺满、完整显示或拉伸铺满窗口；仅「填充裁剪」支持自定义取景。"),
+                      m_chatBgFill);
 
-        auto *chatBgCropRow = new QWidget(chatBgHost);
-        auto *chatBgCropLayout = new QHBoxLayout(chatBgCropRow);
-        chatBgCropLayout->setContentsMargins(0, 0, 0, 0);
-        m_chatBgCropBtn = new QPushButton(QStringLiteral("裁切取景…"), chatBgCropRow);
+        m_chatBgCropBtn = new QPushButton(QStringLiteral("裁切取景…"), chatBgHost);
         m_chatBgCropBtn->setObjectName(QStringLiteral("chatBgCropBtn"));
         connect(m_chatBgCropBtn, &QPushButton::clicked, this, &SettingsDialog::cropChatBg);
-        chatBgCropLayout->addWidget(m_chatBgCropBtn);
-        chatBgCropLayout->addStretch(1);
-        chatBgForm->addRow(QStringLiteral("裁切取景"), chatBgCropRow);
+        QWidget *cropRow = addSettingRow(
+            chatBgForm, QStringLiteral("裁切取景"),
+            QStringLiteral("拖拽移动 + 滚轮缩放选区，决定背景取哪一块；不裁则按主题默认主体取景。"),
+            m_chatBgCropBtn);
         // 行标题点明当前调的是哪种窗口的取景（旧版「裁切取景（风格名）」）。
-        m_chatBgCropLabel = qobject_cast<QLabel *>(chatBgForm->labelForField(chatBgCropRow));
+        m_chatBgCropLabel = cropRow != nullptr
+                                ? cropRow->findChild<QLabel *>(QStringLiteral("settingLabel"))
+                                : nullptr;
 
-        auto *chatCardOpacityRow = new QWidget(chatBgHost);
-        auto *chatCardOpacityLayout = new QHBoxLayout(chatCardOpacityRow);
-        chatCardOpacityLayout->setContentsMargins(0, 0, 0, 0);
-        m_chatCardOpacity = new QSpinBox(chatCardOpacityRow);
+        m_chatCardOpacity = new QSpinBox(chatBgHost);
         m_chatCardOpacity->setRange(10, 100);
         m_chatCardOpacity->setSingleStep(5);
         m_chatCardOpacity->setSuffix(QStringLiteral(" %"));
         m_chatCardOpacity->setValue(chatbg::clampCardOpacity(current.chatCardOpacity));
-        chatCardOpacityLayout->addWidget(m_chatCardOpacity);
-        chatCardOpacityLayout->addStretch(1);
-        chatBgForm->addRow(QStringLiteral("消息卡片不透明度"), chatCardOpacityRow);
-
-        chatBgForm->addRow(makeHint(QStringLiteral(
-            "背景跟随上面选中的对话窗口，在对话窗与快速对话气泡中生效；另一种窗口有它自己"
-            "的一套背景，切过去再调。内置主题带默认取景与纱罩；自定义图片可裁切取景"
-            "（拖拽移动选区、滚轮缩放）。消息卡片不透明度调节气泡透出背景的程度。")));
+        addSettingRow(chatBgForm, QStringLiteral("消息卡片不透明度"),
+                      QStringLiteral("调节肥鱼版 DeepSeek 消息卡片透出背景的程度。"),
+                      m_chatCardOpacity);
 
         connect(m_chatUiStyle, &QComboBox::currentIndexChanged, this,
                 &SettingsDialog::onChatUiStyleChanged);
@@ -1560,12 +2308,15 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         loadChatBg();  // 控件显示所选风格那套
         updateChatBgRows();
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("DSH 连接"),
-            {makeCard(QStringLiteral("AI 对话"), dshHost),
-             makeCard(QStringLiteral("对话窗外观"), chatBgHost),
-             makeCard(QStringLiteral("回复朗读（TTS）"), readHost),
-             makeCard(QStringLiteral("直播弹幕"), m_liveFeatureHost)}));
+        tabCards[QStringLiteral("dsh/connection")].append(
+            makeCard(QStringLiteral("DSH 连接"), dshHost));
+        tabCards[QStringLiteral("dsh/notify")].append(
+            makeCard(QStringLiteral("系统通知"), notifyHost));
+        tabCards[QStringLiteral("dsh/notify")].append(
+            makeCard(QStringLiteral("助手回复朗读"), readHost));
+        tabCards[QStringLiteral("dsh/window")].append(
+            makeCard(QStringLiteral("对话窗口"), chatBgHost));
+        // 直播弹幕激活卡在功能模块卡构造完成后挂入（见 features 块末尾）。
     }
 
     // ════ 功能：截图翻译 + 文件识别 + 语音报时 + 节日提醒 + 每日一签（旧版 features 域口径）════
@@ -1576,10 +2327,6 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         auto *transLayout = new QVBoxLayout(transHost);
         transLayout->setContentsMargins(0, 0, 0, 0);
         transLayout->setSpacing(10);
-        transLayout->addWidget(makeHint(QStringLiteral(
-            "截图动作条上那个「翻译」按钮按下面的顺序依次尝试；这些服务都只把截图里认出来的"
-            "文字发出去，截图原图始终留在本机。可以重复添加同一家的多个账号（例如两个百度账号）；"
-            "列表顺序就是优先级，排在前面的先尝试。")));
         auto *transAddRow = new QWidget(transHost);
         auto *transAddLayout = new QHBoxLayout(transAddRow);
         transAddLayout->setContentsMargins(0, 0, 0, 0);
@@ -1597,7 +2344,11 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         });
         transAddLayout->addWidget(transAddBtn);
         transAddLayout->addStretch(1);
-        transLayout->addWidget(transAddRow);
+        transLayout->addWidget(settingRowWidget(
+            QStringLiteral("添加供应商"),
+            QStringLiteral("截图动作条上那个「翻译」按钮按下面的顺序依次尝试；这些服务都只把截图里"
+                           "认出来的文字发出去，截图原图始终留在本机。"),
+            transAddRow, transHost));
         m_translationEmptyHint =
             new QLabel(QStringLiteral("还没有添加翻译服务：此时截图翻译会提示先添加服务。"
                                       "用上面的「添加」把服务加进来。"),
@@ -1622,66 +2373,53 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         }
         rebuildTranslationCards();
 
-        // 文件解读模块未激活：控件整批不建（「功能」页里不挂这张卡，保存也不写这两个键；
-        // 重新激活后原配置原样回来——旧版 settings_file_interpret 口径）。
-        QWidget *fileHost = nullptr;
-        if (featureactivation::isActive(QStringLiteral("file_interpret"))) {
-            fileHost = formHost(this);
-            fileHost->setObjectName(QStringLiteral("featureSettings_file_interpret"));
-            auto *fileForm = new QFormLayout(fileHost);
-            fileForm->addRow(makeHint(
-                QStringLiteral("拖入文本文件到桌宠 → 自动汇总后交 DSH「pet-files」入口解读；"
-                               "对话窗左侧「文件识别」会话可查看记录。")));
-            m_fileInterpret = new QCheckBox(
-                QStringLiteral("拖文件后询问解读（关闭则只播吃动画，不询问）"), fileHost);
-            m_fileInterpret->setChecked(current.fileInterpretEnabled);
-            fileForm->addRow(m_fileInterpret);
-            m_fileInterpretInterval = new QSpinBox(fileHost);
-            m_fileInterpretInterval->setObjectName(QStringLiteral("fileInterpretProgressInterval"));
-            m_fileInterpretInterval->setRange(5, 120);
-            m_fileInterpretInterval->setSuffix(QStringLiteral(" 秒"));
-            m_fileInterpretInterval->setValue(
-                int(qBound(5.0, current.fileInterpretProgressInterval, 120.0)));
-            fileForm->addRow(QStringLiteral("进度汇报间隔"), m_fileInterpretInterval);
-            connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpret, &QWidget::setEnabled);
-            connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpretInterval,
-                    &QWidget::setEnabled);
-            m_fileInterpret->setEnabled(current.dshEnabled);
-            m_fileInterpretInterval->setEnabled(current.dshEnabled);
-        }
+        // 文件解读（旧版页恒挂载控件；设置行是否呈现由「文件解读」功能卡决定，
+        // 拨动卡片即时显隐，不必重启设置进程）。
+        QWidget *fileHost = formHost(this);
+        fileHost->setObjectName(QStringLiteral("featureSettings_file_interpret"));
+        auto *fileForm = new QFormLayout(fileHost);
+        m_fileInterpret = new ToggleSwitch(
+            QStringLiteral("拖文件后询问解读（桌宠吃掉文件后弹气泡询问是否交给 AI 解读；"
+                           "关闭则只播吃动画，不询问。）"), fileHost);
+        m_fileInterpret->setChecked(current.fileInterpretEnabled);
+        fileForm->addRow(m_fileInterpret);
+        m_fileInterpretInterval = new QSpinBox(fileHost);
+        m_fileInterpretInterval->setObjectName(QStringLiteral("fileInterpretProgressInterval"));
+        m_fileInterpretInterval->setRange(5, 120);
+        m_fileInterpretInterval->setSuffix(QStringLiteral(" 秒"));
+        m_fileInterpretInterval->setValue(
+            int(qBound(5.0, current.fileInterpretProgressInterval, 120.0)));
+        addSettingRow(fileForm, QStringLiteral("进度汇报间隔"),
+                      QStringLiteral("解读进行中每隔多少秒冒泡汇报一次进度（5–120 秒）。"),
+                      m_fileInterpretInterval);
+        connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpret, &QWidget::setEnabled);
+        connect(m_dshEnabled, &QCheckBox::toggled, m_fileInterpretInterval,
+                &QWidget::setEnabled);
+        m_fileInterpret->setEnabled(current.dshEnabled);
+        m_fileInterpretInterval->setEnabled(current.dshEnabled);
 
         QWidget *chimeHost = formHost(this);
         auto *chimeForm = new QFormLayout(chimeHost);
-        chimeForm->addRow(makeHint(
-            QStringLiteral("报时、节日提醒与每日一签共用语音通道；音色/语速/音调与「DSH 连接 → 回复朗读」"
-                           "同源同步（两边改哪边都一样）。报时与节日到点自动播报，抽签与「今日节日」"
-                           "可从托盘/右键菜单手动触发。")));
-
-        // 语音报时（M4-T47 补齐旧版 chime_settings.py 报时行：音量 / 音色·语速·音调 /
-        // 立即试听 / 中英文自定义台词；自定义时间点仅在 custom 模式可编辑）。
-        auto *chimeRow = new QWidget(chimeHost);
-        auto *chimeLayout = new QHBoxLayout(chimeRow);
-        chimeLayout->setContentsMargins(0, 0, 0, 0);
-        m_chimeEnabled = new QCheckBox(QStringLiteral("语音报时"), chimeRow);
+        m_chimeEnabled = new ToggleSwitch(
+            QStringLiteral("启用语音报时（到点念一句时间。免打扰期间不出声，气泡照旧攒着。）"),
+            chimeHost);
         m_chimeEnabled->setObjectName(QStringLiteral("chimeEnabled"));
         m_chimeEnabled->setChecked(current.chimeEnabled);
-        m_chimeSchedule = new QComboBox(chimeRow);
+        chimeForm->addRow(m_chimeEnabled);
+        m_chimeSchedule = new QComboBox(chimeHost);
         m_chimeSchedule->setObjectName(QStringLiteral("chimeSchedule"));
         for (const QString &key : chimeScheduleKeys())
             m_chimeSchedule->addItem(chimeScheduleLabel(key), key);
         const int scheduleIndex = m_chimeSchedule->findData(cleanChimeSchedule(current.chimeSchedule));
         m_chimeSchedule->setCurrentIndex(scheduleIndex >= 0 ? scheduleIndex : 0);
-        chimeLayout->addWidget(m_chimeEnabled);
-        chimeLayout->addSpacing(12);
-        chimeLayout->addWidget(m_chimeSchedule);
-        chimeLayout->addStretch(1);
-        chimeForm->addRow(QStringLiteral("报时节奏"), chimeRow);
-
+        addSettingRow(chimeForm, QStringLiteral("报时频率"),
+                      QStringLiteral("多久报一次。"), m_chimeSchedule);
         m_chimeCustomTimes = new QLineEdit(chimeHost);
         m_chimeCustomTimes->setObjectName(QStringLiteral("chimeCustomTimes"));
         m_chimeCustomTimes->setPlaceholderText(QStringLiteral("如 08:30, 12:00, 23:59（逗号分隔）"));
         m_chimeCustomTimes->setText(current.chimeCustomTimes);
-        chimeForm->addRow(QStringLiteral("自定义时间点"), m_chimeCustomTimes);
+        addSettingRow(chimeForm, QStringLiteral("自定义时间点"),
+                      QStringLiteral("选了「自定义时间点」才生效。"), m_chimeCustomTimes);
         auto syncChimeCustomEnabled = [this]() {
             if (m_chimeCustomTimes == nullptr || m_chimeSchedule == nullptr)
                 return;
@@ -1691,29 +2429,26 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         connect(m_chimeSchedule, &QComboBox::currentIndexChanged,
                 this, [syncChimeCustomEnabled](int) { syncChimeCustomEnabled(); });
         syncChimeCustomEnabled();
-
         m_chimeVolume = new QSpinBox(chimeHost);
         m_chimeVolume->setObjectName(QStringLiteral("chimeVolume"));
         m_chimeVolume->setRange(0, 100);
         m_chimeVolume->setSuffix(QStringLiteral(" %"));
         m_chimeVolume->setValue(cleanChimeVolume(current.chimeVolume));
-        chimeForm->addRow(QStringLiteral("音量"), m_chimeVolume);
+        addSettingRow(chimeForm, QStringLiteral("音量"),
+                      QStringLiteral("报时的声音大小。"), m_chimeVolume);
 
-        auto *chimeFlagsRow = new QWidget(chimeHost);
-        auto *chimeFlagsLayout = new QHBoxLayout(chimeFlagsRow);
-        chimeFlagsLayout->setContentsMargins(0, 0, 0, 0);
-        m_chimeShowBubble = new QCheckBox(QStringLiteral("报时气泡"), chimeFlagsRow);
+        m_chimeShowBubble = new ToggleSwitch(
+            QStringLiteral("报时气泡（报时时在头顶显示文字。）"), chimeHost);
         m_chimeShowBubble->setObjectName(QStringLiteral("chimeShowBubble"));
         m_chimeShowBubble->setChecked(current.chimeShowBubble);
-        m_chimeShowQuote = new QCheckBox(QStringLiteral("台词/歌词"), chimeFlagsRow);
+        chimeForm->addRow(m_chimeShowBubble);
+        m_chimeShowQuote = new ToggleSwitch(
+            QStringLiteral("台词/歌词（顺带念一句台词，每天整套换新。）"), chimeHost);
         m_chimeShowQuote->setObjectName(QStringLiteral("chimeShowQuote"));
         m_chimeShowQuote->setChecked(current.chimeShowQuote);
-        chimeFlagsLayout->addWidget(m_chimeShowBubble);
-        chimeFlagsLayout->addWidget(m_chimeShowQuote);
-        chimeFlagsLayout->addStretch(1);
-        chimeForm->addRow(chimeFlagsRow);
+        chimeForm->addRow(m_chimeShowQuote);
 
-        // 音色 / 语速 / 音调：与「DSH 连接 → 回复朗读」卡同一配置键（voice_chime_*），双向同步。
+        // 音色 / 语速 / 音调：真正界面上归 TTS 域，这里保留控件与双向同步（配置同键）。
         m_chimeEdgeVoice = new QComboBox(chimeHost);
         m_chimeEdgeVoice->setObjectName(QStringLiteral("chimeEdgeVoice"));
         for (const auto &option : EdgeTts::voiceOptions())
@@ -1725,30 +2460,21 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             chimeVoiceIdx = m_chimeEdgeVoice->count() - 1;
         }
         m_chimeEdgeVoice->setCurrentIndex(chimeVoiceIdx);
-        chimeForm->addRow(QStringLiteral("音色"), m_chimeEdgeVoice);
-
-        auto *chimeEdgeParamsRow = new QWidget(chimeHost);
-        auto *chimeEdgeParamsLayout = new QHBoxLayout(chimeEdgeParamsRow);
-        chimeEdgeParamsLayout->setContentsMargins(0, 0, 0, 0);
-        m_chimeEdgeRate = new QSpinBox(chimeEdgeParamsRow);
+        m_chimeEdgeVoice->hide();
+        m_chimeEdgeRate = new QSpinBox(chimeHost);
         m_chimeEdgeRate->setObjectName(QStringLiteral("chimeEdgeRate"));
         m_chimeEdgeRate->setRange(-100, 100);
         m_chimeEdgeRate->setSingleStep(5);
         m_chimeEdgeRate->setSuffix(QStringLiteral(" %"));
         m_chimeEdgeRate->setValue(qBound(-100, current.edgeTtsRate, 100));
-        m_chimeEdgePitch = new QSpinBox(chimeEdgeParamsRow);
+        m_chimeEdgeRate->hide();
+        m_chimeEdgePitch = new QSpinBox(chimeHost);
         m_chimeEdgePitch->setObjectName(QStringLiteral("chimeEdgePitch"));
         m_chimeEdgePitch->setRange(-50, 50);
         m_chimeEdgePitch->setSingleStep(5);
         m_chimeEdgePitch->setSuffix(QStringLiteral(" Hz"));
         m_chimeEdgePitch->setValue(qBound(-50, current.edgeTtsPitch, 50));
-        chimeEdgeParamsLayout->addWidget(new QLabel(QStringLiteral("语速"), chimeEdgeParamsRow));
-        chimeEdgeParamsLayout->addWidget(m_chimeEdgeRate);
-        chimeEdgeParamsLayout->addSpacing(12);
-        chimeEdgeParamsLayout->addWidget(new QLabel(QStringLiteral("音调"), chimeEdgeParamsRow));
-        chimeEdgeParamsLayout->addWidget(m_chimeEdgePitch);
-        chimeEdgeParamsLayout->addStretch(1);
-        chimeForm->addRow(QStringLiteral("语速 / 音调"), chimeEdgeParamsRow);
+        m_chimeEdgePitch->hide();
 
         if (m_edgeVoice != nullptr) {
             m_edgeVoice->blockSignals(true);
@@ -1821,10 +2547,11 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_chimePreviewBtn = new QPushButton(QStringLiteral("立即试听"), chimeHost);
         m_chimePreviewBtn->setObjectName(QStringLiteral("chimePreviewButton"));
         m_chimePreviewBtn->setToolTip(
-            QStringLiteral("按当前配置立即播报一句报时+台词（无需等待报时点，无需先保存）"));
+            QStringLiteral("马上按当前配置念一句。"));
         connect(m_chimePreviewBtn, &QPushButton::clicked, this,
                 [this]() { emit chimePreviewRequested(festivalPreviewConfig()); });
-        chimeForm->addRow(m_chimePreviewBtn);
+        addSettingRow(chimeForm, QStringLiteral("立即试听"),
+                      QStringLiteral("马上按当前配置念一句。"), m_chimePreviewBtn);
 
         m_chimeCustomZh = new QPlainTextEdit(chimeHost);
         m_chimeCustomZh->setObjectName(QStringLiteral("chimeCustomQuotesZh"));
@@ -1833,7 +2560,9 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_chimeCustomZh->setPlaceholderText(
             QStringLiteral("每行一条，例如：\n又是元气满满的一天～\n该起来喝口水、动一动啦。"));
         m_chimeCustomZh->setPlainText(current.chimeCustomQuotesZh);
-        chimeForm->addRow(QStringLiteral("自定义台词/歌词（中文）"), m_chimeCustomZh);
+        addSettingRow(chimeForm, QStringLiteral("自定义台词/歌词（中文）"),
+                      QStringLiteral("每行一条；填了替换内置，中文音色用。"),
+                      m_chimeCustomZh, true);
 
         m_chimeCustomEn = new QPlainTextEdit(chimeHost);
         m_chimeCustomEn->setObjectName(QStringLiteral("chimeCustomQuotesEn"));
@@ -1842,68 +2571,34 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_chimeCustomEn->setPlaceholderText(
             QStringLiteral("One quote per line, e.g.\nTake a short break and stretch.\nYou've got this!"));
         m_chimeCustomEn->setPlainText(current.chimeCustomQuotesEn);
-        chimeForm->addRow(QStringLiteral("自定义台词/歌词（英文）"), m_chimeCustomEn);
+        addSettingRow(chimeForm, QStringLiteral("自定义台词/歌词（英文）"),
+                      QStringLiteral("每行一条；填了替换内置，英文音色用。"),
+                      m_chimeCustomEn, true);
 
-        // 节日提醒
-        QWidget *festivalHost = formHost(this);
-        auto *festivalForm = new QFormLayout(festivalHost);
-        auto *festivalRow = new QWidget(festivalHost);
-        auto *festivalLayout = new QHBoxLayout(festivalRow);
-        festivalLayout->setContentsMargins(0, 0, 0, 0);
-        m_festivalEnabled = new QCheckBox(QStringLiteral("节日提醒"), festivalRow);
+        // 节日提醒（旧版五组：何时提醒 / 提醒哪些日子 / 怎么提醒 / 你的生日 / 少用项）
+        QWidget *festivalWhenHost = formHost(this);
+        auto *festivalWhenForm = new QFormLayout(festivalWhenHost);
+        m_festivalEnabled = new ToggleSwitch(
+            QStringLiteral("启用节日提醒（节日当天在桌宠头顶说一声。）"), festivalWhenHost);
         m_festivalEnabled->setChecked(current.festivalReminderEnabled);
-        m_festivalSpeak = new QCheckBox(QStringLiteral("语音播报"), festivalRow);
-        m_festivalSpeak->setChecked(current.festivalReminderSpeak);
-        // 节日动画（M4-T30，旧键 festival_reminder_animation）：素材池有匹配动作才播。
-        m_festivalAnimation = new QCheckBox(QStringLiteral("节日动画"), festivalRow);
-        m_festivalAnimation->setObjectName(QStringLiteral("festivalAnimationCheck"));
-        m_festivalAnimation->setChecked(current.festivalReminderAnimation);
-        festivalLayout->addWidget(m_festivalEnabled);
-        festivalLayout->addSpacing(12);
-        festivalLayout->addWidget(m_festivalSpeak);
-        festivalLayout->addSpacing(12);
-        festivalLayout->addWidget(m_festivalAnimation);
-        festivalLayout->addStretch(1);
-        festivalForm->addRow(festivalRow);
-
-        auto *festivalCatsRow = new QWidget(festivalHost);
-        auto *festivalCatsLayout = new QHBoxLayout(festivalCatsRow);
-        festivalCatsLayout->setContentsMargins(0, 0, 0, 0);
-        m_festivalCn = new QCheckBox(QStringLiteral("中国节日"), festivalCatsRow);
-        m_festivalCn->setChecked(current.festivalReminderCn);
-        m_festivalSolarTerms = new QCheckBox(QStringLiteral("24 节气"), festivalCatsRow);
-        m_festivalSolarTerms->setChecked(current.festivalReminderSolarTerms);
-        m_festivalWest = new QCheckBox(QStringLiteral("西方节日"), festivalCatsRow);
-        m_festivalWest->setChecked(current.festivalReminderWest);
-        m_festivalShowQuote = new QCheckBox(QStringLiteral("附文案"), festivalCatsRow);
-        m_festivalShowQuote->setChecked(current.festivalReminderShowQuote);
-        festivalCatsLayout->addWidget(m_festivalCn);
-        festivalCatsLayout->addWidget(m_festivalSolarTerms);
-        festivalCatsLayout->addWidget(m_festivalWest);
-        festivalCatsLayout->addWidget(m_festivalShowQuote);
-        festivalCatsLayout->addStretch(1);
-        festivalForm->addRow(QStringLiteral("提醒范围"), festivalCatsRow);
-
-        auto *festivalModeRow = new QWidget(festivalHost);
-        auto *festivalModeLayout = new QHBoxLayout(festivalModeRow);
-        festivalModeLayout->setContentsMargins(0, 0, 0, 0);
-        m_festivalMode = new QComboBox(festivalModeRow);
+        festivalWhenForm->addRow(m_festivalEnabled);
+        m_festivalMode = new QComboBox(festivalWhenHost);
         m_festivalMode->addItem(QStringLiteral("按提醒次数"), QStringLiteral("times"));
         m_festivalMode->addItem(QStringLiteral("自定义时间点"), QStringLiteral("custom"));
         m_festivalMode->setCurrentIndex(cleanFestivalMode(current.festivalReminderMode) == QLatin1String("custom") ? 1 : 0);
-        m_festivalCount = new QSpinBox(festivalModeRow);
+        addSettingRow(festivalWhenForm, QStringLiteral("提醒方式"),
+                      QStringLiteral("按次数平摊，或自己定时刻。"), m_festivalMode);
+        m_festivalCount = new QSpinBox(festivalWhenHost);
         m_festivalCount->setRange(kFestivalMinCount, kFestivalMaxCount);
         m_festivalCount->setValue(qBound(kFestivalMinCount, current.festivalReminderCount, kFestivalMaxCount));
-        m_festivalCount->setSuffix(QStringLiteral(" 次（09:00–21:00 均分）"));
-        m_festivalTimes = new QLineEdit(festivalModeRow);
+        m_festivalCount->setSuffix(QStringLiteral(" 次"));
+        addSettingRow(festivalWhenForm, QStringLiteral("每天提醒几次"),
+                      QStringLiteral("每天 1–6 次，白天均匀响起。"), m_festivalCount);
+        m_festivalTimes = new QLineEdit(festivalWhenHost);
         m_festivalTimes->setPlaceholderText(QStringLiteral("HH:MM，逗号分隔，如 09:00,20:00"));
         m_festivalTimes->setText(current.festivalReminderTimes);
-        festivalModeLayout->addWidget(m_festivalMode);
-        festivalModeLayout->addSpacing(8);
-        festivalModeLayout->addWidget(m_festivalCount);
-        festivalModeLayout->addSpacing(8);
-        festivalModeLayout->addWidget(m_festivalTimes, 1);
-        festivalForm->addRow(QStringLiteral("提醒时间"), festivalModeRow);
+        addSettingRow(festivalWhenForm, QStringLiteral("自定义提醒时间"),
+                      QStringLiteral("逗号分隔；留空按 09:00。"), m_festivalTimes);
         const bool festivalTimesMode = m_festivalMode->currentData().toString() == QLatin1String("times");
         m_festivalCount->setEnabled(current.festivalReminderEnabled && festivalTimesMode);
         m_festivalTimes->setEnabled(current.festivalReminderEnabled && !festivalTimesMode);
@@ -1912,38 +2607,64 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_festivalCount->setEnabled(m_festivalEnabled->isChecked() && timesMode);
             m_festivalTimes->setEnabled(m_festivalEnabled->isChecked() && !timesMode);
         });
-        // 你的生日（M4-T30，旧键 festival_birthday）：MM-DD；空 = 不提醒；2-29 仅闰年。
-        m_festivalBirthday = new QLineEdit(festivalHost);
+
+        QWidget *festivalCatsHost = formHost(this);
+        auto *festivalCatsForm = new QFormLayout(festivalCatsHost);
+        m_festivalCn = new ToggleSwitch(
+            QStringLiteral("中国节日（春节、端午、中秋、国庆等。）"), festivalCatsHost);
+        m_festivalCn->setChecked(current.festivalReminderCn);
+        festivalCatsForm->addRow(m_festivalCn);
+        m_festivalSolarTerms = new ToggleSwitch(
+            QStringLiteral("24 节气（立春、雨水……冬至共 24 个。）"), festivalCatsHost);
+        m_festivalSolarTerms->setChecked(current.festivalReminderSolarTerms);
+        festivalCatsForm->addRow(m_festivalSolarTerms);
+        m_festivalWest = new ToggleSwitch(
+            QStringLiteral("西方节日（情人节、万圣节、圣诞节等。）"), festivalCatsHost);
+        m_festivalWest->setChecked(current.festivalReminderWest);
+        festivalCatsForm->addRow(m_festivalWest);
+
+        QWidget *festivalHowHost = formHost(this);
+        auto *festivalHowForm = new QFormLayout(festivalHowHost);
+        m_festivalSpeak = new ToggleSwitch(
+            QStringLiteral("语音播报（念出声；音色等沿用语音报时。与报时共用一条音频通道，同一分钟时"
+                           "由报时先念。免打扰期间不出声，气泡照旧。）"), festivalHowHost);
+        m_festivalSpeak->setChecked(current.festivalReminderSpeak);
+        festivalHowForm->addRow(m_festivalSpeak);
+        m_festivalAnimation = new ToggleSwitch(
+            QStringLiteral("节日动画（当天第一次顺带播一段节日动作。）"), festivalHowHost);
+        m_festivalAnimation->setObjectName(QStringLiteral("festivalAnimationCheck"));
+        m_festivalAnimation->setChecked(current.festivalReminderAnimation);
+        festivalHowForm->addRow(m_festivalAnimation);
+        m_festivalShowQuote = new ToggleSwitch(
+            QStringLiteral("附带文案（在节日后面附一句诗词或名言。）"), festivalHowHost);
+        m_festivalShowQuote->setChecked(current.festivalReminderShowQuote);
+        festivalHowForm->addRow(m_festivalShowQuote);
+
+        QWidget *festivalBirthHost = formHost(this);
+        auto *festivalBirthForm = new QFormLayout(festivalBirthHost);
+        m_festivalBirthday = new QLineEdit(festivalBirthHost);
         m_festivalBirthday->setObjectName(QStringLiteral("festivalBirthdayEdit"));
         m_festivalBirthday->setPlaceholderText(
             QStringLiteral("如 10-24；留空 = 不提醒（2 月 29 日仅在闰年提醒）"));
         m_festivalBirthday->setText(current.festivalBirthday);
-        festivalForm->addRow(QStringLiteral("你的生日"), m_festivalBirthday);
+        addSettingRow(festivalBirthForm, QStringLiteral("我的生日"),
+                      QStringLiteral("当天送上祝福；留空不提醒。"), m_festivalBirthday);
 
-        // 自定义文案（旧版键 festival_custom_quotes_cn / _west：每行一条追加内置库）+
-        // 立即试听：少用项收进默认折叠组（旧版 festival/settings_panel.py 口径：
-        // 折叠头「自定义文案（折叠）」+ 展开/收起按钮；搜索命中自动展开）。
-        QWidget *festivalFoldHeader = new QWidget(festivalHost);
-        festivalFoldHeader->setObjectName(QStringLiteral("festivalFoldHeader"));
-        auto *foldHeaderLayout = new QHBoxLayout(festivalFoldHeader);
-        foldHeaderLayout->setContentsMargins(0, 0, 0, 0);
-        auto *foldTitle = new QLabel(QStringLiteral("自定义文案（折叠）"), festivalFoldHeader);
-        foldTitle->setObjectName(QStringLiteral("festivalFoldTitle"));
-        foldHeaderLayout->addWidget(foldTitle);
-        foldHeaderLayout->addWidget(makeHint(QStringLiteral(
-            "点「展开」自定义祝福语；默认用内置库。")));
-        foldHeaderLayout->addStretch(1);
-        m_festivalFoldToggle = new QPushButton(QStringLiteral("展开"), festivalFoldHeader);
+        QWidget *festivalRareHost = formHost(this);
+        auto *festivalRareForm = new QFormLayout(festivalRareHost);
+        m_festivalFoldToggle = new QPushButton(QStringLiteral("展开"), festivalRareHost);
         m_festivalFoldToggle->setObjectName(QStringLiteral("festivalFoldToggle"));
         m_festivalFoldToggle->setCheckable(true);
         m_festivalFoldToggle->setToolTip(QStringLiteral("点「展开」自定义祝福语；默认用内置库。"));
-        foldHeaderLayout->addWidget(m_festivalFoldToggle);
-        festivalForm->addRow(festivalFoldHeader);
+        festivalRareForm->addRow(settingRowWidget(
+            QStringLiteral("自定义文案（折叠）"),
+            QStringLiteral("点「展开」自定义祝福语；默认用内置库。"),
+            m_festivalFoldToggle, festivalRareHost));
 
-        m_festivalFoldBody = new QWidget(festivalHost);
+        m_festivalFoldBody = new QWidget(festivalRareHost);
         m_festivalFoldBody->setObjectName(QStringLiteral("festivalFoldBody"));
         auto *festivalFoldForm = new QFormLayout(m_festivalFoldBody);
-        festivalFoldForm->setContentsMargins(12, 0, 0, 0);
+        festivalFoldForm->setContentsMargins(0, 0, 0, 0);
         m_festivalCustomCn = new QPlainTextEdit(m_festivalFoldBody);
         m_festivalCustomCn->setObjectName(QStringLiteral("festivalCustomCnEdit"));
         m_festivalCustomCn->setMinimumHeight(84);
@@ -1952,7 +2673,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "每行一条，追加到内置中文文案库（古诗词/名言），例如：\n"
             "今夜月明人尽望，不知秋思落谁家。"));
         m_festivalCustomCn->setPlainText(current.festivalCustomQuotesCn);
-        festivalFoldForm->addRow(QStringLiteral("自定义中文文案"), m_festivalCustomCn);
+        addSettingRow(festivalFoldForm, QStringLiteral("自定义中文文案"),
+                      QStringLiteral("每行一条；填了追加在内置库后。"), m_festivalCustomCn, true);
 
         m_festivalCustomWest = new QPlainTextEdit(m_festivalFoldBody);
         m_festivalCustomWest->setObjectName(QStringLiteral("festivalCustomWestEdit"));
@@ -1962,17 +2684,18 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "One quote per line, appended to the built-in Western library.\n"
             "内置库只收录公有领域作品；其余（如影视/游戏台词）请自行在此添加。"));
         m_festivalCustomWest->setPlainText(current.festivalCustomQuotesWest);
-        festivalFoldForm->addRow(QStringLiteral("自定义西文文案"), m_festivalCustomWest);
+        addSettingRow(festivalFoldForm, QStringLiteral("自定义西文文案"),
+                      QStringLiteral("每行一条；填了追加在内置库后。"), m_festivalCustomWest, true);
 
-        // 立即试听（M4-T30，旧版「立即试听」行）：按界面当前配置演示一次，不保存。
         m_festivalPreviewBtn = new QPushButton(QStringLiteral("立即试听"), m_festivalFoldBody);
         m_festivalPreviewBtn->setObjectName(QStringLiteral("festivalPreviewButton"));
         m_festivalPreviewBtn->setToolTip(
-            QStringLiteral("按当前配置立即演示一次节日提醒（无需等到节日当天）"));
+            QStringLiteral("马上按当前设置演示一次。"));
         connect(m_festivalPreviewBtn, &QPushButton::clicked, this,
                 [this]() { emit festivalPreviewRequested(festivalPreviewConfig()); });
-        festivalFoldForm->addRow(QStringLiteral("立即试听"), m_festivalPreviewBtn);
-        festivalForm->addRow(m_festivalFoldBody);
+        addSettingRow(festivalFoldForm, QStringLiteral("立即试听"),
+                      QStringLiteral("马上按当前设置演示一次。"), m_festivalPreviewBtn);
+        festivalRareForm->addRow(m_festivalFoldBody);
         m_festivalFoldBody->setVisible(false);
         connect(m_festivalFoldToggle, &QPushButton::toggled, this, [this](bool open) {
             m_festivalFoldBody->setVisible(open);
@@ -2000,71 +2723,89 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         // 天气（M4-T66，旧版 pet/weather/settings.py 三行：启用天气 / 当前城市 / 城市列表）
         QWidget *weatherHost = formHost(this);
         auto *weatherForm = new QFormLayout(weatherHost);
-        weatherForm->addRow(makeHint(
-            QStringLiteral("右键菜单「查看天气」/「天气城市」只在点击时联网取一次数，平时不打扰；"
-                           "关掉后菜单保留这两个入口并置灰，悬停能看到关闭原因。")));
-        m_weatherEnabled = new QCheckBox(QStringLiteral("启用天气"), weatherHost);
+        m_weatherEnabled = new ToggleSwitch(
+            QStringLiteral("启用天气（右键菜单显示「查看天气」与「天气城市」。只在点「查看天气」或"
+                           "切换城市时联网取一次数（中国天气网优先，open-meteo 兜底），平时不请求、"
+                           "不打扰；关掉后菜单里保留这两个入口并置灰，悬停能看到关闭原因。）"),
+            weatherHost);
         m_weatherEnabled->setObjectName(QStringLiteral("weatherEnabled"));
         m_weatherEnabled->setChecked(current.weatherEnabled);
         weatherForm->addRow(m_weatherEnabled);
         m_weatherCity = new QLineEdit(weatherHost);
         m_weatherCity->setObjectName(QStringLiteral("weatherCity"));
-        m_weatherCity->setPlaceholderText(QStringLiteral("留空 = 取城市列表首项"));
+        m_weatherCity->setPlaceholderText(QStringLiteral("如 鹿城（留空 = 还没选，菜单里会引导去添加）"));
         m_weatherCity->setText(current.weatherCity);
-        weatherForm->addRow(QStringLiteral("当前城市"), m_weatherCity);
+        addSettingRow(weatherForm, QStringLiteral("当前城市"),
+                      QStringLiteral("气泡里报的那个城市。留空 = 还没选，此时点「查看天气」会提示去菜单里添加。"),
+                      m_weatherCity);
         m_weatherCityList = new QPlainTextEdit(weatherHost);
         m_weatherCityList->setObjectName(QStringLiteral("weatherCityList"));
-        m_weatherCityList->setPlaceholderText(QStringLiteral("每行一个城市名"));
+        m_weatherCityList->setPlaceholderText(QStringLiteral("每行一个城市，最多 12 个，例如：\n北京\n鹿城\nTokyo"));
         m_weatherCityList->setPlainText(current.weatherCityList.join(QLatin1Char('\n')));
-        m_weatherCityList->setMaximumHeight(96);
-        weatherForm->addRow(QStringLiteral("城市列表"), m_weatherCityList);
+        m_weatherCityList->setMaximumHeight(180);
+        m_weatherCityList->setMinimumHeight(84);
+        addSettingRow(weatherForm, QStringLiteral("城市列表（最多 12 个）"),
+                      QStringLiteral("每行一个。右键菜单「天气城市」里点一下即可切换，当前城市打勾；"
+                                     "列表保留你写的名字，取数时对带行政区后缀的名字（鹿城区）会自动再试一次。"),
+                      m_weatherCityList, true);
 
         // 每日一签
         QWidget *divinationHost = formHost(this);
         auto *divinationForm = new QFormLayout(divinationHost);
-        auto *divinationRow = new QWidget(divinationHost);
-        auto *divinationLayout = new QHBoxLayout(divinationRow);
-        divinationLayout->setContentsMargins(0, 0, 0, 0);
-        m_divinationEnabled = new QCheckBox(QStringLiteral("每日一签"), divinationRow);
+        m_divinationEnabled = new ToggleSwitch(
+            QStringLiteral("每日一签（右键「抽支签」出当天的签：一天一支，当天再点显示同一支，次日 0 点"
+                           "换新；跨天一轮不重复（48 支走完再轮回）。签只跟日期有关，不涉及任何个人信息。）"),
+            divinationHost);
         m_divinationEnabled->setChecked(current.divinationEnabled);
-        m_divinationHint = new QCheckBox(QStringLiteral("当天没看时点击提示"), divinationRow);
-        m_divinationHint->setChecked(current.divinationHint);
-        m_divinationSpeak = new QCheckBox(QStringLiteral("抽签时朗读"), divinationRow);
+        divinationForm->addRow(m_divinationEnabled);
+        m_divinationSpeak = new ToggleSwitch(
+            QStringLiteral("抽签时念出来（念一遍「抽签中...」起手，再接签题、四句签诗与解签"
+                           "（复用语音报时的音色与音频通道）。默认关闭。）"), divinationHost);
         m_divinationSpeak->setChecked(current.divinationSpeak);
-        divinationLayout->addWidget(m_divinationEnabled);
-        divinationLayout->addSpacing(12);
-        divinationLayout->addWidget(m_divinationHint);
-        divinationLayout->addWidget(m_divinationSpeak);
-        divinationLayout->addStretch(1);
-        divinationForm->addRow(divinationRow);
+        divinationForm->addRow(m_divinationSpeak);
+        auto *divinationPreview = new QPushButton(QStringLiteral("试听今天的签"), divinationHost);
+        divinationPreview->setToolTip(QStringLiteral(
+            "按当前配置立刻抽一次并出声（不动签号：还是今天那一支）"));
+        connect(divinationPreview, &QPushButton::clicked, this, [this, current]() {
+            Config preview = current;
+            preview.divinationSpeak = m_divinationSpeak->isChecked();
+            emit divinationPreviewRequested(preview);
+        });
+        addSettingRow(divinationForm, QStringLiteral("试听今天的签"),
+                      QStringLiteral("按当前配置立刻走一遍抽签（含「抽签中...」与念签文）。"
+                                     "不改签号：还是今天那一支，只是让你先听听声音。"),
+                      divinationPreview);
+        m_divinationHint = new ToggleSwitch(
+            QStringLiteral("每天提醒一次（当天还没抽签时，第一次点桌宠冒一行「今日的签还没看」。"
+                           "一天只提示一次，不会主动弹窗打扰。）"), divinationHost);
+        m_divinationHint->setChecked(current.divinationHint);
+        divinationForm->addRow(m_divinationHint);
         connect(m_divinationEnabled, &QCheckBox::toggled, this, [this](bool on) {
             m_divinationHint->setEnabled(on);
             m_divinationSpeak->setEnabled(on);
         });
         m_divinationHint->setEnabled(current.divinationEnabled);
         m_divinationSpeak->setEnabled(current.divinationEnabled);
-        auto *divinationPreview = new QPushButton(QStringLiteral("试听今天的签"), divinationHost);
-        divinationPreview->setToolTip(QStringLiteral(
-            "按当前配置立刻走一遍抽签（含「抽签中...」与念签文），不改今天已抽的签号"));
-        connect(divinationPreview, &QPushButton::clicked, this, [this, current]() {
-            Config preview = current;
-            preview.divinationSpeak = m_divinationSpeak->isChecked();
-            emit divinationPreviewRequested(preview);
-        });
-        divinationForm->addRow(divinationPreview);
 
-        // 待办提醒（旧版 todo_reminder_* 三行；业务逻辑已接线，设置面补齐）
+        // 待办提醒（旧版 todo_reminder_* 三行）
         QWidget *todoHost = formHost(this);
         auto *todoForm = new QFormLayout(todoHost);
-        m_todoReminderEnabled = new QCheckBox(QStringLiteral("待办提醒"), todoHost);
+        m_todoReminderEnabled = new ToggleSwitch(
+            QStringLiteral("待办提醒（到点通过气泡或桌面通知提醒；待办条目在右键菜单「待办提醒」"
+                           "面板中管理。）"), todoHost);
         m_todoReminderEnabled->setChecked(current.todoReminderEnabled);
         todoForm->addRow(m_todoReminderEnabled);
         m_todoReminderLead = new QSpinBox(todoHost);
         m_todoReminderLead->setRange(0, 60);
         m_todoReminderLead->setSuffix(QStringLiteral(" 分钟"));
         m_todoReminderLead->setValue(qBound(0, current.todoReminderLeadMinutes, 60));
-        todoForm->addRow(QStringLiteral("提前提醒"), m_todoReminderLead);
-        m_todoReminderSpeak = new QCheckBox(QStringLiteral("语音播报"), todoHost);
+        addSettingRow(todoForm, QStringLiteral("提前提醒"),
+                      QStringLiteral("到点前提前提醒的分钟数（0~60，0 = 不提前，仅准点提醒一次）。"),
+                      m_todoReminderLead);
+        m_todoReminderSpeak = new ToggleSwitch(
+            QStringLiteral("语音播报（到点时把提醒念出来；音色 / 语速 / 音量与「语音报时」共用同一套"
+                           "（设置 → TTS），本项只控制开与关。免打扰期间不出声，也不在结束后补播。）"),
+            todoHost);
         m_todoReminderSpeak->setChecked(current.todoReminderSpeak);
         todoForm->addRow(m_todoReminderSpeak);
         connect(m_todoReminderEnabled, &QCheckBox::toggled, this, [this](bool on) {
@@ -2074,123 +2815,84 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_todoReminderLead->setEnabled(current.todoReminderEnabled);
         m_todoReminderSpeak->setEnabled(current.todoReminderEnabled);
 
-        // 主动识屏（M4-T12d）：白名单 + 预设 + 频控参数（旧版 proactive 分组口径）
-        QWidget *proHost = formHost(this);
-        proHost->setObjectName(QStringLiteral("featureSettings_proactive"));
-        auto *proForm = new QFormLayout(proHost);
-        proForm->addRow(makeHint(
-            QStringLiteral("桌宠在白名单窗口停留够久且画面明显变化时，主动看一眼并冒泡回应"
-                           "（走 DSH「pet-screen」入口；未连接 DSH 时自动跳过）。"
-                           "白名单每行一条：进程名支持 * ? 通配（如 code.exe、*notes*）；"
-                           "想按窗口标题匹配必须写 title: 前缀（隐私边界：标题可能含敏感信息）。")));
-        m_proScreenEnabled = new QCheckBox(QStringLiteral("启用主动识屏"), proHost);
+        // 主动识屏（旧版 D89 口径：唯一总开关是「看看屏幕」页签里的「主动识屏」功能卡；
+        // 设置行分「节奏 / 什么时候看 / 看哪些软件 / 细调」四组）。
+        m_proScreenEnabled = new ToggleSwitch(this);
         m_proScreenEnabled->setObjectName(QStringLiteral("proScreenEnabled"));
         m_proScreenEnabled->setChecked(current.proactiveScreenEnabled);
-        proForm->addRow(m_proScreenEnabled);
+        m_proScreenEnabled->hide();
         connect(m_dshEnabled, &QCheckBox::toggled, m_proScreenEnabled, &QWidget::setEnabled);
         m_proScreenEnabled->setEnabled(current.dshEnabled);
 
-        m_proScreenDryRun = new QCheckBox(
-            QStringLiteral("试运行（只记日志、不调用模型、不消耗额度）"), proHost);
-        m_proScreenDryRun->setObjectName(QStringLiteral("proScreenDryRun"));
-        m_proScreenDryRun->setChecked(current.proactiveScreenDryRun);
-        proForm->addRow(m_proScreenDryRun);
-
-        m_proScreenPreset = new QComboBox(proHost);
+        QWidget *proRhythmHost = formHost(this);
+        proRhythmHost->setObjectName(QStringLiteral("featureSettings_proactive"));
+        auto *proRhythmForm = new QFormLayout(proRhythmHost);
+        m_proScreenPreset = new QComboBox(proRhythmHost);
         m_proScreenPreset->setObjectName(QStringLiteral("proScreenPreset"));
-        m_proScreenPreset->addItem(QStringLiteral("安静（停留 90s · 冷却 10 分钟 · 每日 8 次）"),
-                                   QStringLiteral("quiet"));
-        m_proScreenPreset->addItem(QStringLiteral("均衡（停留 45s · 冷却 5 分钟 · 每日 15 次）"),
-                                   QStringLiteral("balanced"));
-        m_proScreenPreset->addItem(QStringLiteral("活跃（停留 20s · 冷却 3 分钟 · 每日 25 次）"),
-                                   QStringLiteral("active"));
-        m_proScreenPreset->addItem(QStringLiteral("自定义"), QStringLiteral("custom"));
+        m_proScreenPreset->addItem(QStringLiteral("平衡（推荐）"), QStringLiteral("balanced"));
+        m_proScreenPreset->addItem(QStringLiteral("安静"), QStringLiteral("quiet"));
+        m_proScreenPreset->addItem(QStringLiteral("活跃"), QStringLiteral("active"));
+        m_proScreenPreset->addItem(QStringLiteral("自定义参数"), QStringLiteral("custom"));
         const int presetIndex = m_proScreenPreset->findData(current.proactiveScreenPreset);
-        m_proScreenPreset->setCurrentIndex(presetIndex >= 0 ? presetIndex : 1);
-        proForm->addRow(QStringLiteral("节奏预设"), m_proScreenPreset);
+        m_proScreenPreset->setCurrentIndex(presetIndex >= 0 ? presetIndex : 0);
+        addSettingRow(proRhythmForm, QStringLiteral("陪伴节奏预设"),
+                      QStringLiteral("平衡 45s/5min/15次；安静 90s/10min/8次；活跃 20s/3min/25次"
+                                     "（停留/冷却/每日上限）。"),
+                      m_proScreenPreset);
 
-        m_proScreenWhitelist = new QPlainTextEdit(proHost);
-        m_proScreenWhitelist->setPlaceholderText(
-            QStringLiteral("每行一条规则，如：\ncode.exe\n*player*\ntitle:哔哩哔哩"));
-        m_proScreenWhitelist->setPlainText(current.proactiveScreenWhitelist.join(QLatin1Char('\n')));
-        m_proScreenWhitelist->setMaximumHeight(96);
-        proForm->addRow(QStringLiteral("进程白名单"), m_proScreenWhitelist);
-
-        auto *proParamsRow = new QWidget(proHost);
-        auto *proParamsLayout = new QHBoxLayout(proParamsRow);
-        proParamsLayout->setContentsMargins(0, 0, 0, 0);
-        m_proScreenDwell = new QSpinBox(proParamsRow);
-        m_proScreenDwell->setObjectName(QStringLiteral("proScreenDwell"));
-        m_proScreenDwell->setRange(15, 600);
-        m_proScreenDwell->setValue(current.proactiveScreenDwellSeconds);
-        m_proScreenDwell->setSuffix(QStringLiteral(" 秒"));
-        m_proScreenCooldown = new QDoubleSpinBox(proParamsRow);
-        m_proScreenCooldown->setObjectName(QStringLiteral("proScreenCooldown"));
-        m_proScreenCooldown->setRange(0.5, 120.0);
-        m_proScreenCooldown->setDecimals(1);
-        m_proScreenCooldown->setSingleStep(0.5);
-        m_proScreenCooldown->setValue(current.proactiveScreenCooldownMinutes);
-        m_proScreenCooldown->setSuffix(QStringLiteral(" 分钟"));
-        m_proScreenCap = new QSpinBox(proParamsRow);
-        m_proScreenCap->setRange(1, 9999);
-        m_proScreenCap->setValue(current.proactiveScreenDailyCap);
-        m_proScreenCap->setSuffix(QStringLiteral(" 次/天"));
-        proParamsLayout->addWidget(new QLabel(QStringLiteral("停留"), proParamsRow));
-        proParamsLayout->addWidget(m_proScreenDwell);
-        proParamsLayout->addSpacing(8);
-        proParamsLayout->addWidget(new QLabel(QStringLiteral("两次搭话至少间隔"), proParamsRow));
-        proParamsLayout->addWidget(m_proScreenCooldown);
-        proParamsLayout->addSpacing(8);
-        proParamsLayout->addWidget(m_proScreenCap);
-        proParamsLayout->addStretch(1);
-        proForm->addRow(QStringLiteral("频控参数（自定义预设生效）"), proParamsRow);
-        // 触发条件（M4-T48，对齐旧版 proactive 分组）：
-        // 两次识屏最短间隔 / 仅闲置时触发 + 闲置秒数 / 鼠标穿透时仍识屏 / 触发前先兆提示。
-        m_proScreenMinInterval = new QSpinBox(proHost);
-        m_proScreenMinInterval->setObjectName(QStringLiteral("proScreenMinInterval"));
-        m_proScreenMinInterval->setRange(30, 3600);
-        m_proScreenMinInterval->setValue(qBound(30, current.proactiveScreenMinRequestIntervalSeconds, 3600));
-        m_proScreenMinInterval->setSuffix(QStringLiteral(" 秒"));
-        proForm->addRow(QStringLiteral("两次识屏最短间隔"), m_proScreenMinInterval);
-
-        m_proScreenRequireIdle = new QCheckBox(
-            QStringLiteral("仅当我闲置时触发（敲键盘/动鼠标时不打扰）"), proHost);
+        QWidget *proWhenHost = formHost(this);
+        proWhenHost->setObjectName(QStringLiteral("featureSettings_proactive"));
+        auto *proWhenForm = new QFormLayout(proWhenHost);
+        m_proScreenRequireIdle = new ToggleSwitch(
+            QStringLiteral("仅当我闲置时触发（勾选后，敲键盘/动鼠标时不打扰。）"), proWhenHost);
         m_proScreenRequireIdle->setObjectName(QStringLiteral("proScreenRequireIdle"));
         m_proScreenRequireIdle->setChecked(current.proactiveScreenRequireIdle);
-        proForm->addRow(m_proScreenRequireIdle);
+        proWhenForm->addRow(m_proScreenRequireIdle);
 
-        m_proScreenMinIdle = new QSpinBox(proHost);
+        m_proScreenMinIdle = new QSpinBox(proWhenHost);
         m_proScreenMinIdle->setObjectName(QStringLiteral("proScreenMinIdle"));
         m_proScreenMinIdle->setRange(5, 3600);
         m_proScreenMinIdle->setValue(qBound(5, current.proactiveScreenMinIdleSeconds, 3600));
         m_proScreenMinIdle->setSuffix(QStringLiteral(" 秒"));
-        proForm->addRow(QStringLiteral("闲置判定秒数"), m_proScreenMinIdle);
+        addSettingRow(proWhenForm, QStringLiteral("闲置判定秒数"),
+                      QStringLiteral("勾选上方后，闲置该秒数才触发。"), m_proScreenMinIdle);
 
-        m_proScreenAllowMouseThrough = new QCheckBox(
-            QStringLiteral("鼠标穿透时仍识屏"), proHost);
+        m_proScreenAllowMouseThrough = new ToggleSwitch(
+            QStringLiteral("鼠标穿透时仍识屏（桌宠处于鼠标穿透状态时是否继续工作。）"), proWhenHost);
         m_proScreenAllowMouseThrough->setObjectName(QStringLiteral("proScreenAllowMouseThrough"));
         m_proScreenAllowMouseThrough->setChecked(current.proactiveScreenAllowMouseThrough);
-        proForm->addRow(m_proScreenAllowMouseThrough);
+        proWhenForm->addRow(m_proScreenAllowMouseThrough);
 
-        m_proScreenPreCue = new QCheckBox(
-            QStringLiteral("触发前先兆提示（先冒一句「让我看看……」）"), proHost);
+        m_proScreenPreCue = new ToggleSwitch(
+            QStringLiteral("触发前先兆提示（触发前先冒一句「让我看看……」。）"), proWhenHost);
         m_proScreenPreCue->setObjectName(QStringLiteral("proScreenPreCue"));
         m_proScreenPreCue->setChecked(current.proactiveScreenPreCue);
-        proForm->addRow(m_proScreenPreCue);
+        proWhenForm->addRow(m_proScreenPreCue);
 
-        // 白名单快捷添加（3 秒内切到目标窗口采样进程名/标题）+ 清空陪伴记忆。
-        auto *proActionsRow = new QWidget(proHost);
-        auto *proActionsLayout = new QHBoxLayout(proActionsRow);
-        proActionsLayout->setContentsMargins(0, 0, 0, 0);
-        proActionsLayout->setSpacing(8);
-        m_proScreenAddBtn = new QPushButton(QStringLiteral("从当前前台窗口添加…"), proActionsRow);
+        QWidget *proWhoHost = formHost(this);
+        proWhoHost->setObjectName(QStringLiteral("featureSettings_proactive"));
+        auto *proWhoForm = new QFormLayout(proWhoHost);
+        m_proScreenWhitelist = new QPlainTextEdit(proWhoHost);
+        m_proScreenWhitelist->setPlaceholderText(QStringLiteral("msedge.exe\ntitle:*会议*"));
+        m_proScreenWhitelist->setPlainText(current.proactiveScreenWhitelist.join(QLatin1Char('\n')));
+        m_proScreenWhitelist->setMaximumHeight(96);
+        m_proScreenWhitelist->setMinimumHeight(72);
+        addSettingRow(proWhoForm, QStringLiteral("白名单（每行一条）"),
+                      QStringLiteral("进程名（如 msedge.exe）= 关注这个软件；title:关键词 = 只关注标题"
+                                     "含该词的窗口。留空 = 不识屏。"),
+                      m_proScreenWhitelist, true);
+
+        m_proScreenAddBtn = new QPushButton(QStringLiteral("从当前前台窗口添加…"), proWhoHost);
         m_proScreenAddBtn->setObjectName(QStringLiteral("proScreenAddBtn"));
-        m_proScreenClearMemBtn = new QPushButton(QStringLiteral("清空陪伴记忆"), proActionsRow);
+        addSettingRow(proWhoForm, QStringLiteral("快捷添加"),
+                      QStringLiteral("点击后 3 秒内切换到目标窗口，自动采样进程名/标题。"),
+                      m_proScreenAddBtn);
+
+        m_proScreenClearMemBtn = new QPushButton(QStringLiteral("清除陪伴记忆"), proWhoHost);
         m_proScreenClearMemBtn->setObjectName(QStringLiteral("proScreenClearMemBtn"));
-        proActionsLayout->addWidget(m_proScreenAddBtn);
-        proActionsLayout->addWidget(m_proScreenClearMemBtn);
-        proActionsLayout->addStretch(1);
-        proForm->addRow(proActionsRow);
+        addSettingRow(proWhoForm, QStringLiteral("清空陪伴记忆"),
+                      QStringLiteral("只存进程名和活动分类（不落标题、不存截图），可随时清空。"),
+                      m_proScreenClearMemBtn);
 
         m_proAddTimer.setSingleShot(true);
         connect(&m_proAddTimer, &QTimer::timeout, this, &SettingsDialog::doProAddForeground);
@@ -2214,6 +2916,49 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             QMessageBox::information(this, QStringLiteral("陪伴记忆"),
                                      QStringLiteral("已清空主动识屏的短期陪伴记忆。"));
         });
+
+        QWidget *proAdvHost = formHost(this);
+        proAdvHost->setObjectName(QStringLiteral("featureSettings_proactive"));
+        auto *proAdvForm = new QFormLayout(proAdvHost);
+        m_proScreenDryRun = new ToggleSwitch(
+            QStringLiteral("试运行（只记日志、不花钱）（开启后满足条件只写日志、不调用模型、"
+                           "不消耗额度。）"), proAdvHost);
+        m_proScreenDryRun->setObjectName(QStringLiteral("proScreenDryRun"));
+        m_proScreenDryRun->setChecked(current.proactiveScreenDryRun);
+        proAdvForm->addRow(m_proScreenDryRun);
+
+        m_proScreenDwell = new QSpinBox(proAdvHost);
+        m_proScreenDwell->setObjectName(QStringLiteral("proScreenDwell"));
+        m_proScreenDwell->setRange(15, 600);
+        m_proScreenDwell->setValue(current.proactiveScreenDwellSeconds);
+        m_proScreenDwell->setSuffix(QStringLiteral(" 秒"));
+        addSettingRow(proAdvForm, QStringLiteral("在同一窗口停多久才看（秒）"),
+                      QStringLiteral("同一前台窗口持续停留该时长才可能触发。"), m_proScreenDwell);
+
+        m_proScreenCooldown = new QDoubleSpinBox(proAdvHost);
+        m_proScreenCooldown->setObjectName(QStringLiteral("proScreenCooldown"));
+        m_proScreenCooldown->setRange(0.5, 120.0);
+        m_proScreenCooldown->setDecimals(1);
+        m_proScreenCooldown->setSingleStep(0.5);
+        m_proScreenCooldown->setValue(current.proactiveScreenCooldownMinutes);
+        m_proScreenCooldown->setSuffix(QStringLiteral(" 分钟"));
+        addSettingRow(proAdvForm, QStringLiteral("两次搭话至少间隔"),
+                      QStringLiteral("两次关怀的最短间隔，支持秒/分钟。"), m_proScreenCooldown);
+
+        m_proScreenMinInterval = new QSpinBox(proAdvHost);
+        m_proScreenMinInterval->setObjectName(QStringLiteral("proScreenMinInterval"));
+        m_proScreenMinInterval->setRange(30, 3600);
+        m_proScreenMinInterval->setValue(qBound(30, current.proactiveScreenMinRequestIntervalSeconds, 3600));
+        m_proScreenMinInterval->setSuffix(QStringLiteral(" 秒"));
+        addSettingRow(proAdvForm, QStringLiteral("两次识屏最短间隔（秒）"),
+                      QStringLiteral("免费模型的硬保护，不建议调太小。"), m_proScreenMinInterval);
+
+        m_proScreenCap = new QSpinBox(proAdvHost);
+        m_proScreenCap->setRange(1, 9999);
+        m_proScreenCap->setValue(current.proactiveScreenDailyCap);
+        m_proScreenCap->setSuffix(QStringLiteral(" 次/天"));
+        addSettingRow(proAdvForm, QStringLiteral("每日请求上限"),
+                      QStringLiteral("DeepSeek 视觉单次约 ¥0.003；上限 9999 约等于不限。"), m_proScreenCap);
 
         auto syncProEnabled = [this](bool enabled) {
             m_proScreenDryRun->setEnabled(enabled);
@@ -2239,18 +2984,25 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         syncProEnabled(current.proactiveScreenEnabled);
 
         // 功能模块激活（M4-T37，对齐旧版 feature_activation / settings_features）：只列可停用模块，
-        // pinned 模块恒激活，开关归各自设置页；改动重启后生效。
-        // M4-T100：一张模块一张卡（徽标 / 一句话说明 / 「对应：」/「· 待重启生效」/
+        // pinned 模块恒激活，开关归各自设置页；保存后即时生效（无需重启）。
+        // M4-T100：一张模块一张卡（徽标 / 一句话说明 / 「对应：」/「· 保存后生效」/
         // 依赖小字），看看屏幕关掉时主动识屏勾选框禁用（D89）。
         QWidget *featureHost = formHost(this);
         auto *featureForm = new QVBoxLayout(featureHost);
         featureForm->setContentsMargins(0, 0, 0, 0);
         featureForm->setSpacing(8);
-        // 下次启动启用集预览与 isActive 同源（旧版 pending_enabled）：盘上合法值优先，
+        // 当前启用集预览与 isActive 同源（pendingEnabled）：盘上合法值优先，
         // 未判定时跟随冻结快照，未冻结才回落迁移基线。
         const QStringList enabledFeatures =
             featureactivation::pendingEnabled(current.featureActivation);
         const QStringList baselineFeatures = enabledFeatures;
+        m_featurePending.clear();
+        for (const QString &id : enabledFeatures) {
+            for (const featureactivation::FeatureSpec &spec : featureactivation::features()) {
+                if (spec.id == id && !spec.pinned)
+                    m_featurePending.insert(id);
+            }
+        }
         struct FeatureCardWidgets {
             QCheckBox *check = nullptr;
             QLabel *pending = nullptr;
@@ -2280,17 +3032,9 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                 continue;
             QWidget *cardHost = featureHost;
             QVBoxLayout *cardLayout = featureForm;
-            if (spec.id == QLatin1String("live")) {
-                cardHost = m_liveFeatureHost;
-                cardLayout = m_liveFeatureLayout;
-            } else if (spec.id == QLatin1String("agent_link")) {
-                cardHost = m_agentFeatureHost;
-                cardLayout = m_agentFeatureLayout;
-            }
             auto *frame = new QFrame(cardHost);
             frame->setObjectName(QStringLiteral("featureCard_") + spec.id);
-            frame->setStyleSheet(QStringLiteral(
-                "QFrame{background:#fafbff;border:1px solid #e6e8ef;border-radius:8px;}"));
+            featureFrames.insert(spec.id, frame);
             auto *outer = new QHBoxLayout(frame);
             outer->setContentsMargins(14, 12, 14, 12);
             outer->setSpacing(12);
@@ -2302,7 +3046,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             auto *label = new QLabel(spec.name, frame);
             label->setObjectName(QStringLiteral("settingLabel"));
             head->addWidget(label, 0);
-            auto *pending = new QLabel(QStringLiteral("· 待重启生效"), frame);
+            auto *pending = new QLabel(QStringLiteral("· 保存后生效"), frame);
             pending->setObjectName(QStringLiteral("settingHint"));
             pending->hide();
             head->addWidget(pending, 0);
@@ -2331,11 +3075,28 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             depHint->hide();
             main->addWidget(depHint);
             outer->addLayout(main, 1);
-            auto *check = new QCheckBox(frame);
+            auto *check = new ToggleSwitch(frame);
             check->setObjectName(QStringLiteral("feature_") + spec.id);
             check->setAccessibleName(QStringLiteral("启用") + spec.name);
-            check->setChecked(enabledFeatures.contains(spec.id));
+            const bool activeNow = spec.id == QLatin1String("proactive")
+                                       ? (current.proactiveScreenEnabled
+                                          && enabledFeatures.contains(spec.id))
+                                       : enabledFeatures.contains(spec.id);
+            check->setChecked(activeNow);
             check->setToolTip(spec.desc);
+            if (spec.id == QLatin1String("proactive")) {
+                connect(check, &QCheckBox::toggled, this, [this](bool on) {
+                    if (m_proScreenEnabled != nullptr)
+                        m_proScreenEnabled->setChecked(on);
+                });
+            }
+            const QString cardId = spec.id;
+            connect(check, &QCheckBox::toggled, this, [this, cardId](bool on) {
+                if (on)
+                    m_featurePending.insert(cardId);
+                else
+                    m_featurePending.remove(cardId);
+            });
             m_featureChecks.insert(spec.id, check);
             outer->addWidget(check, 0, Qt::AlignTop);
             cardLayout->addWidget(frame);
@@ -2378,23 +3139,69 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         for (auto it = featureCards.constBegin(); it != featureCards.constEnd(); ++it)
             connect(it.value().check, &QCheckBox::toggled, this, refreshFeatureHints);
         refreshFeatureHints();
-        featureForm->addWidget(makeHint(QStringLiteral(
-            "模块激活与功能开关是两层语义：关掉某模块后对应入口不再出现，重启后生效；"
-            "硬依赖没满足的模块不可用，不会自动替你启用前置（如「主动识屏」需要同时勾选「看看屏幕」）。"
-            "天气 / 抽签 / 待办 / 节日 / 语音 / AI 对话 / 语音输入 / 系统工具为常驻核心模块。")));
+        featureHost->hide();  // 旧版没有独立「功能模块」页；激活卡分别挂到业务页
+        if (m_liveFeatureHost != nullptr) m_liveFeatureHost->hide();
+        if (m_agentFeatureHost != nullptr) m_agentFeatureHost->hide();
 
-        QList<QWidget *> featurePageCards;
-        featurePageCards << makeCard(QStringLiteral("截图翻译"), transHost);
-        if (fileHost != nullptr)
-            featurePageCards << makeCard(QStringLiteral("文件识别"), fileHost);
-        featurePageCards << makeCard(QStringLiteral("语音报时"), chimeHost)
-                         << makeCard(QStringLiteral("节日提醒"), festivalHost)
-                         << makeCard(QStringLiteral("每日一签"), divinationHost)
-                         << makeCard(QStringLiteral("待办提醒"), todoHost)
-                         << makeCard(QStringLiteral("天气"), weatherHost)
-                         << makeCard(QStringLiteral("主动识屏"), proHost)
-                         << makeCard(QStringLiteral("功能模块激活"), featureHost);
-        m_pages->addWidget(makePage(QStringLiteral("功能"), featurePageCards));
+        tabCards[QStringLiteral("dsh/live")].append(featureFrames.value(QStringLiteral("live")));
+        if (auto *card = featureFrames.value(QStringLiteral("vision")))
+            tabCards[QStringLiteral("features/look_screen")].append(card);
+        if (auto *card = featureFrames.value(QStringLiteral("proactive")))
+            tabCards[QStringLiteral("features/look_screen")].append(card);
+        QList<QWidget *> proSections;
+        proSections << makeCard(QStringLiteral("主动识屏 · 节奏"), proRhythmHost)
+                    << makeCard(QStringLiteral("主动识屏 · 什么时候看"), proWhenHost)
+                    << makeCard(QStringLiteral("主动识屏 · 看哪些软件"), proWhoHost)
+                    << makeCard(QStringLiteral("主动识屏 · 细调（高级）"), proAdvHost);
+        for (QWidget *section : proSections)
+            tabCards[QStringLiteral("features/look_screen")].append(section);
+        auto syncProRowsVisible = [proSections](bool on) {
+            for (QWidget *section : proSections) {
+                if (section != nullptr)
+                    section->setVisible(on);
+            }
+        };
+        if (m_proScreenEnabled != nullptr) {
+            connect(m_proScreenEnabled, &QCheckBox::toggled, this, syncProRowsVisible);
+            syncProRowsVisible(m_proScreenEnabled->isChecked());
+        }
+
+        if (auto *card = featureFrames.value(QStringLiteral("file_interpret")))
+            tabCards[QStringLiteral("features/file_interpret")].append(card);
+        QWidget *fileSection = fileHost != nullptr
+                                   ? makeCard(QStringLiteral("拖文件解读"), fileHost)
+                                   : nullptr;
+        if (fileSection != nullptr)
+            tabCards[QStringLiteral("features/file_interpret")].append(fileSection);
+        if (QCheckBox *fileCheck = m_featureChecks.value(QStringLiteral("file_interpret"), nullptr)) {
+            auto syncFileRowsVisible = [fileSection](bool on) {
+                if (fileSection != nullptr)
+                    fileSection->setVisible(on);
+            };
+            connect(fileCheck, &QCheckBox::toggled, this, syncFileRowsVisible);
+            syncFileRowsVisible(fileCheck->isChecked());
+        }
+        tabCards[QStringLiteral("features/translate")].append(
+            makeCard(QStringLiteral("翻译服务"), transHost));
+        tabCards[QStringLiteral("features/chime")].append(
+            makeCard(QStringLiteral("语音报时"), chimeHost));
+        tabCards[QStringLiteral("features/festival")].append(
+            makeCard(QStringLiteral("何时提醒"), festivalWhenHost));
+        tabCards[QStringLiteral("features/festival")].append(
+            makeCard(QStringLiteral("提醒哪些日子"), festivalCatsHost));
+        tabCards[QStringLiteral("features/festival")].append(
+            makeCard(QStringLiteral("怎么提醒"), festivalHowHost));
+        tabCards[QStringLiteral("features/festival")].append(
+            makeCard(QStringLiteral("你的生日"), festivalBirthHost));
+        tabCards[QStringLiteral("features/festival")].append(
+            makeCard(QStringLiteral("少用项"), festivalRareHost));
+        tabCards[QStringLiteral("features/todo")].append(
+            makeCard(QStringLiteral("待办提醒"), todoHost));
+        // 旧版「互动」域页签：天气 / 趣味（每日一签）。
+        tabCards[QStringLiteral("interaction/weather")].append(
+            makeCard(QStringLiteral("天气"), weatherHost));
+        tabCards[QStringLiteral("interaction/divination")].append(
+            makeCard(QStringLiteral("抽签"), divinationHost));
     }
 
     // ════ Agent 联动：表达风格（台词模式）+ Agent 联动开关与自定义 Agent（M4-T22）════
@@ -2405,11 +3212,16 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_dialogueMode = new QComboBox(styleHost);
         m_dialogueMode->setObjectName(QStringLiteral("dialogueModeSelect"));
         m_dialogueMode->addItem(QStringLiteral("默认模式"), QStringLiteral("legacy"));
-        m_dialogueMode->addItem(QStringLiteral("鲸鱼娘女仆模式"), QStringLiteral("whale_maid"));
+        m_dialogueMode->addItem(QStringLiteral("桌宠女仆模式"), QStringLiteral("whale_maid"));
         m_dialogueMode->addItem(QStringLiteral("自定义台词"), QStringLiteral("custom"));
         m_dialogueMode->setCurrentIndex(
             qMax(0, m_dialogueMode->findData(current.dialogueMode)));
-        styleForm->addRow(QStringLiteral("表达风格"), m_dialogueMode);
+        addSettingRow(
+            styleForm, QStringLiteral("表达风格"),
+            QStringLiteral("控制桌宠自言自语、候选内容和主动气泡的说话方式；同时覆盖 Agent 状态、"
+                           "审批、提问、错误、模型访问失败等所有气泡。内置「默认模式」与「桌宠女仆模式」"
+                           "不可编辑；选择「自定义台词」后，可粘贴下方 JSON 一键导入全部弹窗文案。"),
+            m_dialogueMode);
         // 专属文案对象分层（M4-T61，旧版 dialogue_scope）：默认全局或某 Agent 专属。
         m_dialogueAgentKeys = {QStringLiteral("dsh"), QStringLiteral("claude"),
                                QStringLiteral("cursor"), QStringLiteral("opencode")};
@@ -2433,10 +3245,13 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_currentDialogueScope = current.dialogueLastScope;
         }
         m_dialogueScope->setEnabled(current.dialogueMode == QLatin1String("custom"));
-        styleForm->addRow(QStringLiteral("专属文案对象(仅在自定义模式生效)"), m_dialogueScope);
-        styleForm->addRow(makeHint(QStringLiteral(
-            "控制桌宠 Agent 联动气泡的说话方式：内置「默认模式」与「鲸鱼娘女仆模式」不可编辑；"
-            "选「自定义台词」后使用下面 JSON 里的文案（未填的事件回落默认模式文案）。")));
+        addSettingRow(
+            styleForm, QStringLiteral("专属文案对象(仅在自定义模式生效)"),
+            QStringLiteral("下方逐事件编辑针对的对象：默认（全局文案）或某 Agent 的专属文案。"
+                           "留空的事件自动沿用全局（或默认模式）文案。"),
+            m_dialogueScope);
+
+        // 逐事件编辑的 JSON 源（测试与同步仍需要它；旧版界面不单独出这一行）
         m_dialoguePhrasesEdit = new QPlainTextEdit(styleHost);
         m_dialoguePhrasesEdit->setObjectName(QStringLiteral("dialoguePhrasesEdit"));
         m_dialoguePhrasesEdit->setMinimumHeight(130);
@@ -2450,7 +3265,6 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_dialoguePhrasesEdit->setPlainText(m_dialoguePhrasesInitial);
         m_dialogueLayers.insert(QStringLiteral("global"), m_dialoguePhrasesInitial);
         if (m_currentDialogueScope != QLatin1String("global")) {
-            // 上次编辑层是某 Agent：该层初始 JSON 取 agents[<scope>]，逐事件框才不会读空。
             const QJsonObject agentLayer = current.dialoguePhrases
                                                .value(QStringLiteral("agents"))
                                                .toObject()
@@ -2463,6 +3277,7 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             m_dialogueLayers.insert(m_currentDialogueScope, agentJson);
             m_dialoguePhrasesEdit->setPlainText(agentJson);
         }
+        m_dialoguePhrasesEdit->hide();
         connect(m_dialogueScope, &QComboBox::currentIndexChanged, this,
                 &SettingsDialog::onDialogueScopeChanged);
         connect(m_dialogueMode, &QComboBox::currentIndexChanged, this, [this](int) {
@@ -2470,21 +3285,25 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                 m_dialogueScope->setEnabled(m_dialogueMode->currentData().toString()
                                             == QLatin1String("custom"));
         });
-        styleForm->addRow(QStringLiteral("自定义台词 JSON"), m_dialoguePhrasesEdit);
         connect(m_dialoguePhrasesEdit, &QPlainTextEdit::textChanged, this,
                 &SettingsDialog::reloadPhraseEditsFromJson);
+
         // 弹窗文案模板（JSON）导入导出（M4-T61，旧版 persona-phrases/v1）。
-        m_templateImportEdit = new QPlainTextEdit(styleHost);
+        auto *templateBox = new QWidget(styleHost);
+        auto *templateBoxLayout = new QVBoxLayout(templateBox);
+        templateBoxLayout->setContentsMargins(0, 0, 0, 0);
+        templateBoxLayout->setSpacing(6);
+        m_templateImportEdit = new QPlainTextEdit(templateBox);
         m_templateImportEdit->setObjectName(QStringLiteral("dialogueTemplateImportEdit"));
         m_templateImportEdit->setMinimumHeight(72);
         m_templateImportEdit->setMaximumHeight(150);
         m_templateImportEdit->setPlaceholderText(
             QStringLiteral("粘贴 persona-phrases/v1 JSON 模板到这里，然后点击「导入模板」"));
-        styleForm->addRow(QStringLiteral("弹窗文案模板（JSON）"), m_templateImportEdit);
+        templateBoxLayout->addWidget(m_templateImportEdit);
         auto *templateButtons = new QHBoxLayout();
-        m_templateExportBtn = new QPushButton(QStringLiteral("一键复制模板"), styleHost);
+        m_templateExportBtn = new QPushButton(QStringLiteral("一键复制模板"), templateBox);
         m_templateExportBtn->setObjectName(QStringLiteral("dialogueTemplateExportButton"));
-        m_templateImportBtn = new QPushButton(QStringLiteral("导入模板"), styleHost);
+        m_templateImportBtn = new QPushButton(QStringLiteral("导入模板"), templateBox);
         m_templateImportBtn->setObjectName(QStringLiteral("dialogueTemplateImportButton"));
         connect(m_templateExportBtn, &QPushButton::clicked, this,
                 &SettingsDialog::onExportPersonaTemplate);
@@ -2493,12 +3312,13 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         templateButtons->addWidget(m_templateExportBtn);
         templateButtons->addWidget(m_templateImportBtn);
         templateButtons->addStretch(1);
-        styleForm->addRow(templateButtons);
-        styleForm->addRow(makeHint(QStringLiteral(
-            "格式：{ \"global\": { \"事件\": [\"文案\"] }, \"agents\": { \"dsh\": { … } } }，"
-            "也兼容旧扁平 { \"事件\": [\"文案\"] }。可用占位符 {name}（Agent 名）/{tool}；"
-            "事件名见旧版台词事件表（thinking/start/done.success/agent.attention/…）。"
-            "每事件最多 8 条、每条 240 字；保存时自动校验并清洗。")));
+        templateBoxLayout->addLayout(templateButtons);
+        addSettingRow(
+            styleForm, QStringLiteral("弹窗文案模板（JSON）"),
+            QStringLiteral("一键复制当前全部弹窗内容模板到剪贴板；把复制的 JSON 粘贴回「导入模板」"
+                           "可一次覆盖所有「自定义台词」，也可以直接发给 AI 依角色卡改写。事件留空时"
+                           "自动沿用默认模式文案；模板占位符会自动读取上游事件字段。"),
+            templateBox, true);
 
         // ---- 逐事件文案（R42，旧版「自定义台词（逐事件文案）」默认折叠可折叠组）----
         // 每个事件一个文本框；与上面的自定义台词 JSON 同源同步，保留 JSON/模板导入导出能力。
@@ -2509,15 +3329,20 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         m_phrasesToggle->setObjectName(QStringLiteral("dialoguePhrasesGroupToggle"));
         m_phrasesToggle->setCheckable(true);
         m_phrasesToggle->setChecked(false);
-        m_phrasesToggle->setArrowType(Qt::DownArrow);
+        m_phrasesToggle->setArrowType(Qt::RightArrow);
         m_phrasesToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         m_phrasesToggle->setText(QStringLiteral("自定义台词（逐事件文案）"));
         m_phrasesToggle->setToolTip(QStringLiteral(
-            "每个事件各说什么，逐条改；留空的事件沿用基础模式台词。搜索命中时自动展开。"));
+            "每个事件各说什么，逐条改；不改也能正常用。搜索命中时自动展开。"));
         phrasesLayout->addWidget(m_phrasesToggle);
+        if (QLabel *phraseDesc =
+                settingsguide::makeDescriptionLabel(QStringLiteral("自定义台词（逐事件文案）"), phrasesHost))
+            phrasesLayout->addWidget(phraseDesc);
         m_phrasesBody = new QWidget(phrasesHost);
-        auto *phrasesForm = new QFormLayout(m_phrasesBody);
-        phrasesForm->setContentsMargins(12, 0, 0, 0);
+        auto *phrasesBodyLayout = new QVBoxLayout(m_phrasesBody);
+        phrasesBodyLayout->setContentsMargins(0, 0, 0, 0);
+        QWidget *phrasesFormHost = formHost(this);
+        auto *phrasesForm = new QFormLayout(phrasesFormHost);
         for (const QString &key : persona::phraseKeys()) {
             auto *edit = new QPlainTextEdit(m_phrasesBody);
             edit->setObjectName(QStringLiteral("phraseEdit_") + key);
@@ -2543,15 +3368,19 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             connect(edit, &QPlainTextEdit::textChanged, this,
                     &SettingsDialog::syncJsonFromPhraseEdits);
         }
+        phrasesBodyLayout->addWidget(makeCard(QStringLiteral("事件气泡文案"), phrasesFormHost));
         phrasesLayout->addWidget(m_phrasesBody);
         m_phrasesBody->setVisible(false);
-        connect(m_phrasesToggle, &QToolButton::toggled, m_phrasesBody, &QWidget::setVisible);
+        connect(m_phrasesToggle, &QToolButton::toggled, this, [this](bool open) {
+            m_phrasesBody->setVisible(open);
+            m_phrasesToggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+        });
         reloadPhraseEditsFromJson();
 
         // ---- Agent 联动 ----
         QWidget *linkHost = formHost(this);
         auto *linkForm = new QFormLayout(linkHost);
-        m_agentDsh = new QCheckBox(QStringLiteral("启用 DSH 联动（监听旧版 DSH 桥接事件）"),
+        m_agentDsh = new ToggleSwitch(QStringLiteral("启用 DSH 联动（监听旧版 DSH 桥接事件）"),
                                    linkHost);
         m_agentDsh->setObjectName(QStringLiteral("agentDshCheck"));
         m_agentDsh->setChecked(agentlink::agentLinkFlag(current.agentLink, QStringLiteral("dsh")));
@@ -2568,19 +3397,19 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "%1/dsh*.jsonl；桌宠按事件切换状态并弹对应台词气泡（思考中 / 开始干活 / "
             "等待确认 / 出错 / 完成）。").arg(QDir::toNativeSeparators(
             agentlink::bridgeDirFor(userDataDir)))));
-        m_agentClaude = new QCheckBox(
+        m_agentClaude = new ToggleSwitch(
             QStringLiteral("启用 Claude Code 联动（开启时询问是否注入 ~/.claude/settings.json hooks）"),
             linkHost);
         m_agentClaude->setObjectName(QStringLiteral("agentClaudeCheck"));
         m_agentClaude->setChecked(agentlink::agentLinkFlag(current.agentLink, QStringLiteral("claude")));
         linkForm->addRow(m_agentClaude);
-        m_agentCursor = new QCheckBox(
+        m_agentCursor = new ToggleSwitch(
             QStringLiteral("启用 Cursor 联动（只读扫描 ~/.cursor/projects 下 24h 内的 agent-transcripts）"),
             linkHost);
         m_agentCursor->setObjectName(QStringLiteral("agentCursorCheck"));
         m_agentCursor->setChecked(agentlink::agentLinkFlag(current.agentLink, QStringLiteral("cursor")));
         linkForm->addRow(m_agentCursor);
-        m_agentOpenCode = new QCheckBox(
+        m_agentOpenCode = new ToggleSwitch(
             QStringLiteral("启用 OpenCode 联动（只读 ~/.local/share/opencode/opencode.db 事件表）"),
             linkHost);
         m_agentOpenCode->setObjectName(QStringLiteral("agentOpenCodeCheck"));
@@ -2613,13 +3442,16 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             "{\"state\":\"working\"} 或 {\"event\":\"PreToolUse\",\"tool\":\"bash\"}）；"
             "key 为小写字母数字（如 gemini），最多 8 个。")));
         linkForm->addRow(agentListHost);
+        // 旧版设置页只留联动模块卡；per-agent 开关与模块总开关不再单列（控件保留供保存/测试）。
+        linkHost->hide();
+        agentListHost->hide();
 
-        m_pages->addWidget(makePage(
-            QStringLiteral("Agent 联动"),
-            {makeCard(QStringLiteral("表达风格"), styleHost),
-             makeCard(QStringLiteral("自定义台词（逐事件文案）"), phrasesHost),
-             makeCard(QStringLiteral("Agent 联动"), linkHost),
-             makeCard(QStringLiteral("模块开关"), m_agentFeatureHost)}));
+        if (auto *agentCard = featureFrames.value(QStringLiteral("agent_link")))
+            tabCards[QStringLiteral("agent/main")].append(agentCard);
+        tabCards[QStringLiteral("agent/main")].append(
+            makeCard(QStringLiteral("文案风格与模板"), styleHost));
+        tabCards[QStringLiteral("agent/main")].append(
+            makeCard(QString(), phrasesHost));
     }
 
     // ════ 更新与关于 ════
@@ -2714,17 +3546,19 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         int authorIndex = 0;
         for (const authors::Account &account : authors::accounts())
             authorLayout->addWidget(buildAuthorRow(account, authorIndex++, authorHost));
-        m_pages->addWidget(makePage(
-            QStringLiteral("更新与关于"),
-            {makeCard(QStringLiteral("在线更新"), updateHost),
-             makeCard(QStringLiteral("关于鲸鱼娘 C++ 桌宠"), aboutHost),
-             makeCard(QStringLiteral("作者账号"), authorHost)}));
+        tabCards[QStringLiteral("update/main")].append(
+            makeCard(QStringLiteral("在线更新"), updateHost));
+        tabCards[QStringLiteral("update/main")].append(
+            makeCard(QStringLiteral("关于桌宠"), aboutHost));
+        tabCards[QStringLiteral("update/main")].append(
+            makeCard(QStringLiteral("作者账号"), authorHost));
     }
 
     // ════ 角色与素材：已安装角色包 + 在线清单分件下载安装（M4-T46）════
     {
         auto *packs = new PacksPanel(
             m_userDataDir, current.character, QStringLiteral(PET_CPP_VERSION), {}, this);
+        packs->setAssetsDir(m_assetsDir);
         {
             // 卡片标题里的角色显示名：用户别名 > 素材 manifest name（空 = 退回包自带 name）。
             const QHash<QString, QString> aliases = current.characterAliases;
@@ -2769,14 +3603,82 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
             }
             emit packsChanged();
         });
-        m_pages->addWidget(makePage(QStringLiteral("角色与素材"),
-                                    {makeCard(QString(), packs)}));
+        tabCards[QStringLiteral("pet/packs")].append(makeCard(QString(), packs));
     }
 
-    // ---- 侧栏切换分页 + 搜索 + 命令按钮 ----
+    // ---- 按旧版九域装配页面（顺序与页签名同旧版侧栏）----
+    {
+        auto tabsOf = [&tabCards](const QList<QPair<QString, QString>> &order) {
+            QList<QPair<QString, QList<QWidget *>>> out;
+            for (const auto &entry : order) {
+                const QList<QWidget *> cards = tabCards.value(entry.first);
+                if (!cards.isEmpty())
+                    out.append({entry.second, cards});
+            }
+            return out;
+        };
+        auto appendPage = [this, &tabsOf](const QString &title, bool withTabs,
+                                         const QList<QPair<QString, QString>> &order) {
+            const auto tabs = tabsOf(order);
+            if (tabs.isEmpty())
+                return;
+            QList<QWidget *> flat;
+            for (const auto &tab : tabs) {
+                for (QWidget *w : tab.second)
+                    flat.append(w);
+            }
+            if (withTabs && tabs.size() > 1)
+                m_pages->addWidget(makeTabsPage(title, tabs));
+            else
+                m_pages->addWidget(makePage(title, flat));
+        };
+        appendPage(QStringLiteral("常规"), true, {
+            {QStringLiteral("general/startup"), QStringLiteral("启动")},
+            {QStringLiteral("general/window"), QStringLiteral("窗口与系统")},
+            {QStringLiteral("general/capture"), QStringLiteral("直播捕获")},
+        });
+        appendPage(QStringLiteral("桌宠"), true, {
+            {QStringLiteral("pet/display"), QStringLiteral("显示")},
+            {QStringLiteral("pet/motion"), QStringLiteral("动作与碰撞")},
+            {QStringLiteral("pet/packs"), QStringLiteral("角色与素材")},
+        });
+        appendPage(QStringLiteral("互动"), true, {
+            {QStringLiteral("interaction/click"), QStringLiteral("点击与音效")},
+            {QStringLiteral("interaction/position"), QStringLiteral("定位")},
+            {QStringLiteral("interaction/self_talk"), QStringLiteral("自言自语")},
+            {QStringLiteral("interaction/weather"), QStringLiteral("天气")},
+            {QStringLiteral("interaction/divination"), QStringLiteral("趣味")},
+            {QStringLiteral("interaction/hotkeys"), QStringLiteral("快捷键")},
+        });
+        appendPage(QStringLiteral("菜单"), true, {
+            {QStringLiteral("menu/layout"), QStringLiteral("菜单编排")},
+            {QStringLiteral("menu/appearance"), QStringLiteral("外观")},
+        });
+        appendPage(QStringLiteral("功能"), true, {
+            {QStringLiteral("features/todo"), QStringLiteral("待办提醒")},
+            {QStringLiteral("features/look_screen"), QStringLiteral("看看屏幕")},
+            {QStringLiteral("features/file_interpret"), QStringLiteral("文件识别")},
+            {QStringLiteral("features/translate"), QStringLiteral("截图翻译")},
+            {QStringLiteral("features/chime"), QStringLiteral("语音报时")},
+            {QStringLiteral("features/festival"), QStringLiteral("节日提醒")},
+        });
+        appendPage(QStringLiteral("DSH 连接"), true, {
+            {QStringLiteral("dsh/connection"), QStringLiteral("连接")},
+            {QStringLiteral("dsh/notify"), QStringLiteral("通知与朗读")},
+            {QStringLiteral("dsh/window"), QStringLiteral("对话窗口")},
+            {QStringLiteral("dsh/live"), QStringLiteral("直播弹幕")},
+        });
+        appendPage(QStringLiteral("Agent 联动"), false,
+                   {{QStringLiteral("agent/main"), QString()}});
+        appendPage(QStringLiteral("TTS"), false, {{QStringLiteral("tts/main"), QString()}});
+        appendPage(QStringLiteral("更新"), false, {{QStringLiteral("update/main"), QString()}});
+    }
+
+    // ---- 侧栏切换分页 + 搜索 ----
     connect(m_sidebar, &QListWidget::currentRowChanged, m_pages,
             &QStackedWidget::setCurrentIndex);
     m_sidebar->setCurrentRow(0);
+    m_pages->setCurrentIndex(0);
     // 「已修改」标记要先于搜索索引建好：标记行自身不进索引（见 rebuildSearchIndex）。
     installDefaultMarks();
     rebuildSearchIndex();
@@ -2789,38 +3691,9 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
     m_searchEdit->installEventFilter(this);
     connect(m_searchEdit, &QLineEdit::returnPressed, this, [this]() { jumpToSearchMatch(1); });
 
-    // 重置设置 / 配置导出 / 配置导入（M4-T36，对齐旧版 settings_reset_defaults.py）。
-    auto *cmdRow = new QHBoxLayout;
-    cmdRow->setSpacing(8);
-    m_resetDefaultsBtn = new QPushButton(QStringLiteral("重置设置…"), this);
-    m_resetDefaultsBtn->setObjectName(QStringLiteral("resetDefaults"));
-    m_resetDefaultsBtn->setToolTip(QStringLiteral(
-        "把桌宠设置恢复为默认值；保留 AI 密钥、桌宠档案与会话历史；开机自启按默认关闭。"));
-    m_exportConfigBtn = new QPushButton(QStringLiteral("配置导出"), this);
-    m_exportConfigBtn->setObjectName(QStringLiteral("exportConfig"));
-    m_exportConfigBtn->setToolTip(QStringLiteral("把当前全部设置导出为 JSON 文件（可直接再导入）。"));
-    m_importConfigBtn = new QPushButton(QStringLiteral("配置导入"), this);
-    m_importConfigBtn->setObjectName(QStringLiteral("importConfig"));
-    m_importConfigBtn->setToolTip(QStringLiteral("从 JSON 文件导入设置，只接受本应用认识的配置键。"));
-    for (QPushButton *btn : {m_resetDefaultsBtn, m_exportConfigBtn, m_importConfigBtn}) {
-        btn->setAutoDefault(false);
-        btn->setDefault(false);
-        cmdRow->addWidget(btn);
-    }
-    cmdRow->addStretch(1);
-    connect(m_resetDefaultsBtn, &QPushButton::clicked, this, &SettingsDialog::onResetDefaults);
-    connect(m_exportConfigBtn, &QPushButton::clicked, this, &SettingsDialog::onExportConfig);
-    connect(m_importConfigBtn, &QPushButton::clicked, this, &SettingsDialog::onImportConfig);
-    root->addLayout(cmdRow);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    if (QPushButton *okButton = buttons->button(QDialogButtonBox::Ok))
-        okButton->setText(QStringLiteral("保存"));
-    if (QPushButton *cancelButton = buttons->button(QDialogButtonBox::Cancel))
-        cancelButton->setText(QStringLiteral("取消"));
-    connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    root->addWidget(buttons);
+#ifdef Q_OS_WIN
+    applySettingsNativeCaption(this, palette);
+#endif
 }
 
 namespace {
@@ -2889,7 +3762,7 @@ void SettingsDialog::rebuildTranslationCards() {
         auto *title = new QLabel(
             QStringLiteral("供应商 %1 · %2").arg(i + 1).arg(translationProviderLabel(card.type)),
             frame);
-        title->setObjectName(QStringLiteral("settingsSectionTitle"));
+        title->setObjectName(QStringLiteral("sectionTitle"));
         titleRow->addWidget(title);
         titleRow->addStretch(1);
         auto *up = new QPushButton(QStringLiteral("上移"), frame);
@@ -3459,7 +4332,7 @@ void SettingsDialog::cropChatBg() {
     const QPixmap pixmap(path);
     if (value.isEmpty() || pixmap.isNull()) {
         QMessageBox::information(
-            this, QStringLiteral("鲸鱼娘 · 设置"),
+            this, QStringLiteral("桌宠设置"),
             QStringLiteral("当前背景没有可用图片，先选择内置主题或填写有效的图片路径。"));
         return;
     }
@@ -3488,7 +4361,7 @@ void SettingsDialog::accept() {
     const double minInterval = m_selfTalkMin->value();
     const double maxInterval = m_selfTalkMax->value();
     if (minInterval > maxInterval) {
-        QMessageBox::warning(this, QStringLiteral("鲸鱼娘 · 设置"),
+        QMessageBox::warning(this, QStringLiteral("桌宠设置"),
                              QStringLiteral("自动自言自语的最小间隔不能大于最大间隔。"));
         m_selfTalkMin->setFocus();
         return;
@@ -3562,8 +4435,7 @@ void SettingsDialog::accept() {
         for (const featureactivation::FeatureSpec &spec : featureactivation::features()) {
             if (spec.pinned)
                 continue;
-            auto *check = m_featureChecks.value(spec.id, nullptr);
-            if (check != nullptr && check->isChecked()) {
+            if (m_featurePending.contains(spec.id)) {
                 enabledFeatures.append(spec.id);
                 checkedToggle.insert(spec.id);
             }
@@ -3785,7 +4657,7 @@ void SettingsDialog::accept() {
         QString error;
         const QJsonObject merged = mergedDialoguePhrases(&error);
         if (!error.isEmpty()) {
-            QMessageBox::warning(this, QStringLiteral("鲸鱼娘 · 设置"), error);
+            QMessageBox::warning(this, QStringLiteral("桌宠设置"), error);
             return;
         }
         const QString canonical =
@@ -3882,7 +4754,7 @@ void SettingsDialog::accept() {
     if (wantAutostart != AutoStart::isEnabled()) {
         const bool ok = wantAutostart ? AutoStart::enable() : AutoStart::disable();
         if (!ok) {
-            QMessageBox::warning(this, QStringLiteral("鲸鱼娘 · 设置"),
+            QMessageBox::warning(this, QStringLiteral("桌宠设置"),
                                  QStringLiteral("开机自启设置未生效（可能被安全软件或组策略拦截），"
                                                 "请检查权限后重试。"));
             m_autostart->setChecked(AutoStart::isEnabled());
@@ -4273,17 +5145,33 @@ void SettingsDialog::rebuildSearchIndex() {
         QWidget *body = scroll != nullptr ? scroll->widget() : m_pages->widget(page);
         if (body == nullptr)
             continue;
-        auto *pageTitle = body->findChild<QLabel *>(QStringLiteral("settingsPageTitle"));
+        QLabel *pageTitle = m_pages->widget(page)->findChild<QLabel *>(QStringLiteral("pageTitle"));
+        if (pageTitle == nullptr)
+            pageTitle = body->findChild<QLabel *>(QStringLiteral("settingsPageTitle"));
         const QString title = pageTitle != nullptr ? pageTitle->text() : QString();
         const QList<QFrame *> cards = body->findChildren<QFrame *>(QStringLiteral("settingsCard"));
         int autoId = 0;  // 页内唯一：此前每张卡重置导致后几张卡的匿名控件全被键冲突跳过
         for (QFrame *card : cards) {
             QStringList cardText{title};
+            // 分区标题 / 组描述是卡片的兄弟（同挂在 section 容器下）。
+            QWidget *sectionHost = card->parentWidget();
+            if (sectionHost != nullptr) {
+                for (QLabel *section :
+                     sectionHost->findChildren<QLabel *>(QStringLiteral("sectionTitle"),
+                                                         Qt::FindDirectChildrenOnly))
+                    cardText << section->text();
+                for (QLabel *desc :
+                     sectionHost->findChildren<QLabel *>(QStringLiteral("sectionDescription"),
+                                                         Qt::FindDirectChildrenOnly))
+                    cardText << desc->text();
+            }
             if (auto *section = card->findChild<QLabel *>(QStringLiteral("settingsSectionTitle")))
                 cardText << section->text();
             // 组描述（标题下那句「这里是什么」）算进卡片文本：搜说明里的词也能到
             for (QLabel *desc : card->findChildren<QLabel *>(QStringLiteral("settingSectionDesc")))
                 cardText << desc->text();
+            for (QLabel *label : card->findChildren<QLabel *>(QStringLiteral("settingLabel")))
+                cardText << label->text();
             for (QLabel *hint : card->findChildren<QLabel *>(QStringLiteral("settingHint"))) {
                 // 「已修改」标记行里的小字不进索引（随控件值变，不是设置项）
                 if (hint->parentWidget() != nullptr
@@ -4295,9 +5183,13 @@ void SettingsDialog::rebuildSearchIndex() {
             for (QWidget *widget : card->findChildren<QWidget *>()) {
                 const QString objName = widget->objectName();
                 if (objName == QLatin1String("settingsPageTitle")
+                    || objName == QLatin1String("pageTitle")
+                    || objName == QLatin1String("sectionTitle")
+                    || objName == QLatin1String("sectionDescription")
                     || objName == QLatin1String("settingsSectionTitle")
                     || objName == QLatin1String("settingSectionDesc")
                     || objName == QLatin1String("settingHint")
+                    || objName == QLatin1String("settingLabel")
                     || objName == QLatin1String("settingMarkRow")
                     || objName == QLatin1String("settingDefaultReset")
                     || widget->property("defaultMarkRow").toBool())
@@ -4326,7 +5218,45 @@ void SettingsDialog::rebuildSearchIndex() {
                 m_searchEntries.append({key, text, page, fid});
             }
         }
+        // 功能模块激活卡不再包在 settingsCard 里（D91 跟业务页），单独按卡片索引，
+        // 让搜索别名（看看屏幕 / OCR / 直播弹幕 …）仍能找到对应模块开关。
+        const QList<QFrame *> allFrames = body->findChildren<QFrame *>();
+        for (QFrame *frame : allFrames) {
+            const QString obj = frame->objectName();
+            if (!obj.startsWith(QStringLiteral("featureCard_")))
+                continue;
+            const QString fid = obj.mid(QStringLiteral("featureCard_").size());
+            QStringList cardText{title};
+            for (QLabel *label : frame->findChildren<QLabel *>())
+                cardText << label->text();
+            cardText << featureText(fid);
+            for (QWidget *widget : frame->findChildren<QWidget *>()) {
+                const QString objName = widget->objectName();
+                if (objName.isEmpty() || objName.startsWith(QStringLiteral("featureCard_")))
+                    continue;
+                if (widget->property("defaultMarkRow").toBool())
+                    continue;
+                const QString key = objName;
+                if (m_searchWidgets.contains(key))
+                    continue;
+                const QString own = searchableWidgetText(widget);
+                if (own.trimmed().isEmpty())
+                    continue;
+                const QString text = cardText.join(QLatin1Char(' ')) + QLatin1Char(' ') + own;
+                m_searchWidgets.insert(key, widget);
+                m_searchFeatureByKey.insert(key, fid);
+                m_searchEntries.append({key, text, page, fid});
+            }
+        }
     }
+}
+
+void SettingsDialog::showEvent(QShowEvent *event) {
+    QDialog::showEvent(event);
+#ifdef Q_OS_WIN
+    // 句柄首次映射后再下一次 DWM 属性：某些系统在窗口未显示前设置会被重置。
+    applySettingsNativeCaption(this, uitheme::paletteForTheme(m_theme));
+#endif
 }
 
 bool SettingsDialog::eventFilter(QObject *watched, QEvent *event) {
@@ -4459,6 +5389,12 @@ void SettingsDialog::jumpToSearchMatch(int delta) {
         if (item)
             item->setProperty("searchMatch", false);
     }
+    for (QWidget *p = widget; p != nullptr; p = p->parentWidget()) {
+        if (auto *tabs = dynamic_cast<TabContainerWidget *>(p)) {
+            tabs->activateFor(widget);
+            break;
+        }
+    }
     widget->setProperty("searchMatch", true);
     widget->style()->unpolish(widget);
     widget->style()->polish(widget);
@@ -4577,7 +5513,7 @@ void SettingsDialog::onImportConfig() {
         if (!ok) {
             QMessageBox::warning(this, QStringLiteral("开机自启设置失败"),
                                  QStringLiteral("配置已导入，但写入系统开机自启失败。\n"
-                                                "可在设置页「开机自动启动鲸鱼娘」重试。"));
+                                                "可在设置页「开机自动启动桌宠」重试。"));
         }
     }
     closeAfterExternalWrite();
@@ -4592,6 +5528,19 @@ bool SettingsDialog::selectPage(const QString &pageName) {
         if (label == wanted || label.contains(wanted) || wanted.contains(label)) {
             m_sidebar->setCurrentRow(i);
             return true;
+        }
+    }
+    // 页内页签（如 桌宠 / 角色与素材）：切到所属侧栏页后再点对应页签。
+    for (int i = 0; i < m_sidebar->count(); ++i) {
+        QWidget *page = m_pages->widget(i);
+        if (page == nullptr)
+            continue;
+        for (QPushButton *tab : page->findChildren<QPushButton *>(QStringLiteral("settingsTaskTab"))) {
+            if (tab->text() == wanted) {
+                m_sidebar->setCurrentRow(i);
+                tab->click();
+                return true;
+            }
         }
     }
     return false;

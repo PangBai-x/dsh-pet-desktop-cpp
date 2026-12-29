@@ -91,6 +91,24 @@ void DshClient::setConnection(const DshConnection &conn) {
         m_sessionTitle.clear();
         m_sessionSlotName.clear();
         m_sessionCardName.clear();
+        // 旧地址在途的请求一律作废：不清掉的话旧响应晚到会把旧地址的会话/历史
+        // 倒灌进新地址的对话窗（用户口径：改 DSH 地址要自动换成新地址的对话）。
+        cancelPendingHistory();
+        if (!m_petOverviewReply.isNull()) {
+            QPointer<QNetworkReply> stale = m_petOverviewReply;
+            m_petOverviewReply.clear();
+            stale->disconnect(this);
+            stale->abort();
+            stale->deleteLater();
+        }
+        if (!m_resolveReply.isNull()) {
+            QPointer<QNetworkReply> stale = m_resolveReply;
+            m_resolveReply.clear();
+            m_resolvePurpose = ResolvePurpose::None;
+            stale->disconnect(this);
+            stale->abort();
+            stale->deleteLater();
+        }
     }
     m_conn = next;
 }

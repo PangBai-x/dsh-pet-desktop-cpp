@@ -1,6 +1,7 @@
 #include "core/PackInstall.h"
 
 #include <QBuffer>
+#include <QElapsedTimer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -48,16 +49,19 @@ const QString kStagePrefix = QStringLiteral(".install-");
 const QString kReceiptName = QStringLiteral("install-receipt.json");
 const QString kPartJson = QStringLiteral("part.json");
 const QString kUserAgent = QStringLiteral("dsh-pet-pack/1");
-constexpr int kTransientRetries = 10;
-constexpr int kFetchTimeoutMs = 30000;
+constexpr int kMaxStalledRetries = 3;      ///< 同一地址连续无进展几次才换源
+constexpr int kFetchIdleTimeoutMs = 30000; ///< 空闲（无数据到达）超时，非总时长
+constexpr int kFetchMaxAttemptMs = 600000; ///< 单次请求最长 10 分钟，防慢速滴流挂死
 constexpr int kRegistryTimeoutMs = 20000;
 constexpr int kCancelPollMs = 100;  ///< 在途请求多久看一眼取消谓词
+constexpr int kProgressThrottleMs = 200;  ///< 进度回调节流
 const QRegularExpression kShaRe(QStringLiteral("^[0-9a-f]{64}$"));
 const QRegularExpression kPartNameRe(QStringLiteral("^[A-Za-z0-9_-]{1,32}$"));
 
 bool fetchOne(QNetworkAccessManager &nam, const QString &url, qint64 rangeFrom,
               QIODevice *out, int *statusOut, QString *errorOut, int timeoutMs,
-              const Cancel &cancel = {}) {
+              const Cancel &cancel = {}, const Progress &progress = {},
+              qint64 expectedTotal = -1, int maxDurationMs = 0) {
     if (cancel && cancel()) {  // 进门就取消：连请求都不发
         if (errorOut) *errorOut = cancelledText();
         return false;
@@ -72,9 +76,27 @@ bool fetchOne(QNetworkAccessManager &nam, const QString &url, qint64 rangeFrom,
     QEventLoop loop;
     QTimer timer;
     timer.setSingleShot(true);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QElapsedTimer lastProgress;
+    lastProgress.start();
+    const auto reportProgress = [&]() {
+        if (progress) {
+            const qint64 got = out->pos();
+            progress(got, expectedTotal > 0 ? expectedTotal : got);
+        }
+    };
+    // 空闲超时：每收到数据就重置计时器，慢速网络不会每 30 秒被硬切断；
+    // 同时用 maxDurationMs 兜底，防单纯的滴流把请求无限挂住。
     QObject::connect(reply, &QNetworkReply::readyRead, &loop, [&] {
-        if (reply->error() == QNetworkReply::NoError)
+        if (reply->error() == QNetworkReply::NoError) {
             out->write(reply->readAll());
+            timer.start(timeoutMs);
+            if (progress && lastProgress.elapsed() >= kProgressThrottleMs) {
+                lastProgress.start();
+                reportProgress();
+            }
+        }
     });
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
@@ -82,22 +104,27 @@ bool fetchOne(QNetworkAccessManager &nam, const QString &url, qint64 rangeFrom,
     // 取消谓词：在途期间轮询，命中就 abort 让事件循环退出（否则要等到超时才收口）。
     QTimer cancelPoll;
     bool cancelled = false;
-    if (cancel) {
-        QObject::connect(&cancelPoll, &QTimer::timeout, &loop, [&] {
-            if (!cancelled && cancel()) {
-                cancelled = true;
-                reply->abort();
-            }
-        });
+    const auto poll = [&]() {
+        if (cancelled)
+            return;
+        if (cancel && cancel()) {
+            cancelled = true;
+            reply->abort();
+        } else if (maxDurationMs > 0 && elapsed.elapsed() >= maxDurationMs) {
+            cancelled = true;
+            reply->abort();
+        }
+    };
+    if (cancel || maxDurationMs > 0) {
+        QObject::connect(&cancelPoll, &QTimer::timeout, &loop, poll);
         cancelPoll.start(kCancelPollMs);
     }
     loop.exec();
     bool ok = false;
     if (cancelled || (cancel && cancel())) {
-        cancelled = true;
-        if (!reply->isFinished())
-            reply->abort();
-        if (errorOut) *errorOut = cancelledText();
+        reply->abort();
+        if (errorOut) *errorOut = (cancel && cancel()) ? cancelledText()
+                                                       : QStringLiteral("下载超时");
     } else if (!reply->isFinished()) {
         reply->abort();
         if (errorOut) *errorOut = QStringLiteral("下载超时");
@@ -112,15 +139,20 @@ bool fetchOne(QNetworkAccessManager &nam, const QString &url, qint64 rangeFrom,
             if (errorOut) *errorOut = reply->errorString();
         }
     }
+    reportProgress();
     reply->deleteLater();
     return ok;
 }
 
-Fetcher defaultFetcher(int timeoutMs, const Cancel &cancel = {}) {
-    return [timeoutMs, cancel](const QString &url, qint64 rangeFrom, QIODevice *out,
-                               int *statusOut, QString *errorOut) {
+Fetcher defaultFetcher(int timeoutMs, const Cancel &cancel = {},
+                       const Progress &progress = {}, qint64 expectedTotal = -1,
+                       int maxDurationMs = 0) {
+    return [timeoutMs, cancel, progress, expectedTotal, maxDurationMs](
+               const QString &url, qint64 rangeFrom, QIODevice *out,
+               int *statusOut, QString *errorOut) {
         QNetworkAccessManager nam;
-        return fetchOne(nam, url, rangeFrom, out, statusOut, errorOut, timeoutMs, cancel);
+        return fetchOne(nam, url, rangeFrom, out, statusOut, errorOut, timeoutMs, cancel,
+                        progress, expectedTotal, maxDurationMs);
     };
 }
 
@@ -419,11 +451,16 @@ QString downloadPart(const packreg::PackPart &part, const QString &targetDir,
         if (error) *error = lock.error();
         return QString();
     }
-    const Fetcher fn = fetcher ? fetcher : defaultFetcher(kFetchTimeoutMs, cancel);
+    const Fetcher fn = fetcher ? fetcher
+                               : defaultFetcher(kFetchIdleTimeoutMs, cancel, progress,
+                                                part.bytes, kFetchMaxAttemptMs);
     QStringList errors;
     for (const QString &url : part.urls) {
         QString lastError;
-        for (int attempt = 1; attempt <= kTransientRetries; ++attempt) {
+        int stalled = 0;
+        // 慢速网络（实测 GitHub 仅 ~0.5 MB/s）下 1.4 GB 需要上百次 Range 续传；
+        // 按「连续无进展次数」收口，而不是固定尝试上限，只要有字节进来就继续续传。
+        while (stalled < kMaxStalledRetries) {
             if (cancelledNow())
                 return QString();
             qint64 have = QFileInfo::exists(partial) ? QFileInfo(partial).size() : 0;
@@ -448,9 +485,11 @@ QString downloadPart(const packreg::PackPart &part, const QString &targetDir,
             int status = 0;
             const bool ok = fn(url, have, &out, &status, &lastError);
             out.close();
+            const qint64 received = QFileInfo::exists(partial) ? QFileInfo(partial).size() : have;
             if (!ok) {
                 if (cancelledNow())
                     return QString();
+                stalled = (received > have) ? 0 : (stalled + 1);
                 continue;  // 瞬断：保留半成品，Range 续传重试
             }
             if (have > 0 && status != 206) {
@@ -462,12 +501,12 @@ QString downloadPart(const packreg::PackPart &part, const QString &targetDir,
                 out.close();
                 have = 0;
             }
-            const qint64 received = QFileInfo::exists(partial) ? QFileInfo(partial).size() : 0;
             if (progress)
                 progress(received, part.bytes);
             if (received != part.bytes) {
                 lastError = QStringLiteral("字节数不符：期望 %1 实收 %2").arg(part.bytes).arg(received);
-                continue;  // 截短：保留半成品，续传重试
+                stalled = (received > have) ? 0 : (stalled + 1);
+                continue;  // 超时/截短但已推进：保留半成品继续续传
             }
             if (verifyAndCommit(partial, final, part, &lastError))
                 return final;

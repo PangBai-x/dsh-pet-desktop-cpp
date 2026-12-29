@@ -25,18 +25,56 @@ namespace pet {
 
 namespace {
 
-const QString kStyle =
-    QStringLiteral("QFrame#packCard{background:#ffffff;border:1px solid #e6e8ef;"
-                   "border-radius:8px;}"
-                   "QLabel#packTitle{font-weight:600;color:#2b2f45;}"
-                   "QLabel#packMeta{color:#7a809a;font-size:12px;}"
-                   "QLabel#packPreview{background:#f4f6fb;border-radius:6px;color:#9aa0b8;"
-                   "font-size:11px;}"
-                   "QPushButton#packAction{background:#f0f3ff;color:#3a5fd0;"
-                   "border:1px solid #ccd8ff;border-radius:5px;padding:5px 12px;}"
-                   "QPushButton#packAction:hover{background:#e4ebff;}"
-                   "QPushButton#packAction:disabled{color:#9aa0b8;background:#f5f6fa;"
-                   "border-color:#e6e8ef;}");
+// 视觉全部复用设置窗主题令牌（sectionTitle / sectionDescription / settingsCard /
+// cardSeparator / settingLabel / settingHint / 默认 QPushButton），不再写死浅色。
+QFrame *makeRowFrame(QWidget *parent) {
+    auto *frame = new QFrame(parent);
+    frame->setFrameShape(QFrame::NoFrame);
+    return frame;
+}
+
+QWidget *makeSection(QWidget *parent, const QString &title, const QString &extraHint,
+                     QVBoxLayout **outCardLayout) {
+    auto *section = new QWidget(parent);
+    auto *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(7);
+    auto *titleLabel = new QLabel(title, section);
+    titleLabel->setObjectName(QStringLiteral("sectionTitle"));
+    layout->addWidget(titleLabel);
+    if (QLabel *desc = settingsguide::makeDescriptionLabel(title, section)) {
+        desc->setObjectName(QStringLiteral("sectionDescription"));
+        desc->setWordWrap(true);
+        layout->addWidget(desc);
+    }
+    if (!extraHint.isEmpty()) {
+        auto *hint = new QLabel(extraHint, section);
+        hint->setObjectName(QStringLiteral("settingHint"));
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+    }
+    auto *card = new QFrame(section);
+    card->setObjectName(QStringLiteral("settingsCard"));
+    auto *cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(0, 0, 0, 0);
+    cardLayout->setSpacing(0);
+    layout->addWidget(card);
+    if (outCardLayout != nullptr)
+        *outCardLayout = cardLayout;
+    return section;
+}
+
+void appendCardRow(QVBoxLayout *layout, QWidget *row) {
+    if (layout == nullptr || row == nullptr)
+        return;
+    if (layout->count() > 0) {
+        auto *separator = new QFrame(layout->parentWidget());
+        separator->setObjectName(QStringLiteral("cardSeparator"));
+        separator->setFixedHeight(1);
+        layout->addWidget(separator);
+    }
+    layout->addWidget(row);
+}
 
 // 状态徽标（旧版 character_packs_page._BADGE_* 的 rich text 口径）。
 QString badgeActive() {
@@ -52,34 +90,44 @@ QString badgeStandby() {
     return QStringLiteral("<span style='color:#3a7bd5'>○</span> 已选择，切到这个角色后生效");
 }
 
-QFrame *makeCardFrame(QWidget *parent) {
-    auto *frame = new QFrame(parent);
-    frame->setObjectName(QStringLiteral("packCard"));
-    return frame;
-}
-
 QLabel *makeLabel(const QString &objectName, QWidget *parent) {
     auto *label = new QLabel(parent);
-    label->setObjectName(objectName);
+    if (!objectName.isEmpty())
+        label->setObjectName(objectName);
     label->setWordWrap(true);
     return label;
 }
 
-/// 包预览图：core 的 idle 第一段首帧（96×54；读不到返回空 QPixmap，卡片显示占位）。
-QPixmap previewPixmap(const QString &versionDir) {
-    const QDir idleRoot(QDir(versionDir).filePath(QStringLiteral("anim/idle")));
-    if (!idleRoot.exists())
-        return {};
-    const QFileInfoList clips =
-        idleRoot.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-    for (const QFileInfo &clip : clips) {
-        const QString frame =
-            QDir(clip.absoluteFilePath()).filePath(QStringLiteral("f_0001.webp"));
-        if (!QFileInfo::exists(frame))
-            continue;
-        QPixmap pm(frame);
-        if (!pm.isNull())
-            return pm.scaled(96, 54, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+/// 包预览图：优先用已安装包的 idle 首帧；未安装的「可下载」卡片退回随应用内置的
+/// assets/pack_previews/<id>.png（由角色素材首帧生成的透明立绘缩略图）。
+/// 统一缩放到 128×72，保留比例，不拉伸变形；读不到返回空 QPixmap。
+QPixmap previewPixmap(const QString &versionDir, const QString &packId,
+                      const QString &assetsDir) {
+    const QSize target(128, 72);
+    if (!versionDir.isEmpty()) {
+        const QDir idleRoot(QDir(versionDir).filePath(QStringLiteral("anim/idle")));
+        if (idleRoot.exists()) {
+            const QFileInfoList clips =
+                idleRoot.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+            for (const QFileInfo &clip : clips) {
+                const QString frame =
+                    QDir(clip.absoluteFilePath()).filePath(QStringLiteral("f_0001.webp"));
+                if (!QFileInfo::exists(frame))
+                    continue;
+                QPixmap pm(frame);
+                if (!pm.isNull())
+                    return pm.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            }
+        }
+    }
+    if (!packId.isEmpty() && !assetsDir.isEmpty()) {
+        const QString bundled =
+            QDir(assetsDir).filePath(QStringLiteral("pack_previews/%1.png").arg(packId));
+        if (QFileInfo::exists(bundled)) {
+            QPixmap pm(bundled);
+            if (!pm.isNull())
+                return pm.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
     }
     return {};
 }
@@ -94,42 +142,16 @@ PacksPanel::PacksPanel(const QString &userDataDir, const QString &currentCharact
       m_appVersion(currentAppVersion),
       m_registryFetch(registryFetch ? registryFetch
                                     : RegistryFetch(&packinst::fetchRegistry)) {
-    setStyleSheet(kStyle);
     m_root = new QVBoxLayout(this);
     m_root->setContentsMargins(0, 0, 0, 0);
-    m_root->setSpacing(12);
+    m_root->setSpacing(18);
 
-    auto *installedHost = makeCardFrame(this);
-    auto *installedBox = new QVBoxLayout(installedHost);
-    installedBox->setContentsMargins(14, 12, 14, 12);
-    installedBox->setSpacing(8);
-    auto *installedTitle = makeLabel(QStringLiteral("settingsSectionTitle"), installedHost);
-    installedTitle->setText(QStringLiteral("已安装的角色包"));
-    installedBox->addWidget(installedTitle);
-    // M4-T88：分区标题下一句「这里是什么」（旧版 settings_page_guide 组描述）
-    if (QLabel *desc = settingsguide::makeDescriptionLabel(installedTitle->text(), installedHost))
-        installedBox->addWidget(desc);
-    m_installedLayout = new QVBoxLayout;
-    m_installedLayout->setSpacing(8);
-    installedBox->addLayout(m_installedLayout);
-    m_root->addWidget(installedHost);
-
-    auto *onlineHost = makeCardFrame(this);
-    auto *onlineBox = new QVBoxLayout(onlineHost);
-    onlineBox->setContentsMargins(14, 12, 14, 12);
-    onlineBox->setSpacing(8);
-    auto *section = makeLabel(QStringLiteral("settingsSectionTitle"), onlineHost);
-    section->setText(QStringLiteral("可下载的角色包"));
-    onlineBox->addWidget(section);
-    if (QLabel *desc = settingsguide::makeDescriptionLabel(section->text(), onlineHost))
-        onlineBox->addWidget(desc);
-    auto *hint = makeLabel(QStringLiteral("packMeta"), onlineHost);
-    hint->setText(QStringLiteral("清单随仓库更新，装新素材包无需更新应用；分件断点续传并校验 SHA-256。"));
-    onlineBox->addWidget(hint);
-    m_onlineLayout = new QVBoxLayout;
-    m_onlineLayout->setSpacing(8);
-    onlineBox->addLayout(m_onlineLayout);
-    m_root->addWidget(onlineHost);
+    m_root->addWidget(makeSection(
+        this, QStringLiteral("已安装的角色包"), QString(), &m_installedLayout));
+    m_root->addWidget(makeSection(
+        this, QStringLiteral("可下载"),
+        QStringLiteral("清单随仓库更新，装新素材包无需更新应用；分件断点续传并校验 SHA-256。"),
+        &m_onlineLayout));
 
     m_root->addStretch(1);
     rebuildInstalled();
@@ -206,22 +228,26 @@ void PacksPanel::refresh() {
 
 PacksPanel::PackCardWidgets PacksPanel::buildPackCard(const QString &title, const QString &badge,
                                                       const QString &infoText,
-                                                      const QString &versionDir) {
+                                                      const QString &versionDir,
+                                                      const QString &packId) {
     PackCardWidgets out;
-    auto *frame = makeCardFrame(this);
+    auto *frame = makeRowFrame(this);
     auto *outer = new QHBoxLayout(frame);
     outer->setContentsMargins(14, 12, 14, 12);
     outer->setSpacing(12);
 
     auto *preview = new QLabel(frame);
     preview->setObjectName(QStringLiteral("packPreview"));
-    preview->setFixedSize(96, 54);
+    preview->setFixedSize(136, 80);
     preview->setAlignment(Qt::AlignCenter);
-    const QPixmap pm = previewPixmap(versionDir);
+    const QPixmap pm = previewPixmap(versionDir, packId, m_assetsDir);
     if (pm.isNull()) {
         preview->setText(QStringLiteral("无预览"));
+        preview->setObjectName(QStringLiteral("settingHint"));
     } else {
         preview->setPixmap(pm);
+        preview->setToolTip(QStringLiteral("%1 角色预览").arg(
+            packId.isEmpty() ? title : packId));
     }
     outer->addWidget(preview, 0, Qt::AlignTop);
 
@@ -229,15 +255,15 @@ PacksPanel::PackCardWidgets PacksPanel::buildPackCard(const QString &title, cons
     right->setContentsMargins(0, 0, 0, 0);
     right->setSpacing(4);
     auto *head = new QHBoxLayout;
-    auto *titleLabel = makeLabel(QStringLiteral("packTitle"), frame);
+    auto *titleLabel = makeLabel(QStringLiteral("settingLabel"), frame);
     titleLabel->setText(title);
     head->addWidget(titleLabel, 1);
     auto *badgeLabel = new QLabel(badge, frame);
-    badgeLabel->setObjectName(QStringLiteral("packMeta"));
+    badgeLabel->setObjectName(QStringLiteral("settingHint"));
     head->addWidget(badgeLabel, 0, Qt::AlignRight);
     right->addLayout(head);
 
-    auto *info = makeLabel(QStringLiteral("packMeta"), frame);
+    auto *info = makeLabel(QStringLiteral("settingHint"), frame);
     info->setText(infoText);
     right->addWidget(info);
 
@@ -246,7 +272,6 @@ PacksPanel::PackCardWidgets PacksPanel::buildPackCard(const QString &title, cons
     right->addLayout(actions);
 
     auto *progress = new QProgressBar(frame);
-    progress->setObjectName(QStringLiteral("packProgress"));
     progress->setRange(0, 100);
     progress->setValue(0);
     progress->hide();
@@ -267,21 +292,22 @@ void PacksPanel::rebuildInstalled() {
         if (item->widget()) item->widget()->deleteLater();
         delete item;
     }
+    auto addRow = [this](QWidget *row) { appendCardRow(m_installedLayout, row); };
     const QList<packinst::InstalledPack> packs =
         packinst::installedPacks(packreg::charactersRoot(m_userDataDir), m_currentCharacter);
     if (packs.isEmpty()) {
         // 旧版 _InfoRow：「暂无已安装的角色包」+ 一句去向说明。
-        auto *frame = makeCardFrame(this);
+        auto *frame = makeRowFrame(this);
         auto *col = new QVBoxLayout(frame);
-        col->setContentsMargins(12, 10, 12, 10);
+        col->setContentsMargins(14, 12, 14, 12);
         col->setSpacing(2);
-        auto *head = makeLabel(QStringLiteral("packTitle"), frame);
+        auto *head = makeLabel(QStringLiteral("settingLabel"), frame);
         head->setText(QStringLiteral("暂无已安装的角色包"));
         col->addWidget(head);
-        auto *hint = makeLabel(QStringLiteral("packMeta"), frame);
+        auto *hint = makeLabel(QStringLiteral("settingHint"), frame);
         hint->setText(QStringLiteral("角色素材会装到用户数据目录；下面的「可下载」里可直接安装。"));
         col->addWidget(hint);
-        m_installedLayout->addWidget(frame);
+        addRow(frame);
         return;
     }
     for (const packinst::InstalledPack &p : packs) {
@@ -306,16 +332,15 @@ void PacksPanel::rebuildInstalled() {
             QStringLiteral("%1 段动画 · 约 %2 · 版本 %3%4 · %5角色包")
                 .arg(p.clips)
                 .arg(packreg::fmtMbRounded(p.bytes), version, variant, quality);
-        PackCardWidgets card = buildPackCard(title, badge, infoText, p.path);
+        PackCardWidgets card = buildPackCard(title, badge, infoText, p.path, p.id);
         if (!p.active) {
             auto *use = new QPushButton(QStringLiteral("使用这套"), card.frame);
-            use->setObjectName(QStringLiteral("packAction"));
             connect(use, &QPushButton::clicked, this, [this, path = p.path, btn = use] {
                 usePackFromButton(path, btn);
             });
             card.actions->addWidget(use);
         }
-        m_installedLayout->addWidget(card.frame);
+        addRow(card.frame);
     }
 }
 
@@ -330,33 +355,32 @@ void PacksPanel::renderOnline() {
     m_localStatus = nullptr;
 
     auto addInfoRow = [this](const QString &title, const QString &hint) {
-        auto *frame = makeCardFrame(this);
+        auto *frame = makeRowFrame(this);
         auto *col = new QVBoxLayout(frame);
-        col->setContentsMargins(12, 10, 12, 10);
+        col->setContentsMargins(14, 12, 14, 12);
         col->setSpacing(2);
-        auto *head = makeLabel(QStringLiteral("packTitle"), frame);
+        auto *head = makeLabel(QStringLiteral("settingLabel"), frame);
         head->setText(title);
         col->addWidget(head);
         if (!hint.isEmpty()) {
-            auto *hintLabel = makeLabel(QStringLiteral("packMeta"), frame);
+            auto *hintLabel = makeLabel(QStringLiteral("settingHint"), frame);
             hintLabel->setText(hint);
             col->addWidget(hintLabel);
         }
-        m_onlineLayout->addWidget(frame);
+        appendCardRow(m_onlineLayout, frame);
     };
     auto addLocalRow = [this](const QString &title, const QString &desc) {
-        auto *frame = makeCardFrame(this);
+        auto *frame = makeRowFrame(this);
         auto *col = new QVBoxLayout(frame);
-        col->setContentsMargins(12, 10, 12, 10);
+        col->setContentsMargins(14, 12, 14, 12);
         col->setSpacing(4);
-        auto *head = makeLabel(QStringLiteral("packTitle"), frame);
+        auto *head = makeLabel(QStringLiteral("settingLabel"), frame);
         head->setText(title);
         col->addWidget(head);
-        auto *hint = makeLabel(QStringLiteral("packMeta"), frame);
+        auto *hint = makeLabel(QStringLiteral("settingHint"), frame);
         hint->setText(desc);
         col->addWidget(hint);
         auto *btn = new QPushButton(QStringLiteral("从本地文件安装…"), frame);
-        btn->setObjectName(QStringLiteral("packAction"));
         btn->setEnabled(!m_localInstalling);
         connect(btn, &QPushButton::clicked, this, [this] {
             const QString selected = QFileDialog::getOpenFileName(
@@ -366,13 +390,13 @@ void PacksPanel::renderOnline() {
                 installLocalFile(selected);
         });
         col->addWidget(btn, 0, Qt::AlignLeft);
-        auto *status = makeLabel(QStringLiteral("packMeta"), frame);
+        auto *status = makeLabel(QStringLiteral("settingHint"), frame);
         status->setText(m_localInstalling ? QStringLiteral("安装中…") : m_localMessage);
         status->setVisible(!status->text().isEmpty());
         col->addWidget(status);
         m_localButton = btn;
         m_localStatus = status;
-        m_onlineLayout->addWidget(frame);
+        appendCardRow(m_onlineLayout, frame);
     };
 
     if (!m_registryLoaded) {
@@ -435,7 +459,7 @@ void PacksPanel::renderOnline() {
             bits.append(QStringLiteral("已安装"));
         const QString staticHint = bits.join(QStringLiteral(" · "));
 
-        PackCardWidgets widgets = buildPackCard(title, badge, staticHint, targetDir);
+        PackCardWidgets widgets = buildPackCard(title, badge, staticHint, targetDir, pack.id);
         OnlineCard card;
         card.pack = pack;
         card.parts = pack.parts;
@@ -450,7 +474,6 @@ void PacksPanel::renderOnline() {
         if (live.running) {
             // 另一个包刚装完触发了重铺：这一个还在下载，按最新进度续画（线程没断）。
             auto *btn = new QPushButton(QStringLiteral("下载中…"), widgets.frame);
-            btn->setObjectName(QStringLiteral("packAction"));
             btn->setEnabled(false);
             widgets.actions->addWidget(btn);
             card.button = btn;
@@ -467,8 +490,7 @@ void PacksPanel::renderOnline() {
         } else if (done) {
             if (!active) {
                 auto *btn = new QPushButton(QStringLiteral("使用这套"), widgets.frame);
-                btn->setObjectName(QStringLiteral("packAction"));
-                connect(btn, &QPushButton::clicked, this, [this, targetDir, btn] {
+                    connect(btn, &QPushButton::clicked, this, [this, targetDir, btn] {
                     usePackFromButton(targetDir, btn);
                 });
                 widgets.actions->addWidget(btn);
@@ -476,14 +498,13 @@ void PacksPanel::renderOnline() {
             }
         } else {
             auto *btn = new QPushButton(card.idleButtonText, widgets.frame);
-            btn->setObjectName(QStringLiteral("packAction"));
             connect(btn, &QPushButton::clicked, this,
                     [this, targetDir] { startDownload(targetDir); });
             widgets.actions->addWidget(btn);
             card.button = btn;
         }
         m_online.append(card);
-        m_onlineLayout->addWidget(widgets.frame);
+        appendCardRow(m_onlineLayout, widgets.frame);
     }
     addLocalRow(QStringLiteral("手动下载的素材包"),
                 QStringLiteral("从本地 zip 文件安装（文件名随意，按包内的版本信息定向）"));
@@ -535,13 +556,13 @@ void PacksPanel::startDownload(const QString &targetKey) {
         return;
     DownloadState state;
     state.running = true;
-    state.text = QStringLiteral("下载中…");
+    state.text = QStringLiteral("正在连接素材源…");
     m_downloads.insert(targetKey, state);
     if (card->button != nullptr) {
         card->button->setEnabled(false);
         card->button->setText(QStringLiteral("下载中…"));
     }
-    card->info->setText(QStringLiteral("下载中…"));
+    card->info->setText(state.text);
     card->progress->hide();
 
     const QList<packreg::PackPart> parts = card->parts;

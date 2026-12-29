@@ -109,6 +109,7 @@ signals:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 public slots:
     void accept() override;
@@ -213,7 +214,12 @@ private:
 
     // ---- M4-T11 修订：分类分页骨架 ----
     QWidget *makePage(const QString &title, const QList<QWidget *> &cards);
-    QFrame *makeCard(const QString &sectionTitle, QWidget *formWidget);
+    /// 旧版页内任务页签（SettingsTabContainer 口径）：每页 = 页签栏 + 当前页内容。
+    QWidget *makeTabsPage(
+        const QString &title,
+        const QList<QPair<QString, QList<QWidget *>>> &tabs);
+    /// 分区（旧版 SettingsSection 口径）：组标题 + 组描述 + 圆角卡片；返回容器。
+    QWidget *makeCard(const QString &sectionTitle, QWidget *formWidget);
     QWidget *makeHint(const QString &text);
 
     // Chat-window style + appearance (M4-T32 / M4-T44 / M4-T88): ui style + background value +
@@ -267,6 +273,9 @@ private:
     QCheckBox *m_networkInfoMenu = nullptr;
     QCheckBox *m_showDockIcon = nullptr;  ///< 显示 macOS Dock 图标（M4-T53，仅 macOS）
     QHash<QString, QCheckBox *> m_featureChecks;
+    /// 旧版 FeaturesPage._pending：功能卡拨动后的「下次启动」启用集（与卡片显示态解耦，
+    /// 主动识屏卡显示「行为总开关 ∧ 模块启用」但未拨动时不丢启用集里的 proactive）。
+    QSet<QString> m_featurePending;
     // 功能模块卡片的业务域宿主（D91 口径：live 归 DSH 连接、agent_link 归 Agent 联动；
     // 功能页只留 vision / proactive / file_interpret 卡片）。
     QWidget *m_liveFeatureHost = nullptr;

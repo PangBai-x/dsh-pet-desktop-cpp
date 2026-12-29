@@ -55,8 +55,8 @@ QString xdgDesktopContent(const QString &execPath) {
     return QStringLiteral(
                "[Desktop Entry]\n"
                "Type=Application\n"
-               "Name=鲸鱼娘桌宠\n"
-               "Comment=鲸鱼娘 C++ 桌宠\n"
+               "Name=桌宠\n"
+               "Comment=桌宠\n"
                "Exec=%1\n"
                "Icon=dsh-pet\n"
                "Terminal=false\n"

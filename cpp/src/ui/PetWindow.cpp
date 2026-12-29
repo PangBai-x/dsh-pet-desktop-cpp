@@ -588,7 +588,7 @@ void PetWindow::applyVirtualFramePos(const QPointF &virtualTopLeft,
         return;
     }
     const placement::BodyPlacement placed = placement::placeByBody(
-        virtualWindowTopLeft, size(), bodyWindowLocalRect(), avail, bodyBounds);
+        virtualWindowTopLeft, size(), bodyWindowLocalRectForClamp(), avail, bodyBounds);
     setDrawDelta(placed.drawDelta);
     if (placed.windowTopLeft != pos())
         move(placed.windowTopLeft);
@@ -604,8 +604,8 @@ QPoint PetWindow::clampVirtualTarget(const QPoint &virtualTopLeft) const {
         return virtualTopLeft;
     const QPoint baseOffset = frameBaseOffsetLocal();
     const placement::BodyPlacement placed = placement::placeByBody(
-        QPointF(virtualTopLeft) - QPointF(baseOffset), size(), bodyWindowLocalRect(),
-        screens.first());
+        QPointF(virtualTopLeft) - QPointF(baseOffset), size(),
+        bodyWindowLocalRectForClamp(), screens.first());
     return placed.windowTopLeft + placed.drawDelta + baseOffset;
 }
 
@@ -715,6 +715,27 @@ QRect PetWindow::bodyLocalRect() const {
 QRectF PetWindow::bodyLocalRectF() const {
     const QRect body = bodyLocalRect();
     return QRectF(body);
+}
+
+QRect PetWindow::bodyWindowLocalRectForClamp() const {
+    const QRect body = bodyWindowLocalRect();
+    if (!corridorMotion() || m_frame.isNull() || m_probeWindowActive)
+        return body;
+    // 拖拽/抛掷动作的可见轮廓常比 manifest 的 body_box 更舒展（如 xiaoke drag
+    // 帧头顶比 body_box 高 10 画布像素）；贴边钳制用「身体框 ∪ 当前帧可见轮廓」，
+    // 避免鼠标把桌宠提到屏幕上沿时头顶被裁。静止落位仍按 body_box 保持身体贴四边。
+    if (!m_visibleBoundsValid)
+        visibleContentRect();
+    if (m_visibleBoundsSource.isEmpty())
+        return body;
+    const double sx = static_cast<double>(displayWidth()) / m_frame.width();
+    const double sy = static_cast<double>(displayHeight()) / m_frame.height();
+    const QPoint base = frameBaseOffsetLocal();
+    const QRect visible(qRound(m_visibleBoundsSource.x() * sx) + base.x(),
+                        qRound(m_visibleBoundsSource.y() * sy) + base.y(),
+                        qMax(1, qRound(m_visibleBoundsSource.width() * sx)),
+                        qMax(1, qRound(m_visibleBoundsSource.height() * sy)));
+    return body.united(visible);
 }
 
 QPointF PetWindow::frameOriginOnScreen() const {
@@ -857,7 +878,7 @@ PetWindow::PetWindow(QString assetsDir, QWidget *parent, const QString &userData
     setAcceptDrops(true);
     setAutoFillBackground(false);
     setFixedSize(displayWidth(), displayHeight());
-    setWindowTitle(QStringLiteral("鲸鱼娘 · C++"));
+    setWindowTitle(QStringLiteral("dsh-pet-desktop-cpp"));
     // 标题栏图标（4.4.195，旧版 pet/application_icon.py）：直播捕获模式会露出标题栏。
     setWindowIcon(loadApplicationIcon(m_assetsDir));
 
@@ -1003,7 +1024,7 @@ void PetWindow::setStreamCaptureMode(bool on) {
         flags |= Qt::WindowDoesNotAcceptFocus;
     setWindowFlags(flags);
     setWindowTitle(on ? QStringLiteral("dsh-pet 桌宠")
-                      : QStringLiteral("鲸鱼娘 · C++"));
+                      : QStringLiteral("dsh-pet-desktop-cpp"));
     if (wasVisible) {
         move(oldPos);
         resize(oldSize);
@@ -2455,8 +2476,8 @@ SpeechBubble *PetWindow::ensureBubble() {
     }
     m_bubble->setTextScalePercent(m_cfg.bubbleTextScale);
     m_bubble->setStyleId(m_cfg.selfTalkBubbleStyle);
-    // 锚点矩形 = 帧内容（角色画布），不含头顶余量（M4-T85）。
-    m_bubble->setAnchorRect(contentRect());
+    // 锚点矩形 = 当前帧角色可见轮廓（旧版 bubble_anchor_rect 口径，贴紧角色而非整张画布）。
+    m_bubble->setAnchorRect(visibleContentRect());
     return m_bubble;
 }
 
@@ -3528,6 +3549,7 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
     // （动作默认矢量图标，节点可覆写），勾选状态画在每行右侧（M4-T86）。
     const uitheme::Theme theme = this->theme();
     const MenuAppearance appearance = m_cfg.menuAppearance;
+    const uitheme::ThemePalette palette = uitheme::paletteForTheme(theme);
     const bool systemDark =
         QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
     const bool dark = appearance.theme == QLatin1String("dark")
@@ -3538,6 +3560,11 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
     menu.setWindowFlags(menu.windowFlags() | Qt::NoDropShadowWindowHint);
     menu.setStyleSheet(uitheme::menuStyleSheet(theme, appearance, systemDark));
     menu.setFont(uitheme::menuFont(appearance));
+    // 右侧勾选圈的强调色跟随角色主题（蓝白 / 橙白）。
+    menu.setProperty("petMenuAccent",
+                     appearance.theme == QLatin1String("theme")
+                         ? palette.accentStrong
+                         : (dark ? palette.darkAccent : palette.accentStrong));
 
     QSet<QString> available = menulayout::registeredIds();
     if (!m_cfg.menuEasterEggEnabled)
@@ -3562,7 +3589,10 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
 
     // 图标（M4-T86）：节点覆写 > 动作默认；描边色随菜单深浅（旧版 modern 菜单的固定灰）。
     const qreal iconDpr = menu.devicePixelRatioF();
-    const QColor stroke = menuicons::strokeColor(dark);
+    // 角色主题菜单的图标描边用主题色（蓝白/橙白一眼可辨）；其余外观沿用旧版灰。
+    const QColor stroke = appearance.theme == QLatin1String("theme")
+                              ? QColor(palette.accentStrong)
+                              : menuicons::strokeColor(dark);
     auto applyIcon = [stroke, iconDpr](QAction *action, const menulayout::Node &node) {
         // 彩蛋入口是自带头像的 QWidgetAction，不另加图标。
         if (action == nullptr || qobject_cast<QWidgetAction *>(action) != nullptr)
@@ -3601,8 +3631,8 @@ void PetWindow::showContextMenu(const QPoint &globalPos) {
             QColor foreground;
             QColor hover;
             if (appearance.theme == QLatin1String("theme")) {
-                foreground = QColor(QStringLiteral("#3d4350"));
-                hover = QColor(theme.accentSoft);
+                foreground = QColor(palette.ink);
+                hover = QColor(palette.accentSoft);
             } else {
                 foreground =
                     QColor(dark ? appearance.darkForeground : appearance.lightForeground);
@@ -4168,7 +4198,7 @@ void PetWindow::showEvent(QShowEvent *event) {
         playIdle();
     }
     if (m_bubble != nullptr && m_bubble->isVisible()) {
-        m_bubble->setAnchorRect(contentRect());
+        m_bubble->setAnchorRect(visibleContentRect());
         m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
     }
     if (m_cfg.hideFromCapture)

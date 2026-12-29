@@ -53,6 +53,8 @@ public:
                         QWidget *parent = nullptr);
     ~PacksPanel() override;
 
+    /// 资源目录（用于读取随包内置的 assets/pack_previews/<id>.png 预览图）。
+    void setAssetsDir(const QString &assetsDir) { m_assetsDir = assetsDir; }
     /// 卡片标题里的角色显示名（别名 > 素材 manifest name；空串 = 退回包自带 name / 角色 id）。
     void setDisplayNameResolver(std::function<QString(const QString &)> resolver);
     /// 注入分件下载出口（测试用；空 = 默认网络抓取）。
@@ -120,13 +122,15 @@ private:
     OnlineCard *findOnline(const QString &targetKey);
     /// 一个素材包一张卡：左预览 96×54，右侧 标题+徽标 / 信息行 / 操作区 / 进度条。
     PackCardWidgets buildPackCard(const QString &title, const QString &badge,
-                                  const QString &infoText, const QString &versionDir);
+                                  const QString &infoText, const QString &versionDir,
+                                  const QString &packId = QString());
     /// 起一条后台线程；线程体只经 `alive` 判断面板是否还要结果。
     void spawnWorker(std::function<void()> body, const std::shared_ptr<std::atomic<bool>> &alive);
     /// 回收已经收工的线程（不等待还在跑的）。
     void pruneFinished();
 
     QString m_userDataDir;
+    QString m_assetsDir;
     QString m_currentCharacter;
     QString m_appVersion;
     RegistryFetch m_registryFetch;
