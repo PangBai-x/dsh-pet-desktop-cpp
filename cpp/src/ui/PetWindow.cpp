@@ -588,7 +588,7 @@ void PetWindow::applyVirtualFramePos(const QPointF &virtualTopLeft,
         return;
     }
     const placement::BodyPlacement placed = placement::placeByBody(
-        virtualWindowTopLeft, size(), bodyWindowLocalRectForClamp(), avail, bodyBounds);
+        virtualWindowTopLeft, size(), bodyWindowLocalRect(), avail, bodyBounds);
     setDrawDelta(placed.drawDelta);
     if (placed.windowTopLeft != pos())
         move(placed.windowTopLeft);
@@ -604,8 +604,8 @@ QPoint PetWindow::clampVirtualTarget(const QPoint &virtualTopLeft) const {
         return virtualTopLeft;
     const QPoint baseOffset = frameBaseOffsetLocal();
     const placement::BodyPlacement placed = placement::placeByBody(
-        QPointF(virtualTopLeft) - QPointF(baseOffset), size(),
-        bodyWindowLocalRectForClamp(), screens.first());
+        QPointF(virtualTopLeft) - QPointF(baseOffset), size(), bodyWindowLocalRect(),
+        screens.first());
     return placed.windowTopLeft + placed.drawDelta + baseOffset;
 }
 
@@ -715,28 +715,6 @@ QRect PetWindow::bodyLocalRect() const {
 QRectF PetWindow::bodyLocalRectF() const {
     const QRect body = bodyLocalRect();
     return QRectF(body);
-}
-
-QRect PetWindow::bodyWindowLocalRectForClamp() const {
-    const QRect body = bodyWindowLocalRect();
-    if (!corridorMotion() || m_probeWindowActive)
-        return body;
-    // 拖拽/抛掷动作的头顶常比 manifest 的 body_box 更舒展（如 xiaoke drag 帧头顶
-    // 比 body_box 高 10 画布像素）；且物理拖拽可能在 drag 帧加载前就按待机帧定住
-    // 位置，因此只把「贴边钳制矩形的上沿」预留 16 画布像素安全余量并取当前帧
-    // 可见轮廓的更高上沿；左右/底部保持 body_box 不变，维持身体贴左右与地面口径。
-    int top = body.top() - qRound(16.0 * displayHeight() / CharacterLibrary::kCanvasHeight);
-    if (!m_frame.isNull()) {
-        if (!m_visibleBoundsValid)
-            visibleContentRect();
-        if (!m_visibleBoundsSource.isEmpty()) {
-            const QPoint base = frameBaseOffsetLocal();
-            const double sy = static_cast<double>(displayHeight()) / m_frame.height();
-            top = qMin(top, qRound(m_visibleBoundsSource.y() * sy) + base.y());
-        }
-    }
-    top = qMin(top, body.top());
-    return QRect(body.left(), top, body.width(), body.bottom() - top);
 }
 
 QPointF PetWindow::frameOriginOnScreen() const {

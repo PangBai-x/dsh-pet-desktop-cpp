@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 417 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 418 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -430,6 +430,7 @@
 | R81 / 12-30 · 两项用户需求一轮落地（4.5.8）——dafeiyu 系配图池目录 big_blue_fat_fish 改名 dafeiyu、xiaoke 图标重抠透明背景 | 2026-12-30 | R81 配图池目录改名 dafeiyu 与 xiaoke 透明托盘图标（4.5.8） | — |
 | R82 / 12-30 · 四项用户反馈一轮落地（4.5.9）——去掉左上角圆形姓氏徽标、附件改加号图标、删除麦克风左侧「停止」按钮、诊断并修复 xiaoke 提起时头顶缺失（另按用户口径把每条回复的朗读文字按钮改成旧版喇叭图标） | 2026-12-30 | R82 对话窗 UI 收口与 xiaoke 拖拽头顶不裁（4.5.9） | — |
 | R83 / 12-30 · xiaoke 提起时头顶仍缺失的二次定位与修复（4.5.10） | 2026-12-30 | R83 拖拽贴边安全余量（xiaoke 头顶裁切二次修复）与 xiaoke 图标来源答复（4.5.10） | — |
+| R84 / 12-30 · 纠正 R82/R83 的误判，改从素材侧修复（4.5.11） | 2026-12-30 | R84 xiaoke 提起头顶缺失真正根因（拖拽源素材平切）与无效钳制回退（4.5.11） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3515,6 +3516,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **③ xiaoke 透明图标来源答复（无需重打包 1.0.1）**：`PetWindow::refreshTrayIcon` 候选序 = 用户包活动版本根 `icon.ico|png` → 用户角色目录 → **角色配图池 `assets/xiaoke/icon.ico|png`** → `assets/characters/xiaoke` → `pack_previews/xiaoke.png` → 全局 `assets/icon.ico`。R81 的透明多尺寸 `icon.ico` 放在 `assets/xiaoke/`（随桌宠本体部署），xiaoke 1.0.0 包根没有 `icon.ico`/`icon.png`，因此托盘/窗口图标和 xiaoke 气泡/彩蛋配图（透明 `小克-Q版高清原图.png` 也在 `assets/xiaoke/`）都直接随桌宠本体生效，**不必把素材塞进角色包或发布 1.0.1**；仅当今后在角色包根自带 `icon.ico` 时，包内图标才会优先于池图标。
 - **验证**：`test_core` 新增 `xiaokeDragClampKeepsVisibleHeadOnScreen`；全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.10`；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：真机提起 xiaoke 至屏幕上沿的最终观感仍请用户确认；旧桌宠进程需退出重开加载 4.5.10。
+
+### ▌R84 · xiaoke 提起头顶缺失真正根因（拖拽源素材平切）与无效钳制回退（4.5.11）
+
+**R84 / 2026-12-30 追加：纠正 R82/R83 的误判，改从素材侧修复（4.5.11）**。用户口径（2026-12-30）：「依旧顶部缺失」：
+
+- **① 真正根因（素材问题，非窗口大小）**：逐帧测量 xiaoke 1.0.0 活动包 `anim/drag/拖拽悬空_临时版_原片头发出框/f_*.webp` 发现——起止帧 f_0001/f_0175 头顶圆润（顶 y=105，顶行实色 18–19px），但中段 f_0021..f_0106 头顶在源帧 **y=94 被水平平切**（顶行实色 57–67px，均值 40px；对比 idle 11px / click 10px / move 11px），放大后可见发顶是一条直线、圆弧发冠缺失；片名「原片头发出框」本身也说明源片头部已出框。R82/R83 把窗口贴边余量调来调去均无法恢复源帧里已经没有的发冠。
+- **② 修复与回退**：`CharacterLibrary` 新增 `replaceCroppedDragClip()`，在传统 webm 树 `loadWebmTree` 与角色包 `loadFromPack` 末尾调用：当 `m_drag.name` 含「原片头发出框」时，替换为同包/同目录完整的「左转漂浮前进」（顶行实色均值 11px、发丝飘起、更贴合提起姿态；缺失时退首个 move 动作）。完整回退 R82/R83 在 `PetWindow::applyVirtualFramePos` / `clampVirtualTarget` 加入的 `bodyWindowLocalRectForClamp()` 贴边上沿余量，恢复原 `bodyWindowLocalRect()` 口径；`test_core` 用 `xiaokeCroppedDragClipReplaced` 替代 `xiaokeDragClampKeepsVisibleHeadOnScreen`。
+- **③ 角色包 1.0.1 的边界答复（与 R83 透明图标区分）**：托盘/窗口图标透明化仍在 `assets/xiaoke/icon.ico`（随桌宠本体），**不需要**重打包；但若要恢复「原片头发出框」那段**原本的提起姿势**（而不是本轮的漂浮动作替代），需要上游提供未裁切的新拖拽源片并更新 xiaoke 角色包（那种情况才需要发 1.0.1）。
+- **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；版本四处同步 `4.5.11`；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：提起时改用漂浮动作后的观感待用户确认；若希望保留原拖拽姿势，需替换 xiaoke 包内被裁源片。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

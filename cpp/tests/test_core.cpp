@@ -578,7 +578,7 @@ private slots:
     // 4.5.6–4.5.8 配图文件夹分类（dafeiyu / xiaoke / other / General）、
     // 托盘图标跟随角色、菜单尺寸收紧与旧配置迁移
     void characterPoolFoldersAndTrayIcon();
-    void xiaokeDragClampKeepsVisibleHeadOnScreen();
+    void xiaokeCroppedDragClipReplaced();
 };
 
 void TestCore::initTestCase() {
@@ -2332,7 +2332,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.10"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.11"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -17806,28 +17806,17 @@ void TestCore::characterPoolFoldersAndTrayIcon() {
     }
 }
 
-void TestCore::xiaokeDragClampKeepsVisibleHeadOnScreen() {
+void TestCore::xiaokeCroppedDragClipReplaced() {
+    // 小克拖拽素材「拖拽悬空_临时版_原片头发出框」中段源帧头顶被平切，
+    // 加载时应替换为同包完整的漂浮动作，提起时不再出现头顶缺失。
     const QString assets =
         QDir(QStringLiteral(PET_CPP_REPO_ROOT)).filePath(QStringLiteral("assets"));
-    pet::PetWindow window(assets);
-    window.setScreenRectsForTest({QRect(0, 0, 1920, 1080)});
-    pet::Config cfg;
-    cfg.character = QStringLiteral("xiaoke");
-    window.applyConfig(cfg);
-    window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(!window.visibleContentRect().isEmpty(), 3000);
-    const QPoint press = window.mapFromGlobal(window.visibleContentRect().center());
-    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, press);
-    QTest::mouseMove(&window, QPoint(press.x(), -2000), 200);
-    QTest::qWait(600);
-    const QRect vis = window.visibleContentRect();
-    const QRect frame = window.contentRect();
-    qInfo().noquote() << "drag clamp" << "frame=" << frame << "visible=" << vis
-                      << "window=" << window.geometry();
-    // 贴屏幕上沿时：窗口仍在屏内、帧顶可被顶出窗口，但角色可见轮廓（含头顶）必须全在屏内。
-    QVERIFY(frame.top() <= 0);
-    QVERIFY2(vis.top() >= 0, qPrintable(QStringLiteral("visible top=%1").arg(vis.top())));
-    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(press.x(), -2000));
+    pet::CharacterLibrary lib;
+    QString error;
+    QVERIFY2(lib.load(assets, QStringLiteral("xiaoke"), &error), qPrintable(error));
+    QCOMPARE(lib.dragClip().name, QStringLiteral("左转漂浮前进"));
+    QVERIFY(!lib.dragClip().path.isEmpty());
+    QVERIFY(!lib.dragClip().name.contains(QStringLiteral("原片头发出框")));
 }
 
 QTEST_MAIN(TestCore)

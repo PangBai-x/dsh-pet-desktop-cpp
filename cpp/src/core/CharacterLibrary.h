@@ -116,6 +116,8 @@ private:
     void adoptFrameseqGenerations();
     /// 「原地」移动素材降级：只播姿态不位移，挪进动作池。
     void demoteInPlaceMoves();
+    /// 已知头顶被裁的临时拖拽片替换为同包完整漂浮动作。
+    void replaceCroppedDragClip();
 
     QString m_characterId;
     QString m_videosDir;
