@@ -1,5 +1,7 @@
 #include "core/DshBridge.h"
+#include "core/AgentLinkDshState.h"
 #include "core/NodeRuntime.h"
+#include "core/WriterLiveness.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -384,6 +386,8 @@ bool ensureProfile(const QString &profileDir) {
         pkg.insert(QStringLiteral("private"), true);
         pkg.insert(QStringLiteral("dependencies"), QJsonObject());
         pkg.insert(QStringLiteral("dsh"), profile);
+        // 占位标记：这是桌宠为了装桥补的空壳，不是 DSH 本体创建的 profile（R77）。
+        pkg.insert(QStringLiteral("xDshPetPlaceholder"), true);
         if (!writeManifest(profileDir, pkg))
             return false;
     }
@@ -396,6 +400,42 @@ bool ensureProfile(const QString &profileDir) {
                             QStringLiteral("packages:\n  - .\n\nnodeLinker: hoisted\n")))
         return false;
     return true;
+}
+
+bool hasDshProfile(const QString &dshHome) {
+    for (const QString &profile : realProfiles(dshHome)) {
+        const QJsonObject pkg = readManifest(profile);
+        if (pkg.value(QStringLiteral("xDshPetPlaceholder")).toBool(false))
+            continue;
+        // 旧版本桌宠补出的空壳也带同一份占位 patch 且从未被 DSH 安装过依赖：
+        // 既无 pnpm-lock.yaml 也无 node_modules 时同样不算真实 DSH 安装。
+        QFile patch(QDir(profile).filePath(QStringLiteral("cordis.patch.yml")));
+        // Text 模式读：Windows 上 WriteOnly|Text 写出的 CRLF 归一回 LF 再比对。
+        const bool barePatch =
+            patch.open(QIODevice::ReadOnly | QIODevice::Text)
+            && QString::fromUtf8(patch.readAll()).trimmed() == kPatchTemplate.trimmed();
+        const bool hasDeps = QFileInfo::exists(QDir(profile).filePath(QStringLiteral("pnpm-lock.yaml")))
+                             || QFileInfo::exists(QDir(profile).filePath(QStringLiteral("node_modules")));
+        if (barePatch && !hasDeps)
+            continue;
+        return true;
+    }
+    return false;
+}
+
+bool detectDshOnline() {
+    const QList<int> ports = agentlink::candidatePorts();
+    return !agentlink::probePorts(ports, 100).isEmpty()
+           || agentlink::desktopProcessRunning();
+}
+
+bool hasDshInstalled(const QString &dshHome, bool dshOnline) {
+    return dshOnline || hasDshProfile(dshHome);
+}
+
+QString missingDshHint() {
+    return QStringLiteral("未检测到本机安装或运行 DSH，已跳过联动安装。"
+                          "请先安装并启动 DSH（仅装 Node/pnpm 不算），再开启 DSH 联动。");
 }
 
 bool manifestHasPlugin(const QJsonObject &pkg) {
@@ -528,7 +568,10 @@ int runProcess(const QString &program, const QStringList &args,
 }
 
 Result installBridge(const QString &pluginDir, const QString &home,
-                     const QString &pnpmBin, const Runner &runner) {
+                     const QString &pnpmBin, const Runner &runner, bool dshOnline) {
+    // 没有 DSH 就直接提示不装（R77）：不补空壳 profile、不解析 pnpm、不跑安装。
+    if (!hasDshInstalled(home, dshOnline))
+        return {false, missingDshHint()};
     if (!QFileInfo::exists(QDir(pluginDir).filePath(QStringLiteral("package.json"))))
         return {false, QStringLiteral("找不到内置桥接插件（integrations/dsh-pet-bridge）")};
     QString err;

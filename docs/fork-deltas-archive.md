@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 410 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 411 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -423,6 +423,7 @@
 | R76 / 12-29 · C++（Qt 6.12）重构 M4-T146——增量全量验证 + 主程序自检提速（4.5.4） | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 | R76 / 12-29 · 整体排查（4.5.4 / R74–R76 落地后）——ruff F541 与快照发布状态校准 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
 | R76 / 12-29 · 整体排查（4.5.4 / R76 后）——敏感字清理、文档计数、快照发布状态与旧名残留校验 | 2026-12-29 | R76 自检提速与慢点计时默认输出（4.5.4） | — |
+| R77 / 12-29 · C++（Qt 6.12）重构 M4-T147——未安装 DSH 直接提示不装（4.5.5） | 2026-12-29 | R77 未安装 DSH 直接提示不装（4.5.5） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3437,6 +3438,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **旧名残留**：`cpp/README.md` 已知限制仍写 DSH 口令钥匙串条目 `whale-pet-standalone:dsh/token` → 改 `dsh-pet-desktop-cpp:dsh/token`（4.5.1 硬改名；源码 `kService` / `PosixSecrets` / macOS 均为新名）；`UPSTREAM.md` 改动约束仍只列旧 Python 模块 → 补 C++ 主线 `cpp/src/`（Python 路径标注为参考实现）。
 - **主仓侧同轮（记主仓 `docs/pet-suite-changes.md`）**：`AGENTS.md` docs 计数 329→330；`docs/DEVELOPMENT.md` 环境表「桌宠运行配置」补当前 `%APPDATA%\dsh-pet-desktop-cpp\cpp-config.json`（旧 Python 目录标注为历史残留）。
 - **核对**：插件 0.3.0 `npm run build && npm test` **691/691**；桌宠 4.5.4 版本三处一致；`ruff check .` 净；守门测试 `test_packaging_keyring_notices.py` + `test_pr_report_discipline.py` + `test_ci_workflows.py` **434 passed**；全量并行 `scripts/run_parallel_suite.py` **7517 passed / 0 failed / 15 skipped**（收集 7532，168.2 s）——快照 pytest 基线由 7515/7530 校准为 7517/7532；`ledger_index.py --check` 一致（76 轮 / 410 段）；两仓 Markdown 相对链接 0 失效。未打包、未发 Release。
+
+### ▌R77 · 未安装 DSH 直接提示不装（4.5.5）
+
+**R77 / 2026-12-29 追加：C++（Qt 6.12）重构 M4-T147——未安装 DSH 直接提示不装（4.5.5）**。用户口径「改为没有dsh就直接提示不装」（承接「如果电脑上未安装 dsh，选择了 dsh 联动会怎样」的排查结论：旧行为在没有 DSH 时会先自动补一个空壳 `~/.dsh/profiles/web`，若装了 Node/pnpm 就把 `@dsh-pet/bridge` 装进空壳并提示「联动开启」，实际无 DSH 宿主加载、无任何事件，且缺少明确缺失提示）：
+
+- **前置检测纯函数（`core/DshBridge.{h,cpp}`）**：新增 `hasDshProfile(dshHome)`（`<dshHome>/profiles` 下至少一个非占位真实 profile）、`detectDshOnline()`（候选回环端口 19387/3001/3080/38080 + `DSH_PORT`，或桌面端进程）、`hasDshInstalled(dshHome, dshOnline)`（`dshOnline || hasDshProfile`）、`missingDshHint()`（「未检测到本机安装或运行 DSH，已跳过联动安装。请先安装并启动 DSH（仅装 Node/pnpm 不算），再开启 DSH 联动。」）。`ensureProfile()` 新建的空壳 `package.json` 带 `xDshPetPlaceholder: true`；旧版本补出的空壳（无标记但 `cordis.patch.yml` 仍是桌宠占位模板且无 `pnpm-lock.yaml` / `node_modules`，读文件用 `QIODevice::Text` 归一 CRLF）同样不算真实 DSH。
+- **安装与开关双门**：`installBridge()` 增可选末参 `dshOnline`，开头 `if (!hasDshInstalled(home, dshOnline)) return {false, missingDshHint()}`——不解析 pnpm、不补空壳 profile、不跑 `pnpm add`。`AppController::onDshBridgeToggle(true)` 在用户确认一键安装前同步检测 `detectDshOnline()` + `hasDshInstalled()`，无 DSH 时 `qWarning` + 6s 气泡直接提示 `missingDshHint()` + `rollbackDshBridgeConfig(false)`，不弹「正在安装 DSH 桥接插件…」、不进后台线程；已实测在线结果透传给后台 `installBridge()`，避免重复探测与 `AgentEventMonitor::m_dshOnline` 初值 true 造成的误判。
+- **测试与验证**：`test_core` 新增 `dshMissingGuard`（完全无 DSH 时返回提示且 runner 0 次调用、不建 `profiles`；占位标记空壳与旧空壳均判未安装；有 `pnpm-lock.yaml` 的真实 profile 判已安装），既有 `dshBridgeInstallAndUninstall` 等三处安装调用显式传 `dshOnline=true` 模拟真实 DSH；全量构建通过；十二套 QtTest **338 passed / 0 failed / 4 skipped**；部署目录真实平台 `dsh-pet-desktop-cpp --self-test` **112 PASS / OK**；版本四处同步 `pet/__init__.py` 4.5.5、`cpp/CMakeLists.txt` 4.5.5、`packaging/dsh-pet.iss` 4.5.5、`test_core` 请求头断言 4.5.5。未打包、未发 Release；真机安装/卸载联动仍待验收。
+
 ## ▌语音与视觉（桌宠 + 插件）
 
 

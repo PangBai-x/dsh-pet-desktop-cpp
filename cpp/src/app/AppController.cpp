@@ -5107,13 +5107,25 @@ void AppController::onDshBridgeToggle(bool on) {
     const QString pluginDir = dshbridge::bundledPluginDir(executableDir());
     const QString home = dshbridge::dshHome();
     const QString pnpmBin = cfg.pnpmBin;
+    const bool dshOnline = on ? dshbridge::detectDshOnline() : false;
     if (on) {
-        const auto answer = QMessageBox::question(
-            m_window, QStringLiteral("开启 DSH 联动"),
-            QStringLiteral("开启联动需要向 DeepSeek Harness 安装一个桥接小插件\n"
-                           "（把 DSH 的运行状态写到本地文件给桌宠读，仅本地、无网络）。\n\n"
-                           "是否允许一键安装？（关闭联动时会自动卸载）"));
-        if (answer != QMessageBox::Yes) {
+        // 前置检测（R77）：没有 DSH 就直接提示不装，不弹「正在安装」、不跑 pnpm、
+        // 不自动补空壳 profile，并把联动开关回滚为关闭。
+        if (!dshbridge::hasDshInstalled(home, dshOnline)) {
+            qWarning().noquote() << "DSH 联动未开启：" << dshbridge::missingDshHint();
+            showBubbleFor(dshbridge::missingDshHint(), 6000);
+            rollbackDshBridgeConfig(false);
+            return;
+        }
+        // 从右键菜单触发时设置窗并不存在；若来自进程内设置保存则挂到设置窗上。
+        QWidget *owner = (m_settings != nullptr && m_settings->isVisible())
+                             ? static_cast<QWidget *>(m_settings)
+                             : static_cast<QWidget *>(m_window);
+        if (!askTopLevelQuestion(
+                owner, QStringLiteral("开启 DSH 联动"),
+                QStringLiteral("开启联动需要向 DeepSeek Harness 安装一个桥接小插件\n"
+                               "（把 DSH 的运行状态写到本地文件给桌宠读，仅本地、无网络）。\n\n"
+                               "是否允许一键安装？（关闭联动时会自动卸载）"))) {
             rollbackDshBridgeConfig(false);
             return;
         }
@@ -5126,10 +5138,10 @@ void AppController::onDshBridgeToggle(bool on) {
                             {{QStringLiteral("name"), QStringLiteral("DSH")}}, {}, QStringLiteral("dsh"))
                      : QStringLiteral("正在卸载 DSH 桥接插件…"), 4000);
     QPointer<AppController> self = this;
-    QThreadPool::globalInstance()->start([self, on, pluginDir, home, pnpmBin]() {
+    QThreadPool::globalInstance()->start([self, on, pluginDir, home, pnpmBin, dshOnline]() {
         dshbridge::Result result;
         if (on)
-            result = dshbridge::installBridge(pluginDir, home, pnpmBin);
+            result = dshbridge::installBridge(pluginDir, home, pnpmBin, {}, dshOnline);
         else
             result = dshbridge::uninstallBridge(home, pnpmBin);
         QMetaObject::invokeMethod(qApp, [self, on, result]() {

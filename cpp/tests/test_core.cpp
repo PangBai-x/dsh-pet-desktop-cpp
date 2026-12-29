@@ -573,6 +573,8 @@ private slots:
     void legacyParityRound68D1();
     void legacyParityRound68D2();
     void legacyParityRound68D3();
+    // 4.5.5 未安装 DSH 直接提示不装（不补空壳 profile、不跑 pnpm）
+    void dshMissingGuard();
 };
 
 void TestCore::initTestCase() {
@@ -2322,7 +2324,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.4"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.5"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -11123,7 +11125,8 @@ void TestCore::dshBridgeInstallAndUninstall() {
     // 再建一个 desktop profile
     QVERIFY(dshbridge::ensureProfile(QDir(home).filePath(QStringLiteral("profiles/desktop"))));
     const dshbridge::Runner runner = fakeRunner;
-    const dshbridge::Result installed = dshbridge::installBridge(pluginDir, home, pnpmCli, runner);
+    const dshbridge::Result installed =
+        dshbridge::installBridge(pluginDir, home, pnpmCli, runner, /*dshOnline=*/true);
     QVERIFY2(installed.ok, qPrintable(installed.message));
     QVERIFY(installed.message.contains(QStringLiteral("2 个 dsh 实例")));
     for (const QString &profile : dshbridge::realProfiles(home)) {
@@ -11373,7 +11376,8 @@ void TestCore::dshBridgeRepairDependencySpecs() {
     QVERIFY(putFile(manifestPath(profile), QJsonDocument(fixable).toJson(QJsonDocument::Indented)));
     const int backupsBefore = profileDir.entryList({QStringLiteral("package.json.bak-*")}).size();
     calls = 0;
-    const dshbridge::Result installed = dshbridge::installBridge(pluginDir, home, pnpmCli, strictRunner);
+    const dshbridge::Result installed =
+        dshbridge::installBridge(pluginDir, home, pnpmCli, strictRunner, /*dshOnline=*/true);
     QVERIFY2(installed.ok, qPrintable(installed.message));
     QCOMPARE(calls, 2);  // 失败一次，修正后重试一次
     QVERIFY(installed.message.contains(
@@ -11395,7 +11399,8 @@ void TestCore::dshBridgeRepairDependencySpecs() {
     onlyLost.insert(QStringLiteral("dependencies"), onlyLostDeps);
     QVERIFY(putFile(manifestPath(profile), QJsonDocument(onlyLost).toJson(QJsonDocument::Indented)));
     calls = 0;
-    const dshbridge::Result failed = dshbridge::installBridge(pluginDir, home, pnpmCli, strictRunner);
+    const dshbridge::Result failed =
+        dshbridge::installBridge(pluginDir, home, pnpmCli, strictRunner, /*dshOnline=*/true);
     QVERIFY(!failed.ok);
     QCOMPARE(calls, 1);  // 没有可修正的，不重试
     QVERIFY2(failed.message.contains(QStringLiteral("pnpm add 失败")), qPrintable(failed.message));
@@ -17431,6 +17436,70 @@ void TestCore::legacyParityRound68D3() {
     QVERIFY(!macwindow::shouldHintDockHiddenRecovery(true, false, QStringLiteral("windows")));
     QCOMPARE(macwindow::shouldHintDockHiddenRecovery(true, false),
              !macwindow::cocoaPlatformName().isEmpty());
+}
+
+void TestCore::dshMissingGuard() {
+    using namespace pet;
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto putFile = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        return file.write(bytes) == bytes.size();
+    };
+    const QString home = dir.filePath(QStringLiteral(".dsh"));
+    const QString pluginDir = dir.filePath(QStringLiteral("integrations/dsh-pet-bridge"));
+    QVERIFY(QDir().mkpath(pluginDir));
+    QVERIFY(putFile(QDir(pluginDir).filePath(QStringLiteral("package.json")),
+                    R"({"name":"@dsh-pet/bridge","version":"0.2.0"})"));
+
+    // 1) 完全未安装 DSH：没有 profile、没有在线旁路 → 直接提示不装，不补 profile、不跑 pnpm。
+    QVERIFY(dshbridge::realProfiles(home).isEmpty());
+    QVERIFY(!dshbridge::hasDshProfile(home));
+    QVERIFY(!dshbridge::hasDshInstalled(home, false));
+    QVERIFY(dshbridge::hasDshInstalled(home, true));  // 在线旁路
+    QVERIFY(dshbridge::missingDshHint().contains(QStringLiteral("未检测到本机安装或运行 DSH")));
+    int runnerCalls = 0;
+    const dshbridge::Runner runner = [&runnerCalls](const QString &, const QStringList &,
+                                                    const QString &, QString *) -> int {
+        ++runnerCalls;
+        return 0;
+    };
+    const dshbridge::Result blocked = dshbridge::installBridge(pluginDir, home, {}, runner, false);
+    QVERIFY(!blocked.ok);
+    QCOMPARE(blocked.message, dshbridge::missingDshHint());
+    QCOMPARE(runnerCalls, 0);
+    QVERIFY(!QDir(QDir(home).filePath(QStringLiteral("profiles"))).exists());
+
+    // 2) 桌宠补的空壳 profile（带占位标记）也不算已安装 DSH。
+    const QString web = QDir(home).filePath(QStringLiteral("profiles/web"));
+    QVERIFY(dshbridge::ensureProfile(web));
+    QCOMPARE(dshbridge::realProfiles(home).size(), 1);
+    QFile mf(QDir(web).filePath(QStringLiteral("package.json")));
+    QVERIFY(mf.open(QIODevice::ReadOnly));
+    const QJsonObject placeholder = QJsonDocument::fromJson(mf.readAll()).object();
+    QVERIFY(placeholder.value(QStringLiteral("xDshPetPlaceholder")).toBool(false));
+    mf.close();
+    QVERIFY(!dshbridge::hasDshProfile(home));
+    QVERIFY(!dshbridge::hasDshInstalled(home, false));
+    QCOMPARE(dshbridge::installBridge(pluginDir, home, {}, runner, false).message,
+             dshbridge::missingDshHint());
+    QCOMPARE(runnerCalls, 0);
+
+    // 3) 旧版本桌宠补的空壳（无标记但 patch 仍是模板且无 lockfile/node_modules）同样不算。
+    QJsonObject bare = placeholder;
+    bare.remove(QStringLiteral("xDshPetPlaceholder"));
+    QVERIFY(putFile(QDir(web).filePath(QStringLiteral("package.json")),
+                    QJsonDocument(bare).toJson(QJsonDocument::Indented)));
+    QVERIFY(!dshbridge::hasDshProfile(home));
+
+    // 4) DSH 本体运行过的真实 profile（有 pnpm-lock.yaml）→ 判为已安装，允许安装。
+    QVERIFY(putFile(QDir(web).filePath(QStringLiteral("pnpm-lock.yaml")),
+                    "lockfileVersion: '9.0'\n"));
+    QVERIFY(dshbridge::hasDshProfile(home));
+    QVERIFY(dshbridge::hasDshInstalled(home, false));
 }
 
 QTEST_MAIN(TestCore)

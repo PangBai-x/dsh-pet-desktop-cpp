@@ -24,8 +24,17 @@ using Runner = std::function<int(const QString &program, const QStringList &args
 QString dshHome();
 /// `<dshHome>/profiles` 下含 package.json 的真实 profile 目录（含 desktop）。
 QStringList realProfiles(const QString &dshHome);
-/// 按 dsh initProfile 三件套补出默认 web profile（幂等，已有文件不动）。
+/// 按 dsh initProfile 三件套补出默认 web profile（幂等，已有文件不动）；
+/// 新建的占位 profile 带 `xDshPetPlaceholder` 标记，避免被误认成已安装 DSH。
 bool ensureProfile(const QString &profileDir);
+/// `<dshHome>/profiles` 下是否存在非占位（由 DSH 本体创建）的真实 profile。
+bool hasDshProfile(const QString &dshHome);
+/// 探测 DSH 是否正在运行（回环候选端口或桌面端进程；后台线程调用，不阻塞 GUI）。
+bool detectDshOnline();
+/// 本机是否检测到 DSH 安装或运行：`dshOnline` 为真，或存在非占位真实 profile。
+bool hasDshInstalled(const QString &dshHome, bool dshOnline = false);
+/// 未检测到 DSH 时的中文提示（设置页/气泡与日志同源）。
+QString missingDshHint();
 
 bool manifestHasPlugin(const QJsonObject &pkg);
 /// 维护 dsh.profile.bundles 与插件安装状态一致；返回是否发生写入。
@@ -38,8 +47,10 @@ QJsonObject manifestRemovePlugin(const QJsonObject &pkg, bool *changed = nullptr
 QStringList resolvePnpmCommand(const QString &configuredBin, QString *error = nullptr);
 
 /// 一键安装内置桥接插件到所有真实 dsh profile；失败不回滚已成功项。
+/// 未检测到 DSH 安装/运行时直接返回 `missingDshHint()`，不补空壳 profile、不跑 pnpm。
 Result installBridge(const QString &pluginDir, const QString &dshHome,
-                     const QString &pnpmBin = QString(), const Runner &runner = {});
+                     const QString &pnpmBin = QString(), const Runner &runner = {},
+                     bool dshOnline = false);
 /// 关闭联动时卸载桥接插件；无 pnpm 时备份 package.json 并纯 JSON 卸载。
 Result uninstallBridge(const QString &dshHome, const QString &pnpmBin = QString(),
                        const Runner &runner = {}, bool pureJson = false);
