@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 421 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 422 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -434,6 +434,7 @@
 | R85 / 12-30 · 排查用户截图里的「桌宠 · 保存失败：设置保存失败：保存配置文件失败 …/cpp-config.json：拒绝访问」通知 | 2026-12-30 | R85 配置保存偶发「拒绝访问」有界重试（4.5.12） | — |
 | R86 / 12-30 · 撤销 M4-T153 的拖拽动作自动替换 | 2026-12-30 | R86 按用户裁定改回 xiaoke 原拖拽动作（4.5.13） | — |
 | R87 / 12-30 · 仓库结构收口 | 2026-12-30 | R87 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14） | — |
+| R88 / 12-30 · 配置写盘竞态根治 | 2026-12-30 | R88 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3555,6 +3556,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **② git 删除与防再提交**：`.gitignore` 新增 `python/`；把旧版路径从 git 索引移除（本地 `python/` 文件不受影响），本仓库今后只提交 `cpp/` 主线及共享 `assets/`（C++ 运行期读取）、`docs/`（台账与说明）、`packaging/`、`integrations/`、`packs-index.json`（CDN 角色包索引）、`scripts/ledger_index.py` 与 `cpp-build-platforms.yml`。
 - **③ 文档同步**：`AGENTS.md` 状态快照标明 Python 版仅本地 `python/`、pytest 7517 baseline 为历史口径；`cpp/README.md` 顶部与开发约定同步；版本同步 `4.5.14`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）。
 - **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+
+### ▌R88 · 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15）
+
+**R88 / 2026-12-30 追加：配置写盘竞态根治**。用户反馈 4.5.12 的有界重试后仍弹「桌宠 · 保存失败：设置保存失败：保存配置文件失败 …/cpp-config.json：拒绝访问。」（日志 `pet-cpp-9424.log:148` 21:15:11.182）。复核日志时序：`21:15:10.858 朝向已保存：left` → `21:15:11.177 检测到外部配置变更，已重新加载并应用` → `21:15:11.182 保存设置失败`。根因不是瞬时杀软扫描，而是 **`settings_process_isolation=true` 下设置页是独立进程写盘**：主进程 `ConfigWatcher` 检测到外部变更后 `m_config.load()`，紧接着 `applySettings()` 无条件再 `m_config.save()` 回写同一份配置，正好撞上独立设置进程的写句柄，`QSaveFile::commit()` 返回 `PermissionsError` 并弹「桌宠 · 保存失败」。
+
+- **① 去掉多余回写**：`AppController::applySettings(const Config &, bool persist = true)` 与 `applySettingsInternal(..., bool persist = true)` 新增 `persist` 开关；`ConfigWatcher::externalChanged` 回调与设置窗 `externalConfigWritten`（重置/导入）回调均传 `false`——盘上已是最新，只同步内存/UI 与 watcher 签名，绝不回写；其余路径（设置窗保存、右键开关、朝向/窗口位置保存）保持原落盘语义。
+- **② 写盘路径加固**：`ConfigStore::save()` 对 `QSaveFile::open` 与 `commit` 的 `PermissionsError` 统一做最多 5 次 40/80/120/160/200ms 退避重试（原 3 次仅覆盖 commit），其它错误仍立即失败不掩盖。
+- **③ 版本同步**：`4.5.15`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）；`AGENTS.md` / `cpp/README.md` 快照同步 M4-T157。
+- **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：真机连续开关设置页后再无「拒绝访问」弹窗需用户确认。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

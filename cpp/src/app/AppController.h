@@ -163,13 +163,15 @@ private:
     void startFileInterpret(const QStringList &paths);
     void stopFileInterpretHeartbeat();
     void refreshChatConnection();
-    void applySettings(const Config &cfg);
+    /// `persist=false`：配置已由外部（独立设置进程 / 导入 / 重置）落盘，只在内存与 UI 上
+    /// 应用，不回写，避免与写进程竞争文件句柄触发「拒绝访问」。
+    void applySettings(const Config &cfg, bool persist = true);
     /// M4-T91：设置窗的保存回调（旧版 `_write_config` + `settings_close_flow` 口径）。
     /// 落盘成功才应用；失败时运行期配置保持旧值并返回 false，由设置窗弹
     /// 「继续编辑 / 放弃未保存的改动并关闭」。
     bool applySettingsFromDialog(const Config &cfg);
     /// `fromDialog` = true 时落盘失败不弹框、回滚内存配置并返回 false（见上）。
-    bool applySettingsInternal(const Config &cfg, bool fromDialog);
+    bool applySettingsInternal(const Config &cfg, bool fromDialog, bool persist = true);
     /// macOS 关闭「显示 Dock 图标」后的瞬时恢复提示（气泡优先，窗不可见走托盘）；
     /// 由 applySettings 在 true→false 边沿触发（R68 D3）。
     void hintDockHiddenRecovery();

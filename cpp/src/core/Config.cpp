@@ -923,22 +923,27 @@ bool ConfigStore::save() const {
                                     ? configlock::mergeConfigChanges(m_baseline, local, latest)
                                     : local;
     const QByteArray bytes = QJsonDocument(payload).toJson(QJsonDocument::Indented);
-    // Windows 上外部读取进程 / 杀软扫描会让 QSaveFile 的原子替换偶发「拒绝访问」
-    // （ERROR_ACCESS_DENIED → PermissionError）；有界短退避重试，避免误弹保存失败通知。
+    // Windows 上外部读取进程 / 杀软扫描会让 QSaveFile 的打开或原子替换偶发「拒绝访问」
+    // （ERROR_ACCESS_DENIED → PermissionsError）；有界短退避重试，避免误弹保存失败通知。
     QString commitError;
-    for (int attempt = 0; attempt < 3; ++attempt) {
+    constexpr int kMaxSaveAttempts = 5;
+    for (int attempt = 0; attempt < kMaxSaveAttempts; ++attempt) {
         QSaveFile file(m_filePath);
         if (!file.open(QIODevice::WriteOnly)) {
-            m_lastError = QStringLiteral("无法写入配置文件 %1：%2").arg(m_filePath, file.errorString());
-            return false;
-        }
-        file.write(bytes);
-        if (file.commit())
-            break;
-        commitError = file.errorString();
-        if (file.error() != QFileDevice::PermissionsError || attempt == 2) {
-            m_lastError = QStringLiteral("保存配置文件失败 %1：%2").arg(m_filePath, commitError);
-            return false;
+            commitError = file.errorString();
+            if (file.error() != QFileDevice::PermissionsError || attempt == kMaxSaveAttempts - 1) {
+                m_lastError = QStringLiteral("无法写入配置文件 %1：%2").arg(m_filePath, commitError);
+                return false;
+            }
+        } else {
+            file.write(bytes);
+            if (file.commit())
+                break;
+            commitError = file.errorString();
+            if (file.error() != QFileDevice::PermissionsError || attempt == kMaxSaveAttempts - 1) {
+                m_lastError = QStringLiteral("保存配置文件失败 %1：%2").arg(m_filePath, commitError);
+                return false;
+            }
         }
         QThread::msleep(40 * (attempt + 1));
     }

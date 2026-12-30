@@ -413,7 +413,8 @@ bool AppController::start() {
                 return;
             }
             qInfo().noquote() << "检测到外部配置变更，已重新加载并应用";
-            applySettings(m_config.config());
+            // 盘上已是最新（独立设置进程刚落盘）：只应用不回写，避免撞写句柄弹「拒绝访问」。
+            applySettings(m_config.config(), false);
         });
     }
     if (m_sessionWatcher != nullptr) {
@@ -2089,7 +2090,8 @@ void AppController::openSettings() {
     connect(m_settings, &SettingsDialog::externalConfigWritten, this, [this]() {
         if (!m_config.load())
             qWarning().noquote() << "重置/导入后重新加载配置失败：" << m_config.lastError();
-        applySettings(m_config.config());
+        // 设置窗已直接写盘，主进程不再回写。
+        applySettings(m_config.config(), false);
     });
     // 节日设置「立即试听」（M4-T30）：按界面当前（未保存）节日配置演示一次。
     connect(m_settings, &SettingsDialog::festivalPreviewRequested, this,
@@ -3281,15 +3283,15 @@ void AppController::onCharacterSwitch(const QString &characterId) {
     showBubbleFor(QStringLiteral("已切换到「%1」").arg(characterId), 2600);
 }
 
-void AppController::applySettings(const Config &cfg) {
-    applySettingsInternal(cfg, false);
+void AppController::applySettings(const Config &cfg, bool persist) {
+    applySettingsInternal(cfg, false, persist);
 }
 
 bool AppController::applySettingsFromDialog(const Config &cfg) {
-    return applySettingsInternal(cfg, true);
+    return applySettingsInternal(cfg, true, true);
 }
 
-bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
+bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog, bool persist) {
     Config next = cfg;
     const bool resetPlacement = m_resetPlacementPending;
     m_resetPlacementPending = false;
@@ -3323,7 +3325,12 @@ bool AppController::applySettingsInternal(const Config &cfg, bool fromDialog) {
         hintDockHiddenRecovery();
     }
     m_dockIconWasVisible = next.showDockIcon;
-    if (!m_config.save()) {
+    if (!persist) {
+        // 外部（独立设置进程 / 导入 / 重置）已落盘：只同步签名，绝不回写，避免撞写句柄。
+        if (m_configWatcher != nullptr)
+            m_configWatcher->setCurrentSignature(
+                ConfigWatcher::fileSignature(m_config.filePath()));
+    } else if (!m_config.save()) {
         qWarning().noquote() << "保存设置失败：" << m_config.lastError();
         if (fromDialog) {
             // M4-T91：设置窗保存失败——运行期保持旧配置（不半应用），由设置窗让用户决定。
