@@ -3,14 +3,16 @@
 ## Project shape
 
 **Current mainline = `cpp/` (C++ / Qt 6.12 LTS, independent CMake project;
-see `cpp/README.md`).** The repository also keeps the earlier Python + PySide6
-implementation (`pet/`, `tests/`) for reference and parity work only. The
-sections below describe that Python implementation and apply when editing
-`pet/`; changes under `cpp/` follow `cpp/README.md` plus the ledger and status
-section further down.
+see `cpp/README.md`).** The earlier Python + PySide6 implementation was moved
+out of git on 2026-12-30 (R87) and now lives only in the local, gitignored
+`python/` directory beside `cpp/` for reference and parity work. The legacy
+sections below describe that Python implementation and apply only when editing
+the local `python/` copy; repo commits are C++ only. Changes under `cpp/`
+follow `cpp/README.md` plus the ledger and status section further down.
 
-Legacy Python implementation (PySide6): `python -m pet` enters through
-`pet/__main__.py`; `PetApp` owns application-level services, `PetWindow` owns
+Legacy Python implementation (PySide6, local-only under `python/`): run
+`python -m pet` from the `python/` directory; it enters through
+`python/pet/__main__.py`; `PetApp` owns application-level services, `PetWindow` owns
 interactive pet behavior, and `MovieLibrary` owns animation media. Keep Qt
 objects on their owning thread and communicate across threads with queued
 signals.
@@ -197,8 +199,8 @@ after — timers/threads/hotkeys/precaches stay off). Gating tests:
 
 CI 反复红的代价极高（每轮 5-10 分钟 + 诊断烧调用额度）。硬性规矩：
 
-- **推送前必过三道本地门**：ruff、全量 pytest（经 `scripts/run_full_suite.py`）、受影响时序测试族的高负载
-  复跑（本地 CPU 打满跑 3 遍）。缝合/脚本化改动后必须重跑 ruff——
+- **推送前必过三道本地门**：ruff、全量 pytest（旧版 Python 在 `python/` 下经 `scripts/run_full_suite.py`）、受影响时序测试族的高负载
+  复跑（本地 CPU 打满跑 3 遍）；C++ 主线提交前跑 `python cpp/scripts/verify_all.py`（构建 + 12 套 QtTest + 自检）。缝合/脚本化改动后必须重跑 ruff——
   重复定义/残留 import 这类一眼问题不许交给 CI 去发现。
 - **写时序测试 = CI 优先纪律**：新测试涉及真实线程/Qt 事件循环时，一律
   事件同步（Event/Condition）+ 宽预算（CI 慢 runner 是本地数倍慢），
@@ -209,7 +211,8 @@ CI 反复红的代价极高（每轮 5-10 分钟 + 诊断烧调用额度）。�
 - 诊断类排查能本地复现就不派付费子代理；派子代理必须给齐已知排除项，
   避免重复劳动烧额度。
 
-Run focused tests before the full suite. Run the full suite through
+Run focused tests before the full suite. For the legacy Python copy (local
+`python/` only), run from the `python/` directory through
 `python scripts/run_full_suite.py` — never bare `python -m pytest -q` when
 something waits for the process to exit: on Windows the suite crashes
 intermittently (see `scripts/ci_shards.py`) and a crashed or hung pytest
@@ -229,7 +232,7 @@ permission rather than treating errno 1 as a product failure.
   (`origin` = our repo, only `main`, never tags; local `upstream` is kept for
   provenance lookup only — fetch, never merge/push), version scheme `v4.5.N`
   (N = change counter, +1 per merged change; 4.5.0 is the first unified
-  product/C++ version; `pet/__init__.py` and `cpp/CMakeLists.txt` share it) and
+  product/C++ version; `python/pet/__init__.py` (local-only) and `cpp/CMakeLists.txt` share it) and
   attribution rules.
 - **Change ledger**: `docs/fork-deltas.md` (generated index: one row per round
   `R<n>`, one topic per round) + `docs/fork-deltas-archive.md` (archive —
@@ -249,7 +252,10 @@ permission rather than treating errno 1 as a product failure.
   `python/pet/__init__.py` `__version__`);
   full pytest baseline **7517 passed / 0 failed / 15 skipped** (collected 7532,
   full parallel rerun on 4.5.4, 2026-12-29, 8 concurrency ≈168 s; historical
-  legacy-Python baseline, now local-only under `python/`);
+  pre-move legacy-Python baseline — after R87 the code lives only in local
+  `python/` while shared `assets/` / `packaging/` / `docs/` / `integrations/`
+  stay at the repo root, so running it from `python/` directly misses those
+  paths and it is not part of repo CI);
   **4.5.17 is NOT published as a software Release** (old releases
   v4.4.61–v4.4.77 were withdrawn on 2026-12-22; only the `assets-v1` asset
   release remains; product name / repository / app / shortcut / installer = `dsh-pet-desktop-cpp`,
@@ -275,7 +281,10 @@ permission rather than treating errno 1 as a product failure.
   installer / data dir / credentials) plus the recent 4.4.78–4.5.17 behavior set;
   per-version notes live in the archive (R72–R90);
 - **Full-suite runbook** (moved here from the sibling `dsh-pet-suite` repo's
-  `DEVELOPMENT.md` on 2026-12-17; the launcher wraps this standard command):
+  `DEVELOPMENT.md` on 2026-12-17; the launcher wraps this standard command;
+  the legacy Python suite now lives under the local, gitignored `python/`
+  directory, so these commands run with `python/` as the working directory;
+  C++ mainline verification is `python cpp/scripts/verify_all.py` from the repo root):
   ```
   CODEBUDDY_SAFE_DELETE_ENABLED=0 QT_QPA_PLATFORM=offscreen \
     <venv>/Scripts/python -m pytest -q -o faulthandler_timeout=1800 --durations=20
@@ -292,7 +301,7 @@ permission rather than treating errno 1 as a product failure.
   is capped by the launcher's `--limit` (default 2700 s). Do not redirect
   `--basetemp` into the project tree (it breaks tests relying on `tmp_path`
   layout). Measured: single process ~774 s (2026-12-06) / ~941.7 s in a
-  safe-delete sandbox (2026-12-17). **Faster local pass**:
+  safe-delete sandbox (2026-12-17). **Faster local pass** (from `python/`):
   `python scripts/run_parallel_suite.py` — dynamic per-file sharding across
   min(8, cpu count) pytest processes by default (floor 2), each with its own
   isolated APPDATA; a crashed task is split in half down to nodeids and rerun

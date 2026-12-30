@@ -11,7 +11,7 @@
   <img alt="动画素材" src="https://img.shields.io/badge/%E5%8A%A8%E7%94%BB-dynamic%20animations-ff69b4">
 </p>
 
-一个基于原作作品、用 **C++ / Qt 6.12** 重构的独立桌面宠物（源码、构建与打包见 [`cpp/README.md`](cpp/README.md)）：可脱离 DSH 独立展示，提供透明无边框、置顶、可拖动、角色切换、动画播放、系统托盘，以及由 DSH 侧提供的 AI 对话 / 朗读 / 语音输入 / 识图能力。仓库同时保留早先的 **Python + PySide6** 实现（`pet/`、`tests/`），仅作对照与参考，不再作为发布主线。
+一个基于原作作品、用 **C++ / Qt 6.12** 重构的独立桌面宠物（源码、构建与打包见 [`cpp/README.md`](cpp/README.md)）：可脱离 DSH 独立展示，提供透明无边框、置顶、可拖动、角色切换、动画播放、系统托盘，以及由 DSH 侧提供的 AI 对话 / 朗读 / 语音输入 / 识图能力。早先的 **Python + PySide6** 实现已于 2026-12-30 移出 git，仅保留在本地工作区 `python/`（与 `cpp/` 同级，被 `.gitignore` 忽略），作对照与参考，不再作为发布主线。
 
 > 历史版本说明、来源与许可记录见文末 [历史版本说明](#历史版本说明)；C++ 主线的现状、已知限制与待验收清单见 [`cpp/README.md`](cpp/README.md)。
 
@@ -62,6 +62,8 @@
 > **GIF 变体**（旧版那个约 800 MB 的超大单文件，运行时会在 C 盘临时目录解压并可能残留缓存）自 v4.0.0 起不再默认发布；确有需要可按 [`docs/ONEDIR_PACKAGING.md`](docs/ONEDIR_PACKAGING.md) 的说明自行构建。
 
 ## 安装、升级与卸载
+
+> 以下安装 / 升级 / 卸载、快速开始与功能概览等章节沿用旧版 Python 发行物（产品名 `dsh-pet-standalone`）的说明；当前主线 C++ 版（`dsh-pet-desktop-cpp`，数据目录 `%APPDATA%/dsh-pet-desktop-cpp`）的构建、运行与本地安装包见 [`cpp/README.md`](cpp/README.md) 与 `cpp/scripts/package_windows.py`。
 
 Android 原生悬浮桌宠已提供本地测试版构建入口，支持 Android 8.0 及以上。
 安装、功能边界和构建步骤见 [Android 说明](docs/ANDROID.md)，实际验证范围见
@@ -136,7 +138,9 @@ Android 原生悬浮桌宠已提供本地测试版构建入口，支持 Android 
 
 ### 从源码运行（开发者）
 
-需要 Python 3.10 或更高版本（CI 使用 Python 3.11，Windows 实机开发验证覆盖 Python 3.13）。在项目根目录执行：
+当前主线 **C++ 版**的源码构建、运行与测试见 [`cpp/README.md`](cpp/README.md)（仓库只提交 C++ 版）。
+
+旧版 Python 版已移出 git，仅在本地 `python/` 保留（不进仓库，作对照与参考）。需要运行时在 `python/` 目录下执行（需 Python 3.10+，CI 使用 Python 3.11）：
 
 ```powershell
 python -m venv .venv
@@ -145,7 +149,7 @@ python -m pip install -r requirements.txt
 python -m pet        # Windows 也可直接双击 run.bat（实际执行 pythonw -m pet）
 ```
 
-源码入口默认包含 Chat 能力；可在本地配置中关闭聊天。完整的环境准备、依赖清单、运行期目录与常用命令见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §1.2 与附录 A。
+旧版源码入口默认包含 Chat 能力；可在本地配置中关闭聊天。历史环境准备、依赖清单与常用命令见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §1.2 与附录 A。
 
 ### 升级
 
@@ -732,7 +736,9 @@ DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-B
 
 ### 测试与验证
 
-在项目根目录执行：
+> 以下为旧版 Python 套件的命令（旧版现仅本地 `python/` 保留、不进仓库，需在 `python/` 目录下执行）；当前 C++ 主线验证见 [`cpp/README.md`](cpp/README.md) 的 `python cpp/scripts/verify_all.py`。
+
+在 `python/` 目录下执行：
 
 ```powershell
 pip install -r requirements.txt   # 运行时 + 开发依赖（含 pytest/ruff）

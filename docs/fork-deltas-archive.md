@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 424 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 425 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -434,6 +434,7 @@
 | R85 / 12-30 · 排查用户截图里的「桌宠 · 保存失败：设置保存失败：保存配置文件失败 …/cpp-config.json：拒绝访问」通知 | 2026-12-30 | R85 配置保存偶发「拒绝访问」有界重试（4.5.12） | — |
 | R86 / 12-30 · 撤销 M4-T153 的拖拽动作自动替换 | 2026-12-30 | R86 按用户裁定改回 xiaoke 原拖拽动作（4.5.13） | — |
 | R87 / 12-30 · 仓库结构收口 | 2026-12-30 | R87 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14） | — |
+| R87 / 12-30 · 整体排查——现行文档旧根路径与 Python 口径校准 | 2026-12-30 | R87 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14） | — |
 | R88 / 12-30 · 配置写盘竞态根治 | 2026-12-30 | R88 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15） | — |
 | R89 / 12-30 · 气泡方案收敛与角色绑定 | 2026-12-30 | R89 自言自语气泡方案收敛为暖黄/柔蓝 + 跟随角色主题（4.5.16） | — |
 | R90 / 12-30 · 拖动时气泡不跟随修复 | 2026-12-30 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
@@ -3558,6 +3559,12 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **② git 删除与防再提交**：`.gitignore` 新增 `python/`；把旧版路径从 git 索引移除（本地 `python/` 文件不受影响），本仓库今后只提交 `cpp/` 主线及共享 `assets/`（C++ 运行期读取）、`docs/`（台账与说明）、`packaging/`、`integrations/`、`packs-index.json`（CDN 角色包索引）、`scripts/ledger_index.py` 与 `cpp-build-platforms.yml`。
 - **③ 文档同步**：`AGENTS.md` 状态快照标明 Python 版仅本地 `python/`、pytest 7517 baseline 为历史口径；`cpp/README.md` 顶部与开发约定同步；版本同步 `4.5.14`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）。
 - **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+
+**R87 / 2026-12-30 追加：整体排查——现行文档旧根路径与 Python 口径校准**。
+
+- **`README.md`**：顶部「仓库同时保留 `pet/`、`tests/`」改为「已移出 git、仅本地 `python/` 保留」；「安装、升级与卸载」段补旧版 Python 发行物说明（当前 C++ 主线见 `cpp/README.md`）；「从源码运行（开发者）」改为指向 `cpp/README.md` + 旧版在 `python/` 目录下运行；「测试与验证」标注旧版命令需在 `python/` 下执行。
+- **`AGENTS.md`**：Project shape 与旧版 Python 段注明 `python/` 仅本地、仓库只提交 C++；全量测试跑法（`run_full_suite.py` / `run_parallel_suite.py`）注明在 `python/` 目录下运行，并补 C++ 主线门禁 `python cpp/scripts/verify_all.py`；版本共享路径改为 `python/pet/__init__.py`。
+- **验证**：两仓 Markdown 死链 0；`scripts/ledger_index.py --check` 一致；`verify_all.py` 12 套 **317 passed / 0 failed / 4 skipped**、自检 112 PASS。**旧版 Python 全量不再作为验证项**：R87 把代码迁到本地 `python/` 后，共享 `assets/` / `packaging/` / `docs/` / `integrations/` 仍在仓库根，直接在 `python/` 下跑会因缺这些路径大量失败（7517 为迁出前历史基线，已在 `AGENTS.md` 快照注明）。纯文档，未改代码、未打包。
 
 ### ▌R88 · 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15）
 
