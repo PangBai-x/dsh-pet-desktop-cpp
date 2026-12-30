@@ -8,7 +8,7 @@
 
 namespace pet::bubblestyle {
 
-/// 气泡方案预设（移植自旧版 `pet/speech_bubble.py::BUBBLE_STYLE_PRESETS`）。
+/// 气泡方案预设（R89 收敛：只保留暖黄 / 柔蓝；「跟随角色主题」按角色解析到两者之一）。
 struct Preset {
     QString id;
     QString label;
@@ -18,13 +18,19 @@ struct Preset {
     QString foreground;
     QString shadow;
     int radius = 14;
-    bool breath = false;  ///< 吐气水泡有机形状
+    bool breath = false;  ///< 吐气水泡有机形状（保留底层几何工具， preset 不再启用）
 };
 
-constexpr const char *kDefaultId = "classic_top";
+constexpr const char *kDefaultId = "follow_theme";       ///< 设置页默认：跟随角色主题
+constexpr const char *kFollowThemeId = "follow_theme";
+constexpr const char *kWarmYellowId = "classic_top";     ///< 暖黄（xiaoke 及其他角色）
+constexpr const char *kSoftBlueId = "soft_blue_top";     ///< 柔蓝（dafeiyu 系）
 
 QList<Preset> presets();
-/// 未知/空 id 回落到 `classic_top`。
+/// 跟进角色主题解析实际使用的具体预设 id：dafeiyu 系（含 dafeiyu-2.0.0 / shenshen）
+/// → 柔蓝 `soft_blue_top`；xiaoke 及其他角色 → 暖黄 `classic_top`。显式选中的方案原样保留。
+QString effectiveStyle(const QString &id, const QString &characterId);
+/// 未知/空 id 回落到 `follow_theme`。
 Preset preset(const QString &id);
 QString cleanStyle(const QString &raw);
 

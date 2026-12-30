@@ -1132,7 +1132,8 @@ void PetWindow::applyConfig(const Config &cfg) {
     // 气泡文字缩放（M4-T24，旧版 bubble_text_scale 50–300%）。
     if (m_bubble != nullptr) {
         m_bubble->setTextScalePercent(cfg.bubbleTextScale);
-        m_bubble->setStyleId(cfg.selfTalkBubbleStyle);
+        m_bubble->setStyleId(
+            bubblestyle::effectiveStyle(cfg.selfTalkBubbleStyle, cfg.character));
     }
     // 动画播放速率（M4-T23，旧版 playback_speed）：实时作用于解码帧间隔。
     m_player->setSpeed(cfg.playbackSpeed);
@@ -2454,7 +2455,8 @@ SpeechBubble *PetWindow::ensureBubble() {
             m_bubble->setCaptureCompat(true, this);  // 捕获模式开着时才建出来的气泡
     }
     m_bubble->setTextScalePercent(m_cfg.bubbleTextScale);
-    m_bubble->setStyleId(m_cfg.selfTalkBubbleStyle);
+    m_bubble->setStyleId(
+        bubblestyle::effectiveStyle(m_cfg.selfTalkBubbleStyle, m_cfg.character));
     // 锚点矩形 = 当前帧角色可见轮廓（旧版 bubble_anchor_rect 口径，贴紧角色而非整张画布）。
     m_bubble->setAnchorRect(visibleContentRect());
     return m_bubble;

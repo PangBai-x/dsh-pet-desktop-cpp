@@ -1236,9 +1236,12 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
                       QStringLiteral("气泡里文字的显示尺寸：气泡与字号一起等比放大（100% 为默认）。"
                                      "大屏上嫌气泡字小时调大；审批/提问气泡为固定布局，不随本项变化。"),
                       m_bubbleTextScale);
-        // 气泡方案预设（M4-T56，旧版 self_talk_bubble_style 五套，含方位与配色）。
+        // 气泡方案（R89：跟随角色主题 / 暖黄 / 柔蓝；dafeiyu 系柔蓝、xiaoke 暖黄）。
         m_bubbleStyle = new QComboBox(displayHost);
         m_bubbleStyle->setObjectName(QStringLiteral("selfTalkBubbleStyle"));
+        m_bubbleStyle->addItem(
+            QStringLiteral("跟随角色主题（dafeiyu 柔蓝 / xiaoke 暖黄）"),
+            QStringLiteral("follow_theme"));
         for (const bubblestyle::Preset &p : bubblestyle::presets())
             m_bubbleStyle->addItem(p.label, p.id);
         m_bubbleStyle->setCurrentIndex(m_bubbleStyle->findData(
@@ -1674,7 +1677,8 @@ SettingsDialog::SettingsDialog(const uitheme::Theme &theme, const QString &asset
         // 气泡方案（旧版在 互动 · 自言自语）
         m_bubbleStyle->setParent(talkHost);
         addSettingRow(talkForm, QStringLiteral("气泡方案"),
-                      QStringLiteral("选择气泡视觉与相对桌宠的位置；贴近屏幕边缘时自动换位。"),
+                      QStringLiteral("可选跟随角色主题（dafeiyu 柔蓝 / xiaoke 暖黄）、暖黄或柔蓝；"
+                                     "贴近屏幕边缘时自动换位。"),
                       m_bubbleStyle);
         m_bubbleStyle->show();  // 先前在显示页隐藏，移到自言自语行后必须显式恢复显示
 

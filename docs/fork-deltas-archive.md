@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 422 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 423 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -435,6 +435,7 @@
 | R86 / 12-30 · 撤销 M4-T153 的拖拽动作自动替换 | 2026-12-30 | R86 按用户裁定改回 xiaoke 原拖拽动作（4.5.13） | — |
 | R87 / 12-30 · 仓库结构收口 | 2026-12-30 | R87 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14） | — |
 | R88 / 12-30 · 配置写盘竞态根治 | 2026-12-30 | R88 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15） | — |
+| R89 / 12-30 · 气泡方案收敛与角色绑定 | 2026-12-30 | R89 自言自语气泡方案收敛为暖黄/柔蓝 + 跟随角色主题（4.5.16） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3566,6 +3567,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **③ 版本同步**：`4.5.15`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）；`AGENTS.md` / `cpp/README.md` 快照同步 M4-T157。
 - **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：真机连续开关设置页后再无「拒绝访问」弹窗需用户确认。
+
+### ▌R89 · 自言自语气泡方案收敛为暖黄/柔蓝 + 跟随角色主题（4.5.16）
+
+**R89 / 2026-12-30 追加：气泡方案收敛与角色绑定**。用户口径：「自言自语气泡方案只保留暖黄和柔蓝这两个，其他的都删掉，加一个跟随角色主题的方案选项。dafeiyu就绑定柔蓝，xiaoke绑定暖黄」：
+
+- **① 方案收敛**：`core/BubbleStyle` 预设从 5 套删到 2 套——`classic_top`（暖黄 · 正上方）与 `soft_blue_top`（柔蓝 · 正上方）；删除 `paper_left` / `glass_right` / `breath_bubble` 三个选项（底层 `breathMainPath` / `breathSurfacePath` 几何工具保留，无 UI 入口）；`cleanStyle` 对未知/旧 id 回落新默认 `follow_theme`。
+- **② 跟随角色主题**：新增 `follow_theme` 选项与 `bubblestyle::effectiveStyle(id, characterId)`——dafeiyu 系（含 `dafeiyu-2.0.0`、旧别名 `shenshen`）→ 柔蓝 `soft_blue_top`；xiaoke 及其他角色 → 暖黄 `classic_top`；显式选暖黄/柔蓝则不被角色覆盖。`Config::selfTalkBubbleStyle` 默认 `follow_theme`；`PetWindow::applyConfig` / `ensureBubble` 与 `AppController::applySettings` 的快捷聊天气泡统一按 `effectiveStyle` 解析后下发；设置页下拉三项（跟随角色主题 / 暖黄 / 柔蓝）并提示角色绑定。当前用户配置 `cpp-config.json` 的 `self_talk_bubble_style` 一次性切到 `follow_theme`，让绑定立即生效。
+- **③ 版本与测试**：`test_core::bubbleStylePresetsAndConfig` 重写覆盖 2 套预设、角色绑定、设置页三项下拉与保存；`legacyParityRound58P2D` 与旧版导入用例同步；版本 `4.5.16`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）；`AGENTS.md` / `cpp/README.md` 快照同步 M4-T158。
+- **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：切换角色后暖黄/柔蓝气泡的实际观感待用户真机确认。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

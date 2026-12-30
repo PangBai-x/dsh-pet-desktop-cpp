@@ -260,8 +260,9 @@ struct Config {
     /// 对话窗「跟随桌宠」工具按钮（旧版 `chat_follow_pet`，默认关）。
     bool chatFollowPet = false;
 
-    /// 气泡方案预设（旧版键 `self_talk_bubble_style`，默认 classic_top）。
-    QString selfTalkBubbleStyle = QStringLiteral("classic_top");
+    /// 气泡方案（旧版键 `self_talk_bubble_style`，R89 默认 `follow_theme` 跟随角色主题：
+    /// 暖黄 `classic_top` / 柔蓝 `soft_blue_top` 二选一；dafeiyu 系绑定柔蓝、xiaoke 绑定暖黄）。
+    QString selfTalkBubbleStyle = QStringLiteral("follow_theme");
 
     /// 手动指定 pnpm 入口（旧版键 `pnpm_bin`，空 = 自动发现 / DSH_PNPM_BIN）。
     QString pnpmBin;

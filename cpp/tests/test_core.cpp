@@ -2332,7 +2332,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.15"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.16"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -3106,7 +3106,7 @@ void TestCore::configParseAndNormalize() {
             "character": "shenshen",
             "scale": 0.85,
             "facing": "left",
-            "self_talk_bubble_style": "glass_right",
+            "self_talk_bubble_style": "soft_blue_top",
             "click_sound_volume": 0.5,
             "rx": 0.25,
             "ry": 0.75,
@@ -3119,7 +3119,7 @@ void TestCore::configParseAndNormalize() {
         QCOMPARE(merged.character, QStringLiteral("shenshen"));
         QCOMPARE(merged.scale, 0.85);
         QCOMPARE(merged.facing, QStringLiteral("left"));
-        QCOMPARE(merged.selfTalkBubbleStyle, QStringLiteral("glass_right"));
+        QCOMPARE(merged.selfTalkBubbleStyle, QStringLiteral("soft_blue_top"));
         QCOMPARE(merged.clickSoundVolume, 50);
         QCOMPARE(merged.rx, 0.25);
         QCOMPARE(merged.ry, 0.75);
@@ -11075,17 +11075,46 @@ void TestCore::chatWindowPinFollowMicAndRetry() {
 
 void TestCore::bubbleStylePresetsAndConfig() {
     using namespace pet;
-    // 1) 五套预设 + 清洗
+    // 1) R89 收敛：只保留暖黄 / 柔蓝两套预设 + 跟随角色主题选项
     const QList<bubblestyle::Preset> list = bubblestyle::presets();
-    QCOMPARE(list.size(), 5);
+    QCOMPARE(list.size(), 2);
     QCOMPARE(list.at(0).id, QStringLiteral("classic_top"));
-    QCOMPARE(list.at(4).id, QStringLiteral("breath_bubble"));
-    QVERIFY(list.at(4).breath);
-    QCOMPARE(bubblestyle::cleanStyle(QString()), QStringLiteral("classic_top"));
+    QVERIFY(list.at(0).label.contains(QStringLiteral("暖黄")));
+    QCOMPARE(list.at(1).id, QStringLiteral("soft_blue_top"));
+    QVERIFY(list.at(1).label.contains(QStringLiteral("柔蓝")));
+    QCOMPARE(bubblestyle::cleanStyle(QString()), QStringLiteral("follow_theme"));
     QCOMPARE(bubblestyle::cleanStyle(QStringLiteral("不存在的方案")),
+             QStringLiteral("follow_theme"));
+    QCOMPARE(bubblestyle::cleanStyle(QStringLiteral("breath_bubble")),
+             QStringLiteral("follow_theme"));
+    QCOMPARE(bubblestyle::cleanStyle(QStringLiteral("follow_theme")),
+             QStringLiteral("follow_theme"));
+    QCOMPARE(bubblestyle::preset(QStringLiteral("soft_blue_top")).foreground,
+             QStringLiteral("#24466f"));
+
+    // 角色绑定：dafeiyu 系（含 2.0.0 / shenshen）→ 柔蓝；xiaoke 及其他 → 暖黄；
+    // 用户显式选具体方案时不被角色覆盖。
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("follow_theme"),
+                                         QStringLiteral("dafeiyu")),
+             QStringLiteral("soft_blue_top"));
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("follow_theme"),
+                                         QStringLiteral("dafeiyu-2.0.0")),
+             QStringLiteral("soft_blue_top"));
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("follow_theme"),
+                                         QStringLiteral("shenshen")),
+             QStringLiteral("soft_blue_top"));
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("follow_theme"),
+                                         QStringLiteral("xiaoke")),
              QStringLiteral("classic_top"));
-    QCOMPARE(bubblestyle::preset(QStringLiteral("glass_right")).foreground,
-             QStringLiteral("#f7f8fb"));
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("follow_theme"),
+                                         QStringLiteral("xiaoke-1.0.0")),
+             QStringLiteral("classic_top"));
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("follow_theme"),
+                                         QStringLiteral("mita")),
+             QStringLiteral("classic_top"));
+    QCOMPARE(bubblestyle::effectiveStyle(QStringLiteral("soft_blue_top"),
+                                         QStringLiteral("xiaoke")),
+             QStringLiteral("soft_blue_top"));
 
     // 2) 定位：三种 placement 首选不同，且不遮挡桌宠
     const QRect anchor(300, 300, 100, 100);
@@ -11109,42 +11138,44 @@ void TestCore::bubbleStylePresetsAndConfig() {
 
     // 3) Config 往返 + 旧版导入
     Config cfg;
-    QCOMPARE(cfg.selfTalkBubbleStyle, QStringLiteral("classic_top"));
-    cfg.selfTalkBubbleStyle = QStringLiteral("breath_bubble");
+    QCOMPARE(cfg.selfTalkBubbleStyle, QStringLiteral("follow_theme"));
+    cfg.selfTalkBubbleStyle = QStringLiteral("soft_blue_top");
     QCOMPARE(Config::fromJson(cfg.toJson()).selfTalkBubbleStyle,
-             QStringLiteral("breath_bubble"));
+             QStringLiteral("soft_blue_top"));
     QJsonObject legacy;
-    legacy.insert(QStringLiteral("self_talk_bubble_style"), QStringLiteral("paper_left"));
+    legacy.insert(QStringLiteral("self_talk_bubble_style"), QStringLiteral("classic_top"));
     int imported = 0, ignored = 0;
     QCOMPARE(pet::legacy::importConfig(legacy, &imported, &ignored).selfTalkBubbleStyle,
-             QStringLiteral("paper_left"));
+             QStringLiteral("classic_top"));
     QCOMPARE(imported, 1);
 
     // 4) SpeechBubble 预设切换与定位
     SpeechBubble bubble;
     QCOMPARE(bubble.styleId(), QStringLiteral("classic_top"));
-    bubble.setStyleId(QStringLiteral("glass_right"));
-    QCOMPARE(bubble.styleId(), QStringLiteral("glass_right"));
+    bubble.setStyleId(QStringLiteral("soft_blue_top"));
+    QCOMPARE(bubble.styleId(), QStringLiteral("soft_blue_top"));
     bubble.setAnchorRect(anchor);
     bubble.showText(QStringLiteral("气泡方案测试"), QPoint(350, 300), 3000);
     const QRect placed = bubble.geometry();
     QVERIFY(!placed.intersects(anchor));
-    QVERIFY(placed.x() > 350);  // top_right 靠右
-    bubble.setStyleId(QStringLiteral("breath_bubble"));
-    QCOMPARE(bubble.styleId(), QStringLiteral("breath_bubble"));
+    bubble.setStyleId(QStringLiteral("classic_top"));
+    QCOMPARE(bubble.styleId(), QStringLiteral("classic_top"));
     bubble.dismiss();
 
-    // 5) 设置页下拉
+    // 5) 设置页下拉（跟随角色主题 / 暖黄 / 柔蓝）
     const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT))
                                .filePath(QStringLiteral("assets"));
     SettingsDialog dialog(uitheme::themeForCharacter(QStringLiteral("dafeiyu"), {}, {}),
                           assets, cfg);
     auto *combo = dialog.findChild<QComboBox *>(QStringLiteral("selfTalkBubbleStyle"));
     QVERIFY(combo != nullptr);
-    QCOMPARE(combo->count(), 5);
-    QCOMPARE(combo->currentData().toString(), QStringLiteral("breath_bubble"));
+    QCOMPARE(combo->count(), 3);
+    QCOMPARE(combo->currentData().toString(), QStringLiteral("soft_blue_top"));
+    QVERIFY(combo->findData(QStringLiteral("follow_theme")) >= 0);
+    QVERIFY(combo->findData(QStringLiteral("classic_top")) >= 0);
+    QVERIFY(combo->findData(QStringLiteral("breath_bubble")) < 0);
     QVERIFY2(!combo->isHidden(), "气泡方案下拉应显示在自言自语页");
-    combo->setCurrentIndex(combo->findData(QStringLiteral("soft_blue_top")));
+    combo->setCurrentIndex(combo->findData(QStringLiteral("follow_theme")));
     // 自绘胶囊开关：点在右侧胶囊上也要能切换（原先命中区只覆盖文字，点胶囊无反应）。
     QCheckBox *selfTalkToggle = nullptr;
     for (QCheckBox *cb : dialog.findChildren<QCheckBox *>()) {
@@ -11165,7 +11196,7 @@ void TestCore::bubbleStylePresetsAndConfig() {
                      [&](const Config &c) { captured = c; applied = true; });
     dialog.accept();
     QVERIFY(applied);
-    QCOMPARE(captured.selfTalkBubbleStyle, QStringLiteral("soft_blue_top"));
+    QCOMPARE(captured.selfTalkBubbleStyle, QStringLiteral("follow_theme"));
     QCOMPARE(captured.selfTalkEnabled, !before);
 
     // 主动识屏卡：显示「行为开关 ∧ 模块在启用集」，但未拨动时保存不得丢掉启用集里的 proactive
@@ -15772,8 +15803,8 @@ void TestCore::legacyParityRound58P2D() {
     const QRect avail = screen->availableGeometry();
     const QPoint center = avail.center();
 
-    // 1) 呼吸气泡绘制轮廓（主椭圆 + 尾巴 + 两枚小水泡）：包围盒底边 = height-0.5，
-    //    与 SpeechBubble::paintEvent 同源；定位按 visual_gap=7 修正透明留白。
+    // 1) 呼吸气泡几何工具（R89 起不再作为可选方案）：包围盒底边 = height-0.5；
+    //    当前预设（柔蓝）按 bubbleRectForAnchor 正上方定位。
     {
         const QSize canvas(168, 137);
         const QPainterPath surface = bubblestyle::breathSurfacePath(canvas);
@@ -15783,21 +15814,12 @@ void TestCore::legacyParityRound58P2D() {
                 canvas.height() - 0.5);
 
         SpeechBubble bubble;
-        bubble.setStyleId(QStringLiteral("breath_bubble"));
+        bubble.setStyleId(QStringLiteral("soft_blue_top"));
         const QRect anchor(center.x() - 40, center.y() - 40, 80, 80);
         bubble.setAnchorRect(anchor);
-        bubble.showText(QStringLiteral("呼吸"), QPoint(anchor.center().x(), anchor.bottom()), 3000);
-        const QRect generic = bubblestyle::bubbleRectForAnchor(
-            anchor, bubble.size(), avail, QStringLiteral("top_left"));
-        QRect expected = generic;
-        if (expected.height() > avail.height())
-            expected.moveTop(avail.top());
-        if (expected.bottom() < anchor.top()) {
-            const qreal visualBottom = bubblestyle::breathSurfacePath(bubble.size()).boundingRect().bottom();
-            int top = static_cast<int>(std::nearbyint(anchor.top() - 7.0 - visualBottom));
-            top = std::min(std::max(top, avail.top()), avail.bottom() - expected.height() + 1);
-            expected.moveTop(top);
-        }
+        bubble.showText(QStringLiteral("气泡"), QPoint(anchor.center().x(), anchor.bottom()), 3000);
+        const QRect expected = bubblestyle::bubbleRectForAnchor(
+            anchor, bubble.size(), avail, QStringLiteral("top"));
         QCOMPARE(bubble.pos(), expected.topLeft());
         bubble.dismiss();
     }

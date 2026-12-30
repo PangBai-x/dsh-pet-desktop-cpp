@@ -6,26 +6,19 @@ namespace pet::bubblestyle {
 
 QList<Preset> presets() {
     return {
-        {QStringLiteral("classic_top"), QStringLiteral("经典暖黄 · 正上方"),
+        {QStringLiteral("classic_top"), QStringLiteral("暖黄 · 正上方"),
          QStringLiteral("top"), QStringLiteral("#fffaf0"), QStringLiteral("#efc261"),
          QStringLiteral("#403725"), QStringLiteral("#6b542b"), 14, false},
-        {QStringLiteral("paper_left"), QStringLiteral("纸感卡片 · 左上方"),
-         QStringLiteral("top_left"), QStringLiteral("#ffffff"), QStringLiteral("#dce1e7"),
-         QStringLiteral("#252a32"), QStringLiteral("#374151"), 11, false},
-        {QStringLiteral("glass_right"), QStringLiteral("深色玻璃 · 右上方"),
-         QStringLiteral("top_right"), QStringLiteral("#292d36"), QStringLiteral("#4d5360"),
-         QStringLiteral("#f7f8fb"), QStringLiteral("#111318"), 18, false},
-        {QStringLiteral("soft_blue_top"), QStringLiteral("柔蓝对话 · 正上方"),
+        {QStringLiteral("soft_blue_top"), QStringLiteral("柔蓝 · 正上方"),
          QStringLiteral("top"), QStringLiteral("#eef6ff"), QStringLiteral("#a9c9ef"),
          QStringLiteral("#24466f"), QStringLiteral("#315f91"), 16, false},
-        {QStringLiteral("breath_bubble"), QStringLiteral("吐气水泡 · 左上方"),
-         QStringLiteral("top_left"), QStringLiteral("#fbfeff"), QStringLiteral("#0e5968"),
-         QStringLiteral("#23444d"), QStringLiteral("#0e5968"), 0, true},
     };
 }
 
 QString cleanStyle(const QString &raw) {
     const QString trimmed = raw.trimmed();
+    if (trimmed == QLatin1String("follow_theme"))
+        return QStringLiteral("follow_theme");
     for (const Preset &p : presets()) {
         if (p.id == trimmed)
             return p.id;
@@ -33,8 +26,20 @@ QString cleanStyle(const QString &raw) {
     return QString::fromLatin1(kDefaultId);
 }
 
+QString effectiveStyle(const QString &id, const QString &characterId) {
+    const QString cleaned = cleanStyle(id);
+    if (cleaned != QLatin1String("follow_theme"))
+        return cleaned;
+    const QString lower = characterId.trimmed().toLower();
+    // dafeiyu 系（含 dafeiyu-2.0.0、旧别名 shenshen）→ 柔蓝；其余（含 xiaoke）→ 暖黄。
+    if (lower.startsWith(QLatin1String("dafeiyu")) ||
+        lower.startsWith(QLatin1String("shenshen")))
+        return QStringLiteral("soft_blue_top");
+    return QStringLiteral("classic_top");
+}
+
 Preset preset(const QString &id) {
-    const QString wanted = cleanStyle(id);
+    const QString wanted = effectiveStyle(id, QString());
     for (const Preset &p : presets()) {
         if (p.id == wanted)
             return p;

@@ -79,7 +79,7 @@ public:
     void setTextScalePercent(int percent);
     int textScalePercent() const { return m_textScalePercent; }
 
-    /// 气泡方案预设（M4-T56，旧版 `self_talk_bubble_style` 五套）。
+    /// 气泡方案预设（R89：暖黄 / 柔蓝 / 跟随角色主题解析后的具体预设）。
     void setStyleId(const QString &id);
     QString styleId() const { return m_preset.id; }
     /// 桌宠窗口全局矩形（定位算法据此避开桌宠、决定尾巴指向）。

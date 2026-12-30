@@ -38,6 +38,7 @@
 #include <windows.h>
 #endif
 
+#include "core/BubbleStyle.h"
 #include "core/CharacterAlias.h"
 #include "core/CharacterLibrary.h"
 #include "core/OutsideClickDismiss.h"
@@ -3515,7 +3516,8 @@ void AppController::applyChatAppearance() {
         m_chat->setVoiceAvailable(cfg.dshEnabled && cfg.chatEnabled);
     }
     if (m_quickChat != nullptr) {
-        m_quickChat->setBubbleStyle(cfg.selfTalkBubbleStyle);
+        m_quickChat->setBubbleStyle(
+            bubblestyle::effectiveStyle(cfg.selfTalkBubbleStyle, cfg.character));
         m_quickChat->setBackground(background, cfg.chatCardOpacity);
     }
 }
