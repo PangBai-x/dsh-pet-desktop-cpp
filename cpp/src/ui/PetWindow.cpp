@@ -483,8 +483,7 @@ void PetWindow::setDrawDelta(const QPoint &delta) {
         return;
     m_drawDelta = delta;
     update();
-    if (m_bubble != nullptr && m_bubble->isVisible())
-        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
+    syncBubbleAnchor();
     emit moved(framePos());
 }
 
@@ -2559,9 +2558,18 @@ void PetWindow::schedulePositionSync() {
 void PetWindow::syncPositionNow() {
     m_positionSyncPending = false;
     m_positionSyncTimer->stop();
-    if (m_bubble != nullptr && m_bubble->isVisible())
-        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
+    syncBubbleAnchor();
     emit moved(framePos());
+}
+
+void PetWindow::syncBubbleAnchor() {
+    if (m_bubble == nullptr || !m_bubble->isVisible())
+        return;
+    // 气泡定位按 m_anchorRect（当前帧可见轮廓）算 bubbleRectForAnchor；窗口移动/拖拽
+    // 时必须先刷新它，再 moveAnchor，否则传入的新锚点只用于选屏、气泡停在原地。
+    // 对齐旧版 SpriteBubbleFollower._on_sprite_moved → reposition(self.anchor())。
+    m_bubble->setAnchorRect(visibleContentRect());
+    m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
 }
 
 QPoint PetWindow::bubbleAnchorGlobal() const {
@@ -4178,10 +4186,7 @@ void PetWindow::showEvent(QShowEvent *event) {
         // 从托盘恢复：继续待机（同一素材续播只重开掷骰计时）。
         playIdle();
     }
-    if (m_bubble != nullptr && m_bubble->isVisible()) {
-        m_bubble->setAnchorRect(visibleContentRect());
-        m_bubble->moveAnchor(bubbleAnchorGlobal(), false);
-    }
+    syncBubbleAnchor();
     if (m_cfg.hideFromCapture)
         applyCaptureExclusion();  // 原生句柄重建后重放（M4-T27）
     // macOS 原生窗口层级 / 失活不隐藏 / 全 Spaces：原生窗重建后重放（M4-T73/R65

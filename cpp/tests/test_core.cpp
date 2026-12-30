@@ -579,6 +579,7 @@ private slots:
     // 托盘图标跟随角色、菜单尺寸收紧与旧配置迁移
     void characterPoolFoldersAndTrayIcon();
     void xiaokeOriginalDragClipKept();
+    void bubbleFollowsPetWindowDrag();
 };
 
 void TestCore::initTestCase() {
@@ -2332,7 +2333,7 @@ void TestCore::dshClientFakeServerResolveAndStream() {
     const QByteArray firstHead = srv.rawRequests.at(0).toLower();
     QVERIFY(firstHead.contains("authorization: bearer tok"));
     QVERIFY(firstHead.contains("x-pet-client-id: pet"));
-    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.16"));
+    QVERIFY(firstHead.contains("x-pet-client-version: 4.5.17"));
     QCOMPARE(srv.requests.at(1).second, QStringLiteral("/pet/v1/sessions/sess-1/messages"));
 
     // 拉历史：已缓存会话（不再请求 /sessions）。
@@ -17838,6 +17839,30 @@ void TestCore::xiaokeOriginalDragClipKept() {
     QVERIFY2(lib.load(assets, QStringLiteral("xiaoke"), &error), qPrintable(error));
     QCOMPARE(lib.dragClip().name, QStringLiteral("拖拽悬空_临时版_原片头发出框"));
     QVERIFY(!lib.dragClip().path.isEmpty());
+}
+
+void TestCore::bubbleFollowsPetWindowDrag() {
+    // 旧版 SpriteBubbleFollower 在拖拽中每次位置变化都重算 anchor() 并 reposition；
+    // C++ 必须同步刷新 m_anchorRect，否则 moveAnchor 仍按旧锚点算位置、气泡停在原地。
+    const QString assets = QDir(QStringLiteral(PET_CPP_REPO_ROOT))
+                               .filePath(QStringLiteral("assets"));
+    pet::PetWindow window(assets);
+    window.setScreenRectsForTest({QRect(0, 0, 1920, 1080)});
+    pet::Config cfg;
+    cfg.character = QStringLiteral("dafeiyu");
+    window.applyConfig(cfg);
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.visibleContentRect().isEmpty(), 3000);
+    auto *bubble = window.bubble();
+    bubble->showText(QStringLiteral("拖动跟随测试"), QPoint(500, 400), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(bubble->isVisible(), 1000);
+    const QPoint before = bubble->pos();
+    const QPoint oldFrame = window.framePos();
+    window.move(window.pos() + QPoint(90, -60));
+    QTRY_VERIFY_WITH_TIMEOUT(window.framePos() != oldFrame, 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(bubble->pos() != before, 1500);
+    QCOMPARE(bubble->pos() - before, window.framePos() - oldFrame);
+    bubble->dismiss();
 }
 
 QTEST_MAIN(TestCore)

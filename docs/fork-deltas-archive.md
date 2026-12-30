@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 423 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 424 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -436,6 +436,7 @@
 | R87 / 12-30 · 仓库结构收口 | 2026-12-30 | R87 旧版 Python 代码移入本地 python/ 并从 git 删除，只提交 C++（4.5.14） | — |
 | R88 / 12-30 · 配置写盘竞态根治 | 2026-12-30 | R88 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15） | — |
 | R89 / 12-30 · 气泡方案收敛与角色绑定 | 2026-12-30 | R89 自言自语气泡方案收敛为暖黄/柔蓝 + 跟随角色主题（4.5.16） | — |
+| R90 / 12-30 · 拖动时气泡不跟随修复 | 2026-12-30 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3577,6 +3578,15 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **③ 版本与测试**：`test_core::bubbleStylePresetsAndConfig` 重写覆盖 2 套预设、角色绑定、设置页三项下拉与保存；`legacyParityRound58P2D` 与旧版导入用例同步；版本 `4.5.16`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）；`AGENTS.md` / `cpp/README.md` 快照同步 M4-T158。
 - **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **316 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：切换角色后暖黄/柔蓝气泡的实际观感待用户真机确认。
+
+### ▌R90 · 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17）
+
+**R90 / 2026-12-30 追加：拖动时气泡不跟随修复**。用户反馈「点击桌宠后，拖动桌宠，气泡不会跟随。旧版会跟随吗，如果不会就不用改了，保持现状」。核查旧版 `pet/sprite_bubble.py::SpriteBubbleFollower`：注册为 overlay 位置监听者，拖拽中 `_on_sprite_moved` 按 30Hz 节流重算 `anchor()`（sprite 身体框换算全局）并 `bubble.reposition()`，拖拽起止还有 `follow_now()` 关键帧钩子 → **旧版会跟随**。C++ 侧 `PetWindow::setDrawDelta` / `syncPositionNow` 虽已调 `m_bubble->moveAnchor(bubbleAnchorGlobal(), false)`，但 `SpeechBubble::moveAnchor` 实际用缓存的 `m_anchorRect` 算 `bubbleRectForAnchor`，传入的新锚点只用于选屏；而 `m_anchorRect` 只在 `ensureBubble()` 与托盘恢复时刷新，拖拽期间一直是旧轮廓矩形，导致气泡停在原地。
+
+- **修复**：`PetWindow` 新增 `syncBubbleAnchor()`，先 `m_bubble->setAnchorRect(visibleContentRect())`（按帧缓存的 alpha 包围盒平移，开销低）再 `moveAnchor(bubbleAnchorGlobal(), false)`；`setDrawDelta`、`syncPositionNow`、`applyConfig` 的托盘恢复路径三处统一调用，保持 `SpeechBubble` 定位语义不变。
+- **测试**：`test_core` 新增 `bubbleFollowsPetWindowDrag`（窗口移动后断言气泡位移 == 帧原点位移）；版本 `4.5.17`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）；`AGENTS.md` / `cpp/README.md` 快照同步 M4-T159。
+- **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **317 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
+- **遗留（如实登记）**：点击后再拖动时气泡跟随的实际观感待用户真机确认。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

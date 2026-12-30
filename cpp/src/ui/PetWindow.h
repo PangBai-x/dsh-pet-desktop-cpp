@@ -436,6 +436,8 @@ private:
     CharacterClip pickClip(const QList<CharacterClip> &clips,
                            const QString &excludeName) const;
     QPoint bubbleAnchorGlobal() const;
+    /// 窗口移动/拖拽后同步气泡锚点与位置（否则气泡停在旧锚点）。
+    void syncBubbleAnchor();
     SpeechBubble *ensureBubble();
     void dismissBubble();
     // 普通拖拽 8ms 合帧（R68 D2，旧版 `_schedule_drag_move` / `_consume_drag_move` /
