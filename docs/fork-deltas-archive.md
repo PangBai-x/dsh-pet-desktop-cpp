@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 425 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 426 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -438,6 +438,7 @@
 | R88 / 12-30 · 配置写盘竞态根治 | 2026-12-30 | R88 外部配置变更不再回写，根治「拒绝访问」弹窗（4.5.15） | — |
 | R89 / 12-30 · 气泡方案收敛与角色绑定 | 2026-12-30 | R89 自言自语气泡方案收敛为暖黄/柔蓝 + 跟随角色主题（4.5.16） | — |
 | R90 / 12-30 · 拖动时气泡不跟随修复 | 2026-12-30 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 12-31 · 整体排查（4.5.17 / 迁出 Python 后）——口径核对与交付证据遗留登记 | 2026-12-31 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3594,6 +3595,13 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **测试**：`test_core` 新增 `bubbleFollowsPetWindowDrag`（窗口移动后断言气泡位移 == 帧原点位移）；版本 `4.5.17`（`cpp/CMakeLists.txt`、`packaging/dsh-pet.iss`、`test_core` 请求头断言、本地 `python/pet/__init__.py`）；`AGENTS.md` / `cpp/README.md` 快照同步 M4-T159。
 - **验证**：全量 Release 构建通过；`verify_all.py` 12 套 / 27 任务 **317 passed / 0 failed / 4 skipped**；部署目录真实平台 `--self-test` **112 PASS / OK**；`scripts/ledger_index.py --check` 一致。未打包、未发 Release。
 - **遗留（如实登记）**：点击后再拖动时气泡跟随的实际观感待用户真机确认。
+
+**R90 / 2026-12-31 追加：整体排查（4.5.17 / 迁出 Python 后）——口径核对与交付证据遗留登记**。用户口径「整体检查项目看有没有不对照和残留」。
+
+- **核对通过**：两仓工作树干净（主仓 `f3fb527` / 桌宠 `e7c4d478`）；版本 `cpp/CMakeLists.txt` = `packaging/dsh-pet.iss` = 本地 `python/pet/__init__.py` = **4.5.17**；快照 7517 passed / 15 skipped（收集 7532，历史 Python 基线，R87 后代码仅存本地 `python/`、不入仓 CI）、C++ `verify_all.py` 12 套 **317 passed / 0 failed / 4 skipped** + 部署目录真实平台自检 **112 PASS**；台账 `ledger_index.py --check` 一致（90 轮 / 425 段）；175 份 PR 报告全部登记 `docs/INDEX.md`；docs 330 份 / 17MB（17,539,652 B）/ `INDEX.md` 277,494 B ≈ 271KB 与 AGENTS 阅读纪律一致；两仓 Markdown 相对链接 0 失效、`git diff --check` 干净。README 中在 `python/` 目录下执行的 `pip install -r requirements.txt` 正确指向该目录内的依赖清单，不算残留。
+- **主仓修正**：`docs/Linux部署教程.txt` 插件安装直链 `v0.3.0` → `v0.3.1`（v0.3.0 Release/tag 已撤回删除、链接失效）；本仓无产品代码改动。
+- **本仓纪律口径校准**：R87 把 `pyproject.toml` 迁进本地 `python/` 后，仓根直接 `ruff check .` 无配置会报 43 错，`ruff check --config python/pyproject.toml .` 全净；`AGENTS.md`「推送前必过三道本地门」补明该命令。旧版 Python 守门测试 `python/tests/test_pr_report_discipline.py` 仍按迁移前相对路径找仓根 `docs/`，在 `python/` 下跑 5 failed / 2 skipped——旧版 Python 已不作仓 CI 验证项（见上段快照），未改测试代码。
+- **遗留关闭**：用户裁定补录——新建 `docs/PR-REPORT-CPP-4.5.5-4.5.17-2026-12-31.md`（已登记 `docs/INDEX.md`），14 笔提交合并三份证据：逐文件 numstat（实现 480 / 测试 402 / 文档 76 文件次，958 文件次、+6282 / −310706 行，含 R87 迁出旧 Python 733 文件）、性能实测（`verify_all.py --skip-build` 17.3s / 317 passed / 4 skipped / 112 PASS、4.5.5 复打 121,041,504 B、清理约 4.1 GB）、实机记录（12 套 QtTest 315–338 passed / 4 skipped + 112 PASS；真机肉眼验收项与未打包未发 Release 如实注明）。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

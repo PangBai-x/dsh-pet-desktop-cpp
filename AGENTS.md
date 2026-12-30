@@ -199,7 +199,7 @@ after — timers/threads/hotkeys/precaches stay off). Gating tests:
 
 CI 反复红的代价极高（每轮 5-10 分钟 + 诊断烧调用额度）。硬性规矩：
 
-- **推送前必过三道本地门**：ruff、全量 pytest（旧版 Python 在 `python/` 下经 `scripts/run_full_suite.py`）、受影响时序测试族的高负载
+- **推送前必过三道本地门**：ruff（R87 起规则配置随旧版 Python 迁至 `python/pyproject.toml`，从仓根跑须用 `python -m ruff check --config python/pyproject.toml .`，直接 `ruff check .` 会因无配置报 40+ 错）、全量 pytest（旧版 Python 在 `python/` 下经 `scripts/run_full_suite.py`）、受影响时序测试族的高负载
   复跑（本地 CPU 打满跑 3 遍）；C++ 主线提交前跑 `python cpp/scripts/verify_all.py`（构建 + 12 套 QtTest + 自检）。缝合/脚本化改动后必须重跑 ruff——
   重复定义/残留 import 这类一眼问题不许交给 CI 去发现。
 - **写时序测试 = CI 优先纪律**：新测试涉及真实线程/Qt 事件循环时，一律
