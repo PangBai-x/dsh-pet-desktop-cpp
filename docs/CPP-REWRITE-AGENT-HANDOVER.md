@@ -14,8 +14,8 @@
 1. **本仓独立，改桌宠只提交本仓**：
    - 桌宠仓 `F:/code/鲸鱼娘/vendor/dsh-pet-indesktop`（`PangBai-x/dsh-pet-desktop-cpp`）= 桌宠源码与全部桌宠文档，**C++ 重构工程在 `cpp/`**。
    - **改桌宠只提交本仓（`git add -A && git commit` 本仓）；不要动主仓 `F:/code/鲸鱼娘`（插件仓 `dsh-pet-suite`）任何文件**——自 2027-01-01 起主仓已不含桌宠代码 / 文档，只在 README 留一行指向本仓；**不要再往主仓同步 `AGENTS.md` / `docs/DEVELOPMENT.md` / `docs/pet-suite-changes.md`**。
-   - 推送只推 `main`，**绝不推标签**（桌宠本地带 20 个上游 `v*` 标签，推上去会触发三端自动构建发布）。
-2. **只重构桌宠，插件不动**；旧 Python 版自 R87 起已移出 git，仅在本地 `python/` 保留（gitignored，仅作对照），等 C++ 版验收通过后由用户决定何时清除。C++ 数据目录 `%APPDATA%\dsh-pet-cpp`（与旧版隔离），配置文件 `cpp-config.json`。
+   - 推送只推 `main`，**绝不推标签**：桌宠本地带 20 个标签（18 个上游 `v*` + `assets-v1` / `desktop-pet`，远端只有 `assets-v1`）；本仓目前没有按 tag 自动构建的工作流（C++ CI 仅手动触发），发版走「显式建 tag + Release」。
+2. **只重构桌宠，插件不动**；旧 Python 版自 R87 起已移出 git，仅在本地 `python/` 保留（gitignored，仅作对照），等 C++ 版验收通过后由用户决定何时清除。C++ 数据目录 `%APPDATA%\dsh-pet-desktop-cpp`（4.5.1 起硬改名，不读旧版目录），配置文件 `cpp-config.json`。
 3. **开工前必读**：`cpp/README.md`（桌宠仓）（现状、目录、路线图、已知限制、约束）与本文 §5 纪律。
 4. 用户口径一直是「继续」：按 `cpp/README.md` 路线图逐里程碑推进；**每完成一个里程碑要能独立双击试玩**。
 

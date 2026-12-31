@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 429 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 430 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -442,6 +442,7 @@
 | R90 / 12-31 · 整体排查（4.5.17 后第二轮）——CI 产物通配符、Hermes 桥默认路径与 Python 迁出后的文档口径 | 2026-12-31 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 整体排查（续）——docs 计数校准（332 份 / 273KB） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 改桌宠不再连带插件仓——本仓补「只提交本仓」纪律、清除交接文档跨仓同步指示 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-01 · 整体排查（续）——交接文档两处旧口径 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3624,6 +3625,11 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **本仓补纪律（防其他 Agent 误跟）**：`AGENTS.md` ① Change discipline 新增 **Single-repo commits (2027-01-01)**（只提交本仓，不改 / 不提交插件仓 `dsh-pet-suite`）；② 台账规则段写明插件改动不追加本台账、本仓自包含、改桌宠只提交本仓。`docs/CPP-REWRITE-AGENT-HANDOVER.md` 去掉跨仓同步指示：§0.1 改为「本仓独立，改桌宠只提交本仓；不要往主仓同步 AGENTS.md / DEVELOPMENT.md / pet-suite-changes.md」，删掉指向主仓设计稿 / AGENTS 的 `../../../` 链接（桌宠仓独立时是死链），M3a / T0-4 历史段标注「分仓前流程，现已不适用」，§5.1 路径改 `docs/SETTINGS-CHANGE-GATES.md` 且读插件协议标只读，§5.3 去掉「主仓侧只追加 pet-suite-changes.md」，§5.5 grep 规则改本仓 `docs/`（332 份），另同步 §0.2 旧 Python 现状（R87 已移出 git，仅本地 `python/`）。
 - **状态**：桌宠仓本轮一并提交上一轮遗留的 docs 计数校准（332 份 / 273KB）；主仓零改动（仍 `7b0b48d`、工作树干净）。
 - **验证**：`python scripts/ledger_index.py --check` 一致；本仓改动 Markdown 相对链接 0 失效；ruff 净；`git diff --check` 干净。
+**R90 / 2027-01-01 追加：整体排查（续）——交接文档两处旧口径**。用户口径「整体检查看有没有不对照和残留」。
+
+- **修正 2 处（`docs/CPP-REWRITE-AGENT-HANDOVER.md` §0.1，上一笔改写时沿用的旧句）**：① 「桌宠本地带 20 个上游 `v*` 标签，推上去会触发三端自动构建发布」——实为 20 个标签里 18 个是上游 `v*`（另 `assets-v1` / `desktop-pet`，远端只有 `assets-v1`），且本仓自 R87 起没有任何按 tag 触发的工作流（C++ CI 仅手动触发）；改为与 `UPSTREAM.md` 一致的说法，「不推标签」纪律不变。② 「C++ 数据目录 `%APPDATA%\dsh-pet-cpp`」是 4.5.1 硬改名前的旧目录，改为 `%APPDATA%\dsh-pet-desktop-cpp`（不读旧版目录）。
+- **核对通过**：工作树起点干净（本仓 `8c03e634`）；版本 4.5.17 三处一致；`verify_all.py --skip-build` 12 套 **317 passed / 4 skipped** + 自检 **112 PASS**；ruff（`--config python/pyproject.toml`）净；docs 332 份 / `INDEX.md` 279 KB 与 AGENTS 阅读纪律一致；当前文档相对链接 0 失效，`../../../` 跨仓链接已清零；跟踪文件敏感值 0 命中。
+- **未改、如实登记**：CMake 目标名 `whale_pet_cpp`、Win32 热键窗口类 `WhalePetCppHotkeyWindow`、macOS 包标识 `cn.whalepet.cpp`、`.desktop` 的 `Comment` 仍含旧名（同上一轮，是否统一待用户裁定）。产品代码零改动，未打包、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
