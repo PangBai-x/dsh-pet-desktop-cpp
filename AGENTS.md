@@ -159,6 +159,10 @@ after — timers/threads/hotkeys/precaches stay off). Gating tests:
 
 ## Change discipline
 
+- **Single-repo commits (2027-01-01)**: commit only to this repo. Never modify
+  or commit the sibling plugin repo (`dsh-pet-suite`, workspace root
+  `F:/code/鲸鱼娘`) as part of a pet change — the plugin repo no longer tracks
+  any pet code or docs and carries only a one-line pointer to this repo.
 - Preserve user changes in a dirty worktree and keep generated build output out
   of commits.
 - Fix behavior test-first at a public seam. For Qt regressions, use real
@@ -245,8 +249,11 @@ permission rather than treating errno 1 as a product failure.
   the repo root to regenerate the index and timeline (`--check` verifies).
   Never hand-edit either generated block. The archive also holds the full
   project history up to 2026-12-17, including plugin-side entries of that
-  period; **plugin / workspace-doc changes after 2026-12-17 live in the sibling
-  `dsh-pet-suite` repo (`docs/pet-suite-changes.md`) and are not appended here**.
+  period; **plugin changes after 2026-12-17 are not appended here. This repo is
+  self-contained: every pet change is committed only to this repo — do not
+  edit, sync or commit anything in the sibling `dsh-pet-suite` (plugin) repo
+  when working on the pet; it tracks no pet files and only carries a one-line
+  pointer to this repo in its README.**
 - **Status snapshot** (update this line in place when the fork changes; do not
   grow a changelog here): version `v4.5.17` (`cpp/CMakeLists.txt` / local
   `python/pet/__init__.py` `__version__`);
@@ -280,8 +287,8 @@ permission rather than treating errno 1 as a product failure.
   verification + self-test) and verify on real hardware the rename (app / shortcuts /
   installer / data dir / credentials) plus the recent 4.4.78–4.5.17 behavior set;
   per-version notes live in the archive (R72–R90);
-- **Full-suite runbook** (moved here from the sibling `dsh-pet-suite` repo's
-  `DEVELOPMENT.md` on 2026-12-17; the launcher wraps this standard command;
+- **Full-suite runbook** (moved here on 2026-12-17; the launcher wraps this
+  standard command;
   the legacy Python suite now lives under the local, gitignored `python/`
   directory, so these commands run with `python/` as the working directory;
   C++ mainline verification is `python cpp/scripts/verify_all.py` from the repo root):
@@ -366,9 +373,9 @@ exact breakpoint there; see `docs/agents/handoff.md`.
 
 ## Context pointers
 
-> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 331 份文件（17MB，绝大多数是上游编年史
+> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 332 份文件（17MB，绝大多数是上游编年史
 > （PR 报告 / RELEASE 说明 / 截图），**不在自动注入链，但整读会很贵**——遵守三条：
-> ① `docs/INDEX.md`（约 271KB）只当检索目录用：`grep -n` 定位条目后只读目标文件，**不整读**；
+> ① `docs/INDEX.md`（约 273KB）只当检索目录用：`grep -n` 定位条目后只读目标文件，**不整读**；
 > ② 指向 `PR-REPORT-*` / `RELEASE-*` / `ISSUE-*` 的「when changing」条目：只读**结论段或
 > 目标小节**（`grep -n` 找到再 `Read offset/limit`），不整读；历史报告描述的是上游当时的
 > 决策与事实，**fork 现状以本仓 `docs/fork-deltas.md`（台账目录）为准，冲突时台账优先**；

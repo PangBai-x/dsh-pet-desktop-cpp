@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 427 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 429 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -440,6 +440,8 @@
 | R90 / 12-30 · 拖动时气泡不跟随修复 | 2026-12-30 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 12-31 · 整体排查（4.5.17 / 迁出 Python 后）——口径核对与交付证据遗留登记 | 2026-12-31 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 12-31 · 整体排查（4.5.17 后第二轮）——CI 产物通配符、Hermes 桥默认路径与 Python 迁出后的文档口径 | 2026-12-31 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-01 · 整体排查（续）——docs 计数校准（332 份 / 273KB） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-01 · 改桌宠不再连带插件仓——本仓补「只提交本仓」纪律、清除交接文档跨仓同步指示 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3607,8 +3609,21 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 
 - **修正 2 处运行行为**（交付证据见 `docs/PR-REPORT-AUDIT-INTEGRATIONS-CI-FOLLOWUP-2026-12-31.md`，已登记 `docs/INDEX.md`；产品版本不 bump）：① `.github/workflows/cpp-build-platforms.yml` 的 artifact 名与 4 条上传通配符仍是改名前的 `whale-pet-cpp-*`，而 `package_posix.py` 产出 `dsh-pet-desktop-cpp-*`，叠加 `if-no-files-found: error` → 手动触发必在上传步失败；改新名，头注释更正为「仅手动触发、本仓已无按 tag 自动构建的工作流」。② `integrations/hermes-pet-bridge` 默认事件文件仍写旧 Python 版目录 `dsh-pet-standalone-webm-chat`（该目录自 4.4.82 起与上游 v4.4.0 逐字节一致，从未随 4.5.1 硬改名跟进）→ 改为 C++ 桌宠数据目录（Windows `%APPDATA%\dsh-pet-desktop-cpp\agent-events\hermes.jsonl`；其它平台对齐 `QStandardPaths::AppDataLocation`：org `PangBai-x` / app `dsh-pet-desktop-cpp`，尊重 `XDG_DATA_HOME`），README 安装步骤同步（配置文件为 `cpp-config.json`），插件自身版本 1.2.1 → 1.2.2。`integrations/dsh-pet-bridge` 的桥目录 `%APPDATA%/dsh-pet-bridge` 与 C++ 一致、`"license": "MIT"` 属上游原文件，均不改。
 - **文档口径（Python 迁出后）**：`UPSTREAM.md`「三条 `build-*.yml` 见 tag 自动构建」自 R87 起不成立 → 更正；版本同步说明改为仓库内以 `cpp/CMakeLists.txt` 为准、`python/pet/__init__.py` 仅本地。`README.md`「开发者与贡献」「打包发布」两节补「沿用旧版 Python 工程」标注并指向 `cpp/scripts/verify_all.py` 与打包脚本。`AGENTS.md` 阅读纪律 docs 计数 330 → 331，两个 Agent skills 条目注明其文件指针指向本地 `python/`。`cpp/README.md`：自检 91 → 112 项、单测「六个可执行」→ 十二个（合计 317 passed / 4 skipped，各套数字标注为落地当时值）、主套函数数 183 → 187、数据目录标题去掉「并存期」、打包门禁「99 PASS」→ 要求 exit 0 / 当前 112 PASS、安装包体积补 R78 复打 115.5 MB、目录结构树补 6 个测试文件 / 3 个脚本 / 2 个打包文件并注明 `src/` 只列早期骨架（348 个 .cpp/.h 以 CMakeLists 为准）、`LegacyConfigImport` 说明改为 4.5.2 后的归一化工具、约束段补 `integrations/` 与 `resources/`。`docs/CPP-REWRITE-AGENT-HANDOVER.md`：头部「桌宠 4.4.96 / C++ 0.11.0」→ 4.5.17、「每次改动后必跑」由仓根 pytest / ruff 改为 `cpp/scripts/verify_all.py` + `--config python/pyproject.toml`、4 处 `whale-pet-cpp.exe` 命令改新产物名、版本同步与版权两行、docs 计数。`.gitignore` 关于 presentmon / 旧打包门脚本的两段说明改写为现状（presentmon 已随 D52 删除、旧脚本已迁本地 `python/`、`rapidocr_models` 为 C++ OCR 随包权重）。
-- **核对通过**：两仓工作树干净（主仓 `38c3f72` / 桌宠 `6b5fd868`）；版本 `cpp/CMakeLists.txt` = `packaging/dsh-pet.iss` = **4.5.17**；`verify_all.py` 12 套 / 27 任务 **317 passed / 0 failed / 4 skipped** + 自检 **112 PASS**（build 8.7s / tests 25.4s / self-test 1.0s；改动后 `--skip-build` 复跑同结果）；ruff（`--config python/pyproject.toml`）全净；176 份 PR 报告全部登记 `docs/INDEX.md`；docs 实测 331 份 / 16.7MB / `INDEX.md` 278 KB；远端标签仅 `assets-v1`（本地另存 18 个上游 `v*` 与 `desktop-pet`，不推送）；当前文档相对链接 0 失效。
+- **核对通过**：两仓工作树干净（主仓 `38c3f72` / 桌宠 `6b5fd868`）；版本 `cpp/CMakeLists.txt` = `packaging/dsh-pet.iss` = **4.5.17**；`verify_all.py` 12 套 / 27 任务 **317 passed / 0 failed / 4 skipped** + 自检 **112 PASS**（build 8.7s / tests 25.4s / self-test 1.0s；改动后 `--skip-build` 复跑同结果）；ruff（`--config python/pyproject.toml`）全净；177 份 PR 报告全部登记 `docs/INDEX.md`；docs 实测 331 份 / 16.7MB / `INDEX.md` 278 KB；远端标签仅 `assets-v1`（本地另存 18 个上游 `v*` 与 `desktop-pet`，不推送）；当前文档相对链接 0 失效。
 - **未改、如实登记**：CMake 工程 / 目标名 `whale_pet_cpp`、Win32 热键窗口类 `WhalePetCppHotkeyWindow`、macOS 包标识 `cn.whalepet.cpp`、`.desktop` 的 `Comment=Whale Pet C++ (Qt 6)` 仍含旧名——不影响产物名与行为，是否统一待用户裁定；`THIRD_PARTY_NOTICES.md` 第 3/5/6/8 节仍按旧 Python 打包口径描述（多列不漏列）。未打包、未发 Release。
+
+**R90 / 2027-01-01 追加：整体排查（续）——docs 计数校准（332 份 / 273KB）**。用户口径「整体检查，看有没有不对照和残留」。
+
+- **计数校准**：上一轮（2026-12-31 23:58）排查时把阅读纪律写成「约 331 份文件 / INDEX 约 271KB」，但同轮新增并登记的 `PR-REPORT-AUDIT-INTEGRATIONS-CI-FOLLOWUP-2026-12-31.md` 使 `docs/` 实测为 **332 份文件 / 17,569,457 B（17MB）/ `INDEX.md` 279,052 B ≈ 273KB**。桌宠 `AGENTS.md` 阅读纪律两处数字同步（331 → 332、271KB → 273KB），主仓 `AGENTS.md` 的 vendor docs 数同步 331 → 332。
+- **核对通过**：两仓工作树起点干净（主仓 `85c6216` / 桌宠 `9bc16a7b`）；版本 `cpp/CMakeLists.txt` = `packaging/dsh-pet.iss` = 本地 `python/pet/__init__.py` = **4.5.17**（未打包，最近本地包 4.5.5 121,041,504 B）；`verify_all.py` 12 套 317 passed / 4 skipped + 自检 112 PASS；台账 `--check` 90 轮 / 427 段；177 份 PR 报告全部登记 `docs/INDEX.md`；插件 0.3.1（Node 26 复跑 **692/692**）；两仓 current 文档里的旧路径 / 旧数据目录 / `whale-pet-cpp` / `pet/__init__.py` 口径已由上轮 9bc16a7b 校准，剩余均带「旧版 Python 发行物」「历史」标注或有意的历史清单（`whale_pet_cpp` 目标名、热键窗口类名等已登记未改项）；两仓 Markdown 相对链接 0 失效、`git diff --check` 干净。
+- 产品代码零改动。
+
+**R90 / 2027-01-01 追加：改桌宠不再连带插件仓——本仓补「只提交本仓」纪律、清除交接文档跨仓同步指示**。用户口径「以后改动桌宠不会连带改动插件仓的东西了吧，其他agent也能遵守吧」。
+
+- **机制核对**：主仓 `.gitignore` 含 `vendor/` 且 `git ls-files vendor` 为 0——桌宠仓任何提交都不会出现在主仓 `git status` / diff / commit；主仓 `7b0b48d` 已清掉桌宠代码与文档引用（仅在 README 留一行配套指向），不再有「改桌宠」纪律。
+- **本仓补纪律（防其他 Agent 误跟）**：`AGENTS.md` ① Change discipline 新增 **Single-repo commits (2027-01-01)**（只提交本仓，不改 / 不提交插件仓 `dsh-pet-suite`）；② 台账规则段写明插件改动不追加本台账、本仓自包含、改桌宠只提交本仓。`docs/CPP-REWRITE-AGENT-HANDOVER.md` 去掉跨仓同步指示：§0.1 改为「本仓独立，改桌宠只提交本仓；不要往主仓同步 AGENTS.md / DEVELOPMENT.md / pet-suite-changes.md」，删掉指向主仓设计稿 / AGENTS 的 `../../../` 链接（桌宠仓独立时是死链），M3a / T0-4 历史段标注「分仓前流程，现已不适用」，§5.1 路径改 `docs/SETTINGS-CHANGE-GATES.md` 且读插件协议标只读，§5.3 去掉「主仓侧只追加 pet-suite-changes.md」，§5.5 grep 规则改本仓 `docs/`（332 份），另同步 §0.2 旧 Python 现状（R87 已移出 git，仅本地 `python/`）。
+- **状态**：桌宠仓本轮一并提交上一轮遗留的 docs 计数校准（332 份 / 273KB）；主仓零改动（仍 `7b0b48d`、工作树干净）。
+- **验证**：`python scripts/ledger_index.py --check` 一致；本仓改动 Markdown 相对链接 0 失效；ruff 净；`git diff --check` 干净。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

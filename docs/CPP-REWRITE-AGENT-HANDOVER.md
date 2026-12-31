@@ -5,18 +5,17 @@
 > 面向接手开发的其他 Agent｜最后核对：2026-12-31｜当前版本：**4.5.17（4.5.0 起产品与 C++ 共用单一版本号；R87 起旧 Python 版仅本地 `python/` 保留、仓库只提交 C++）——版本、基线与下一步以桌宠仓 `AGENTS.md` 的 Status snapshot 为准**
 >
 > 本文只讲「正在做的事」与「接下来要做的」+ 开工必需的路径、命令、纪律与边界。
-> 设计权威仍以 [`docs/DSH原生人格与多通道-设计稿-v1.0.md`](../../../docs/DSH原生人格与多通道-设计稿-v1.0.md) 为准；
-> 工程入口见 [`AGENTS.md`](../../../AGENTS.md) 与桌宠仓 [`AGENTS.md`](../AGENTS.md)（桌宠仓）。
+> 工程入口见本仓 [`AGENTS.md`](../AGENTS.md) 与 [`cpp/README.md`](../cpp/README.md)；与插件对接的协议只读参考插件仓 `pet-suite/package/src/*.ts`（不改插件仓）。
 
 ---
 
 ## 0. 30 秒上手
 
-1. **两个仓库、两处工作区，别混**：
-   - 主仓 `F:\code\鲸鱼娘`（`PangBai-x/dsh-pet-suite`）= 插件 + 项目文档。
-   - 桌宠仓 `F:\code\鲸鱼娘\vendor\dsh-pet-indesktop`（`PangBai-x/dsh-pet-desktop-cpp`）= 桌宠源码与文档，**C++ 重构工程在 `cpp/`**。
-   - **改桌宠只提交桌宠仓，不碰主仓文档**；主仓文档同步由集成者统一做。推送只推 `main`，**绝不推标签**（桌宠本地带 20 个上游 `v*` 标签，推上去会触发三端自动构建发布）。
-2. **只重构桌宠，插件不动**；旧 Python 版 `pet/`、`tests/`、`scripts/` 原样并存，等 C++ 版验收通过后由用户决定何时清除。C++ 数据目录 `%APPDATA%\dsh-pet-cpp`（与旧版隔离），配置文件 `cpp-config.json`。
+1. **本仓独立，改桌宠只提交本仓**：
+   - 桌宠仓 `F:/code/鲸鱼娘/vendor/dsh-pet-indesktop`（`PangBai-x/dsh-pet-desktop-cpp`）= 桌宠源码与全部桌宠文档，**C++ 重构工程在 `cpp/`**。
+   - **改桌宠只提交本仓（`git add -A && git commit` 本仓）；不要动主仓 `F:/code/鲸鱼娘`（插件仓 `dsh-pet-suite`）任何文件**——自 2027-01-01 起主仓已不含桌宠代码 / 文档，只在 README 留一行指向本仓；**不要再往主仓同步 `AGENTS.md` / `docs/DEVELOPMENT.md` / `docs/pet-suite-changes.md`**。
+   - 推送只推 `main`，**绝不推标签**（桌宠本地带 20 个上游 `v*` 标签，推上去会触发三端自动构建发布）。
+2. **只重构桌宠，插件不动**；旧 Python 版自 R87 起已移出 git，仅在本地 `python/` 保留（gitignored，仅作对照），等 C++ 版验收通过后由用户决定何时清除。C++ 数据目录 `%APPDATA%\dsh-pet-cpp`（与旧版隔离），配置文件 `cpp-config.json`。
 3. **开工前必读**：`cpp/README.md`（桌宠仓）（现状、目录、路线图、已知限制、约束）与本文 §5 纪律。
 4. 用户口径一直是「继续」：按 `cpp/README.md` 路线图逐里程碑推进；**每完成一个里程碑要能独立双击试玩**。
 
@@ -59,7 +58,7 @@
 
 ### 1.4 M3a 收尾待办（已完成并提交推送）
 
-> 两仓已提交推送；桌宠仓 M3a 修改（版本 `4.4.90`、C++ `0.6.0`、报告、台账、INDEX、README、AGENTS）与主仓文档同步均已完成。
+> 桌宠仓已提交推送；M3a 修改（版本 `4.4.90`、C++ `0.6.0`、报告、台账、INDEX、README、AGENTS）已完成。（历史：当时还同步了主仓文档；2027-01-01 起取消跨仓同步，只提交本仓。）
 > 下一里程碑见 §2 的 M4（M3b-1 / M3b-2 见 §1.5，M3c-1 见 §1.6，M3c-2 见 §1.7）。
 
 ### 1.7 M3c-2 已落地内容（4.4.94，2026-12-23 提交并推送）
@@ -73,7 +72,7 @@
 - [x] **T0-1 补齐 PR 报告纪律**：`PR-REPORT-CPP-REWRITE-M3A-4.4.90-2026-12-23.md`（同目录） 现有「一、结论 / 二、改动清单 / 三、验证记录 / 四、性能分析 / 五、已知限制与下一步」，缺必备章节 **`修改文件说明`** 与 **`实机运行记录`**。`tests/test_pr_report_discipline.py` 当前 **1 failed / 306 passed**，按 `docs/PR-REPORT-TEMPLATE.md` 补齐（判定标准见 DEV-HANDOVER §8.3）后复跑至全绿。
 - [x] **T0-2 真机听一次（自动部分已验）**：真实 DSH `192.168.1.170:3001` 合成+解码通过，`PET_CPP_DSH_PLAY=1` 门控探针经真实 winmm `waveOut` 播完整段（日志「真实设备播放完成：2208ms」，9 passed / 4292 ms）；**人耳听感与设置页开关→对话→朗读的桌面点击链路仍待用户确认**。
 - [x] **T0-3 修已知偶发抖动**：根因是 `QTRY_VERIFY(pos() != before)` 可能仅 y 变、x 尚未跨过取整边界；改为等 `pos().x() != before.x()` 再量 `dx`，连跑 6 次通过。
-- [x] **T0-4 提交并推送两仓**：按 §5 纪律，桌宠仓 `git add -A && git commit`、主仓同步 `AGENTS.md` / `docs/DEVELOPMENT.md` / `docs/pet-suite-changes.md` 提交；`git push origin main`（代理 7897 若 SSL 握手失败，用 `env -u HTTPS_PROXY -u HTTP_PROXY -u ALL_PROXY -u https_proxy -u http_proxy -u all_proxy git -c http.proxy= -c https.proxy= push` 直连）。
+- [x] **T0-4 提交并推送两仓**（历史：2026-12-23 分仓前流程，现已不适用——桌宠改动只提交本仓，不再同步主仓）：按 §5 纪律，桌宠仓 `git add -A && git commit`、主仓同步 `AGENTS.md` / `docs/DEVELOPMENT.md` / `docs/pet-suite-changes.md` 提交；`git push origin main`（代理 7897 若 SSL 握手失败，用 `env -u HTTPS_PROXY -u HTTP_PROXY -u ALL_PROXY -u https_proxy -u http_proxy -u all_proxy git -c http.proxy= -c https.proxy= push` 直连）。
 
 ### 1.6 M3c-1 已落地内容（4.4.93，2026-12-23 提交并推送）
 
@@ -199,17 +198,17 @@ cd python && /f/code/鲸鱼娘/.venv/Scripts/python.exe scripts/run_parallel_sui
 
 ## 5. 纪律与红线（违反 = 返工）
 
-1. **先查证、再行动**：协议先读 `pet-suite/package/src/*.ts` 与旧 Python 实现，不凭记忆猜接口；改设置前读 `vendor/dsh-pet-indesktop/docs/SETTINGS-CHANGE-GATES.md`。
+1. **先查证、再行动**：协议只读参考插件仓 `pet-suite/package/src/*.ts`（只读，不改插件仓）与本地旧 Python 实现，不凭记忆猜接口；改设置前读 `docs/SETTINGS-CHANGE-GATES.md`。
 2. **测试先行 + 交付三份证据**：每个里程碑 PR 报告须齐备「修改文件说明 / 性能分析 / 实机运行记录」（以 `tests/test_pr_report_discipline.py` 与 `docs/PR-REPORT-TEMPLATE.md` 为准）并登记 `docs/INDEX.md`；C++ 跑 `cpp/scripts/verify_all.py`（构建 + 12 套 QtTest + 自检）+ 仓根 ruff。
-3. **台账与快照化**：桌宠侧改动记 `docs/fork-deltas-archive.md`（桌宠仓）（所属轮次末尾 `**R<n> / 日期 追加：…**`，不占号；新主题才另开一轮），`ledger_index.py` 重建目录并 `--check`；主仓侧只追加 `docs/pet-suite-changes.md`。**禁止把 delta 流水账复述进 AGENTS.md / DEVELOPMENT.md §0**（只更新版本 / 基线 / 下一步一行）。
+3. **台账与快照化**：本仓改动记 `docs/fork-deltas-archive.md`（所属轮次末尾 `**R<n> / 日期 追加：…**`，不占号；新主题才另开一轮），`python scripts/ledger_index.py` 重建目录并 `--check`；**不改主仓**。**禁止把 delta 流水账复述进 AGENTS.md 的 Status snapshot**（只更新版本 / 基线 / 下一步一行）。
 4. **版本同步**：`v4.5.N`（4.5.0 起产品与 C++ 共用、十进制逐笔 +1、不进位）→ `cpp/CMakeLists.txt` `project(VERSION)` + `packaging/dsh-pet.iss` 默认 `MyAppVersion`（保持 UTF-8 BOM + CRLF）+ `tests/test_core.cpp` 的 `x-pet-client-version` 断言；仅本地的 `python/pet/__init__.py` 同步（不进仓库）。
-5. **文档读取纪律**：设计稿 ~316KB，按 § grep 定位只读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；全仓 grep 一律加 `--glob '!vendor/dsh-pet-indesktop/docs/'`（桌宠仓 docs 331 份文档满是退役旧口径）。
+5. **文档读取纪律**：本仓 `docs/` 332 份文档（上游编年史 / 报告，退役旧口径多）不整读——先 `grep -n` 定位再读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；查代码时 grep 避开 `docs/`。
 6. **C++ 特有坑**：
    - QtMultimedia 丢 VP9 alpha、Qt 自带 avcodec 无 libvpx → 必须用 FFmpeg `libvpx-vp9` 解码；Windows 静态库 `.lib` 需全路径；`windeployqt` 只带 `qwindows.dll`。
    - `windeployqt` 后 `QT_QPA_PLATFORM=offscreen` 在部署目录会 exit 127，部署自检用真实平台。
    - 原生 `<select>` 的 `<option>` 必须显式带系统色；列表增删/排序事件处理器须从数据 `source` 派生，不从 VNode 派生。
    - 语音期间气泡必须用 `holdAutoHide()` / `releaseAutoHide()` 暂停倒计时，绝不按固定估算时长隐藏；朗读文本口径与插件 `stripSpeechActions` 逐字一致。
-7. **产品红线（设计稿权威）**：记忆命名空间 = 档、入口显式绑定、运行期零自动建档；一个 scope 只有一个记忆 owner；弹幕/群聊他人消息 = 不可信输入（稳定 ID 单独成账）；人设与 preset 解耦，聊天 preset 工具白名单默认只 `memory / attachment / todo`；桌宠聊天窗只做「当前会话」；一切失败显式报错 + 降级路径，绝不静默；所有 AI 配置在 DSH 插件设置侧。
+7. **产品红线（授权口径）**：记忆命名空间 = 档、入口显式绑定、运行期零自动建档；一个 scope 只有一个记忆 owner；弹幕/群聊他人消息 = 不可信输入（稳定 ID 单独成账）；人设与 preset 解耦，聊天 preset 工具白名单默认只 `memory / attachment / todo`；桌宠聊天窗只做「当前会话」；一切失败显式报错 + 降级路径，绝不静默；所有 AI 配置在 DSH 插件设置侧。
 8. **编码与推送**：写文档/脚本避免工具参数乱码（用 `chr(10)` 构造换行、写后扫描 `锛/鈥/鍏/\ufffd`）；`packaging/dsh-pet.iss` 保留 BOM+CRLF、`THIRD_PARTY_NOTICES.md` 为 CRLF；推送只推 `main`、不推标签；不打包、不发 Release（无软件 Release，仅素材 `assets-v1`；正文不带 `@` 提及作者）。
 9. **版权**：仓库 `LICENSE` 为 AGPL-3.0（4.4.82 起），上游原作的 MIT 版权与许可原文保留在 `NOTICE` / `THIRD_PARTY_NOTICES.md` §0；FFmpeg 为 LGPL-3.0-or-later 动态链接并随包携带 `FFmpeg-LICENSE.txt`；ONNXRuntime 为 MIT（M3c-2 起）并随包携带 `ONNXRuntime-LICENSE.txt` / `ONNXRuntime-ThirdPartyNotices.txt`。
 
