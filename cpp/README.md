@@ -193,10 +193,10 @@
   （键名与旧 Python `config.json` 一致，便于最后切换导入；脏值回退默认/越界夹取）；
   M2b 起 `chat` / `chat.dsh` / `file_interpret` 也按旧版嵌套形状落盘。
 - **日志**：`<dataDir>/pet-cpp-<pid>.log`；单实例：`<dataDir>/instance.lock`。
-- `--self-test`：离屏自检 **91 项**（配置/行为字段、DSH 配置与旧端口迁移、SSE 帧/事件映射/历史投影/错误提取、文件解读拼装与图片附件限制、对话窗、语音文本清洗/切句、TTS 音频准入与失败归类、FFmpeg 解码 WAV→PCM、回复朗读器滴灌、语音通道未连接显式失败、快捷键文本口径/录制转换、语音输入 WAV/静音/状态机、本地 edge 令牌/SSML/默认配置/缓存键、农历查表（春节/闰六月/清明）、报时文本与台词、报时调度槽位与自定义时间点、节日命中排序/文案/提醒时间与槽位、每日一签确定性向量、主动播报默认配置、本地 OCR 模型目录/3 个模型文件/`probe` 加载与字符表 18710 项/阅读行与拼接/识屏提示词、素材索引与步幅、首帧解码/alpha、
+- `--self-test`：离屏自检 **112 项**（4.5.4 起，以 `verify_all.py` 实跑输出为准；下列为 M3c-2 落地时 91 项的基础清单，此后各里程碑续增）：配置/行为字段、DSH 配置与旧端口迁移、SSE 帧/事件映射/历史投影/错误提取、文件解读拼装与图片附件限制、对话窗、语音文本清洗/切句、TTS 音频准入与失败归类、FFmpeg 解码 WAV→PCM、回复朗读器滴灌、语音通道未连接显式失败、快捷键文本口径/录制转换、语音输入 WAV/静音/状态机、本地 edge 令牌/SSML/默认配置/缓存键、农历查表（春节/闰六月/清明）、报时文本与台词、报时调度槽位与自定义时间点、节日命中排序/文案/提醒时间与槽位、每日一签确定性向量、主动播报默认配置、本地 OCR 模型目录/3 个模型文件/`probe` 加载与字符表 18710 项/阅读行与拼接/识屏提示词、素材索引与步幅、首帧解码/alpha、
   窗口 flags/尺寸、气泡显示/暂停/恢复、物理初速/抛掷静止、移动可达界/量化/曲线进度、
   自言自语排程、托盘图标、日志），退出码 0/1。
-- 单元测试（Qt Test，六个可执行）：
+- 单元测试（Qt Test，十二个可执行；合计 **317 passed / 4 skipped**，以 `verify_all.py` 实跑为准——下列各套数字为落地当时值）：
   - `pet_cpp_tests`：**35 passed / 1 skipped**（含 init/cleanup；M2a：行为配置/移动/物理/主窗动作链/拖拽物理/设置页；
     DSH 协议/配置/假服务器端到端 SSE 与错误路径/对话窗/设置页 DSH 字段/图片附件/会话自愈/文件解读；
     另有 `PET_CPP_DSH_URL` 门控的真实 DSH 联调用例：默认跳过，设 `PET_CPP_DSH_SEND` 才真的发消息）。
@@ -209,7 +209,7 @@
   - `pet_cpp_m3c1_tests`（M3c-1 新增）：**13 passed / 0 skipped**（11 用例 + init/cleanup）——报时文本/六种节奏/槽位/自定义时间点与台词清洗/确定性洗牌向量/中英文与自定义台词、农历查表与 2026 全年 24 节气、46 项节日 id 快照/多命中排序/文案池/提醒时间 1..6 次与槽位、48 支签向量/档位概率/排除已抽/48 天一轮不重复/状态清洗/气泡与播报文本、配置默认与脏值夹取/ConfigStore 往返、设置页回读与抽签状态保留、假 HTTP 服务器 `claimProactive`、调度报时槽位去重/节日语音让位/启动补提醒不双播/手动入口、抽签提示与等待→揭签流程/当天锁定/跨天新签、主动唤醒慢/快轮询与退避封顶、真实 `VoiceChannel` + 假 TTS 服务器集成（报时念出、通道忙待播覆盖、主动唤醒消息经 `ReplySpeechReader` 受开关控制）。
   - `pet_cpp_m3c2_tests`（M3c-2 新增）：**11 passed / 0 skipped**——阅读行分组与行内排序/`joinInline` CJK 拼接/`renderText`、模型解析（3 文件/环境变量/自动探测/显式优先/缺件人话文案）、提示词构建、错误路径（缺模型/空图/异步拒绝）、`probe` 字符表 18710 项、真实整图 OCR（`tests/data/ocr_sample.png`：识别出「你好世界 鲸鱼娘 / 今天天气不错 Hello OCR」）、白图无文字、异步识别信号与并发拒绝、假 DSH 服务器 `pet-screen` 附件上传 + 消息 SSE 端到端。
 
-### 数据目录（并存期刻意与 Python 版隔离）
+### 数据目录（与旧 Python 版完全分开）
 
 - Windows：`%APPDATA%\dsh-pet-desktop-cpp`（旧 Python 版是 `%APPDATA%\dsh-pet-standalone`）
 - 其它平台：`QStandardPaths::AppDataLocation`（org `PangBai-x`、app `dsh-pet-desktop-cpp`）
@@ -317,7 +317,7 @@ python cpp/scripts/verify_all.py
 python cpp/scripts/verify_all.py --clean
 ```
 
-加速点：MSVC `/MP` 源文件级并行 + `pet_cpp_core` 预编译头（Qt/STL 头只解析一次）+ `cmake --build --parallel`（MSBuild 工程级并行），clean 全量构建由约 218s 降到约 78s；测试阶段把 `pet_cpp_tests`（183 个函数，整跑约 76–87s）按 `-functions` 轮转拆 16 组并行、其余 11 套同时跑（全套约 15s）；`--self-test` 约 1s（4.5.4 起自检复用单一主窗实例，2.4s → 0.93s）。可选参数 `--skip-build` / `--skip-selftest` / `--jobs N` / `--clean` / `--cmake <路径>`（或 `PET_CMAKE`；默认读 CMakeCache 的 `CMAKE_COMMAND`）。自检默认打印相邻检查之间 ≥100ms 的慢点与总耗时（`PET_SELFTEST_TIMING=0` 可关闭）。脚本自动解析 CMakeCache 中的 Qt `bin` 并设置 `QT_QPA_PLATFORM=offscreen`，无需手动配 PATH。
+加速点：MSVC `/MP` 源文件级并行 + `pet_cpp_core` 预编译头（Qt/STL 头只解析一次）+ `cmake --build --parallel`（MSBuild 工程级并行），clean 全量构建由约 218s 降到约 78s；测试阶段把 `pet_cpp_tests`（M3c 时期 183 个函数整跑约 76–87s；当前 187 个）按 `-functions` 轮转拆 16 组并行、其余 11 套同时跑（全套约 15s）；`--self-test` 约 1s（4.5.4 起自检复用单一主窗实例，2.4s → 0.93s）。可选参数 `--skip-build` / `--skip-selftest` / `--jobs N` / `--clean` / `--cmake <路径>`（或 `PET_CMAKE`；默认读 CMakeCache 的 `CMAKE_COMMAND`）。自检默认打印相邻检查之间 ≥100ms 的慢点与总耗时（`PET_SELFTEST_TIMING=0` 可关闭）。脚本自动解析 CMakeCache 中的 Qt `bin` 并设置 `QT_QPA_PLATFORM=offscreen`，无需手动配 PATH。
 
 部署（M4-T9-1 起推荐一条龙脚本 `python cpp/scripts/package_windows.py`，见下文「Windows 打包一条龙」；
 手动组装参考，部署目录约 **140.9 MB**，含 Qt6Network/Qt6WebSockets + 裁剪 FFmpeg + ONNXRuntime + OCR 模型 + 核心素材）：
@@ -347,9 +347,8 @@ Copy-Item F:\onnxruntime\extract\ThirdPartyNotices.txt build\deploy\ONNXRuntime-
 ```
 
 流程：windeployqt → 主程序 + FFmpeg 5 DLL + ONNXRuntime 2 DLL → 许可随包（FFmpeg / ONNXRuntime /
-`THIRD_PARTY_NOTICES.md`）→ 模型随包 + `SHA256SUMS` 生成并逐行复核 → 部署真实平台 `--self-test`（99 PASS
-门禁）→ ISCC 编译 `cpp/packaging/dsh-pet-desktop-cpp.iss`（版本从 CMake 读取经 `/DMyAppVersion` 注入）→
-`cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe`（实测 0.13.0 = **92.1 MB** 含素材与裁剪 FFmpeg，lzma2/max 约 45 s）。
+`THIRD_PARTY_NOTICES.md`）→ 模型随包 + `SHA256SUMS` 生成并逐行复核 → 部署真实平台 `--self-test`（要求 exit 0，当前 112 PASS）→ ISCC 编译 `cpp/packaging/dsh-pet-desktop-cpp.iss`（版本从 CMake 读取经 `/DMyAppVersion` 注入）→
+`cpp/build/package/dsh-pet-desktop-cpp-<ver>-setup.exe`（T9-2 实测 0.13.0 = **92.1 MB**；R78 复打的 4.5.5 为 **115.5 MB** / 121,041,504 B——含素材与裁剪 FFmpeg，lzma2/max 约 45 s）。
 安装包按用户安装（`{localappdata}\Programs\dsh-pet-desktop-cpp`，免管理员，AGPL License 页，`CloseApplications=no`
 ——RestartManager 查询在非交互/静默升级会卡死），与旧 Python 版目录互不覆盖。
 **素材随包**：`pet.catalog.CHARACTERS`（dafeiyu）的 videos 核心六类 + manifest + `assets/sounds/` + `icon.ico`
@@ -373,10 +372,10 @@ Copy-Item F:\onnxruntime\extract\ThirdPartyNotices.txt build\deploy\ONNXRuntime-
 
 ```
 cpp/
-├─ CMakeLists.txt          # 静态库 pet_cpp_core + 可执行 whale_pet_cpp + 6 个测试可执行
+├─ CMakeLists.txt          # 静态库 pet_cpp_core + 主程序（CMake 目标名沿用 whale_pet_cpp，产物 dsh-pet-desktop-cpp）+ 12 个测试可执行；源文件清单以本文件为准（src/ 共 348 个 .cpp/.h）
 ├─ src/
 │  ├─ main.cpp             # 参数解析、日志、单实例、--self-test、进入事件循环
-│  ├─ core/                # 与 UI 无关的基础设施（后续语音/DSH/OCR 服务也挂这里）
+│  ├─ core/                # 与 UI 无关的基础设施（下列只列早期骨架，完整清单见 CMakeLists.txt）
 │  │  ├─ Paths.*           # 数据目录 / 素材目录解析、平台描述
 │  │  ├─ Config.*          # Config 结构 + 容错 JSON 读写（cpp-config.json）
 │  │  ├─ Logging.*         # Qt 消息处理器 → 文件 + stderr
@@ -405,7 +404,8 @@ cpp/
 │  │  ├─ ProactiveScheduler.* # 主动播报调度：报时/节日 tick、每日一签流程、主动唤醒轮询与退避
 │  │  ├─ OcrService.*      # 本地 OCR：ONNXRuntime C++ 推理 + RapidOCR 前/后处理 + 阅读行/提示词 + 异步服务
 │  │  ├─ Movement.*        # 漫游可达界 / 朝向滞回 / 步幅量化 / 逐帧位移进度（纯函数）
-│  │  └─ LegacyConfigImport.* # 旧版 config.json 一次性导入（候选发现/键清单/容错导入，M4-T8）
+│  │  ├─ LegacyConfigImport.* # 配置 JSON 归一化（设置页导入/导出共用；旧版一次性导入已于 4.5.2 移除）
+│  │  └─ …                 # 其余 core/ 模块（AgentLink / Chime / Festival / OcrService / FunEntry / TickGovernor 等）
 │  ├─ platform/           # 平台层：公共头在此，实现按平台分目录（M4-T7，CMake 按平台选源）
 │  │  ├─ SoundPlayer.h    # 音效播放 API（win= winmm waveOut 4 路池；linux/macos= aplay/afplay 真实实现 T64）
 │  │  ├─ AudioOut.h       # 语音播放 API（win= winmm waveOut 独立设备；其余显式失败）
@@ -430,11 +430,21 @@ cpp/
    ├─ test_m3b.cpp         # Qt Test 单测（M3b-1：热键/语音输入/手动朗读/音量 + 真实 STT 门控用例）
    ├─ test_m3b2.cpp        # Qt Test 单测（M3b-2：本地 edge 兜底 + 真实 edge 门控用例）
    ├─ test_m3c1.cpp        # Qt Test 单测（M3c-1：报时/节日/每日一签/主动唤醒取件与调度）
-   └─ test_m3c2.cpp        # Qt Test 单测（M3c-2：本地 OCR/阅读行/模型解析/识屏 DSH 端到端）
+   ├─ test_m3c2.cpp        # Qt Test 单测（M3c-2：本地 OCR/阅读行/模型解析/识屏 DSH 端到端）
+   ├─ test_agent_link.cpp  # Qt Test 单测（Agent 联动：状态映射 / 桥目录与 custom_agents 清洗 / writer 折叠）
+   ├─ test_proactive.cpp   # Qt Test 单测（主动陪伴：白名单 / dHash / 关键词分类 / 限流与冷却预算）
+   ├─ test_todo.cpp        # Qt Test 单测（待办：字段归一 / once / daily 触发与跨日宽限）
+   ├─ test_uninstall.cpp   # Qt Test 单测（卸载清理：凭据引用 / keep 与 purge / 桥事件保护）
+   ├─ test_weather.cpp     # Qt Test 单测（天气：城市管理 / 城市编码 / 搜索与 open-meteo 解析，假 HTTP 出口）
+   └─ test_hdr.cpp         # Qt Test 单测（M4-T15：HDR 抓帧纯逻辑，移植旧版 test_screen_capture_hdr_capture.py）
 ├─ scripts/
-│  └─ package_windows.py  # Windows 打包一条龙（windeployqt/DLL/许可/模型 SHA256/自检门禁/ISCC，M4-T9-1）
+│  ├─ verify_all.py       # 全量验证一键脚本：构建 + 12 套 QtTest 分组并行 + 自检（M4-T145，4.5.3）
+│  ├─ package_windows.py  # Windows 打包一条龙（windeployqt/DLL/许可/模型 SHA256/自检门禁/ISCC，M4-T9-1）
+│  └─ package_posix.py    # Linux / macOS 打包（tar.gz / AppImage / .dmg / .zip，CI 手动工作流调用）
 └─ packaging/
-   └─ dsh-pet-desktop-cpp.iss   # Inno Setup 模板（按用户安装；版本由脚本注入，不随版本改）
+   ├─ dsh-pet-desktop-cpp.iss   # Inno Setup 模板（按用户安装；版本由脚本注入，不随版本改）
+   ├─ dsh-pet-desktop-cpp.desktop # Linux 桌面入口（AppImage / tar 包随附）
+   └─ LICENSE-ZH.txt            # AGPL-3.0 简体中文参考译文（安装器许可页用，非法定文本）
 ```
 
 ## 路线图
@@ -680,7 +690,7 @@ cpp/
 
 ## 约束
 
-- **旧 Python 版不入 git**：本地 `python/`（含 `pet/`、`tests/`、Python 脚本与打包配置）仅作对照与参考；本仓库只提交 `cpp/` 主线及共享 `assets/` / `docs/` / 打包配置。
+- **旧 Python 版不入 git**：本地 `python/`（含 `pet/`、`tests/`、Python 脚本与打包配置）仅作对照与参考；本仓库只提交 `cpp/` 主线及共享 `assets/` / `docs/` / 打包配置 / `integrations/`（Agent 联动桥接插件）/ `resources/`（OCR 模型）/ `scripts/ledger_index.py`。
 - 平台专属代码一律收敛到 `src/platform/`，核心保持可跨平台（Linux/macOS 后续出包）。
 - 新增第三方二进制/库需同步 `THIRD_PARTY_NOTICES.md` 与打包脚本。
 - 涉及行为 / 兼容性的改动按桌宠仓纪律记入 `docs/fork-deltas-archive.md`（R32 起追加）并跑 `scripts/ledger_index.py`。

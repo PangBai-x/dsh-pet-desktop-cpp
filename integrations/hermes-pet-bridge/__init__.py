@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 import uuid
@@ -29,10 +30,18 @@ def _events_path() -> Path:
     override = os.environ.get("DSH_PET_HERMES_EVENTS", "").strip()
     if override:
         return Path(override).expanduser()
+    # Default = the pet's own data directory, mirroring the C++ build (`core/Paths`:
+    # hard-renamed in 4.5.1, the old Python directory is no longer read):
+    # Windows %APPDATA%/dsh-pet-desktop-cpp; elsewhere QStandardPaths::AppDataLocation
+    # with org "PangBai-x" / app "dsh-pet-desktop-cpp".
     appdata = os.environ.get("APPDATA", "").strip()
     if appdata:
-        return Path(appdata) / "dsh-pet-standalone-webm-chat" / "agent-events" / "hermes.jsonl"
-    return Path.home() / ".config" / "dsh-pet-standalone-webm-chat" / "agent-events" / "hermes.jsonl"
+        return Path(appdata) / "dsh-pet-desktop-cpp" / "agent-events" / "hermes.jsonl"
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", "").strip() or Path.home() / ".local" / "share")
+    return base / "PangBai-x" / "dsh-pet-desktop-cpp" / "agent-events" / "hermes.jsonl"
 
 
 def _aggregate_state() -> str:

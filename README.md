@@ -706,6 +706,8 @@ DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-B
 
 ## 开发者与贡献
 
+> 本节的门禁、目录说明与文档指针沿用旧版 Python 工程（现仅本地 `python/` 保留、不进仓库）。C++ 主线的现行口径：提交前验证 `python cpp/scripts/verify_all.py`（构建 + 12 套 QtTest + 自检），打包入口 `cpp/scripts/package_windows.py` / `package_posix.py`，约束与现状见 [`cpp/README.md`](cpp/README.md) 与 [`AGENTS.md`](AGENTS.md) 的 Status snapshot。
+
 改代码前先读工程纪律与文档索引，不要只照本页行事：
 
 - [`AGENTS.md`](AGENTS.md)：**工程纪律的权威出处**——项目结构、变更纪律、CI 成本纪律、架构红线、"Context pointers"（改哪块必须先读哪份文档）。
@@ -753,6 +755,8 @@ python -m compileall pet packaging scripts
 - 人工验证真实窗口（不设 `offscreen` 直接跑 `python -m pet`）时的自查清单见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §10.4。
 
 ### 打包发布
+
+> 以下为旧版 Python 发行物的打包流程（`scripts/build_onedir.ps1` 等现仅本地 `python/` 保留）；当前 C++ 主线用 `cpp/scripts/package_windows.py`（Windows 安装包一条龙）与 `cpp/scripts/package_posix.py`（Linux / macOS），见 [`cpp/README.md`](cpp/README.md)。
 
 发布流水线：**onedir 构建 → zip 绿色版 → Inno Setup 安装包**。onedir 运行期零解压、不产生 `_MEI` 缓存；安装包免管理员、可选安装目录。
 

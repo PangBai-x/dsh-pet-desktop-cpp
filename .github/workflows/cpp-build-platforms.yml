@@ -1,7 +1,7 @@
 name: C++ Pet Build (Linux/macOS)
 
-# C++ 重构版跨平台构建门禁（M4-T71）：与旧版 Python 的 build-linux.yml /
-# build-macos.yml 独立，仅由手动触发，避免私有仓 tag 推送重复扣分钟。
+# C++ 重构版跨平台构建门禁（M4-T71）：仅由手动触发（旧版 Python 的 build-linux.yml /
+# build-macos.yml 已于 R87 随 Python 代码移出仓库；本仓目前没有按 tag 自动构建发布的工作流）。
 # 需要 FFMPEG_ROOT / ONNXRUNTIME_ROOT（CMake 硬要求），由各平台依赖步骤提供。
 on:
   workflow_dispatch:
@@ -80,10 +80,10 @@ jobs:
         if: ${{ inputs.upload_artifacts }}
         uses: actions/upload-artifact@v4
         with:
-          name: whale-pet-cpp-${{ matrix.platform }}
+          name: dsh-pet-desktop-cpp-${{ matrix.platform }}
           path: |
-            cpp/build/package/whale-pet-cpp-*.tar.gz
-            cpp/build/package/whale-pet-cpp-*.zip
-            cpp/build/package/whale-pet-cpp-*.dmg
-            cpp/build/package/whale-pet-cpp-*.AppImage
+            cpp/build/package/dsh-pet-desktop-cpp-*.tar.gz
+            cpp/build/package/dsh-pet-desktop-cpp-*.zip
+            cpp/build/package/dsh-pet-desktop-cpp-*.dmg
+            cpp/build/package/dsh-pet-desktop-cpp-*.AppImage
           if-no-files-found: error

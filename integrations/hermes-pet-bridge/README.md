@@ -47,15 +47,20 @@ the request transport, not an activity hook.
 
 1. Copy this directory to `%LOCALAPPDATA%\hermes\plugins\dsh-pet-bridge`.
 2. Enable it with `hermes plugins enable dsh-pet-bridge`.
-3. In the pet's data `config.json`, add this item under `agent_link.custom_agents`:
+3. In the pet's configuration (`cpp-config.json` under
+   `%APPDATA%\dsh-pet-desktop-cpp\` for the current C++ build), add this item
+   under `agent_link.custom_agents`:
 
    ```json
-   {"key":"hermes","name":"Hermes","path":"C:\\Users\\<user>\\AppData\\Roaming\\dsh-pet-standalone-webm-chat\\agent-events\\hermes.jsonl"}
+   {"key":"hermes","name":"Hermes","path":"C:\\Users\\<user>\\AppData\\Roaming\\dsh-pet-desktop-cpp\\agent-events\\hermes.jsonl"}
    ```
 
-   The plugin creates the event directory on first write. For a different pet
-   variant or location, set `DSH_PET_HERMES_EVENTS` in the Hermes process
-   environment and use that same file path in the pet configuration.
+   The plugin creates the event directory on first write. Its default path is the
+   pet's own data directory (`%APPDATA%\dsh-pet-desktop-cpp\agent-events\hermes.jsonl` on Windows;
+   `~/Library/Application Support/PangBai-x/dsh-pet-desktop-cpp/agent-events/hermes.jsonl` on macOS;
+   `~/.local/share/PangBai-x/dsh-pet-desktop-cpp/agent-events/hermes.jsonl` on Linux, honouring
+   `XDG_DATA_HOME`). For a different location, set `DSH_PET_HERMES_EVENTS` in the Hermes
+   process environment and use that same file path in the pet configuration.
 4. Restart the pet and enable **Agent Link → Hermes** from the pet's menu.
 5. Restart the Hermes Gateway after enabling the plugin. CLI sessions load the
    plugin on their next process start.

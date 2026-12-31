@@ -347,12 +347,16 @@ Use the single-context layout: root `CONTEXT.md` and system ADRs under
 ### Qt UI review
 
 Use `.agents/skills/qt-ui-review/SKILL.md` when reviewing settings, menus,
-overlays, QSS, accessibility, or cross-platform desktop presentation.
+overlays, QSS, accessibility, or cross-platform desktop presentation. Its file
+pointers target the legacy Python UI (now the local `python/` copy); under
+`cpp/` apply its UX / QSS review rules as a reference only.
 
 ### Qt UI development
 
 Use `.agents/skills/desktop-pet-ui-style/SKILL.md` when adding or materially
-restyling settings, menus, dialogs, overlays, or desktop widgets.
+restyling settings, menus, dialogs, overlays, or desktop widgets. Same scope
+note: its module paths refer to the legacy Python UI under local `python/`; the
+C++ UI (`cpp/src/ui/`) was built to match that visual system.
 
 ### Work handoff
 
@@ -362,7 +366,7 @@ exact breakpoint there; see `docs/agents/handoff.md`.
 
 ## Context pointers
 
-> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 330 份文件（17MB，绝大多数是上游编年史
+> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 331 份文件（17MB，绝大多数是上游编年史
 > （PR 报告 / RELEASE 说明 / 截图），**不在自动注入链，但整读会很贵**——遵守三条：
 > ① `docs/INDEX.md`（约 271KB）只当检索目录用：`grep -n` 定位条目后只读目标文件，**不整读**；
 > ② 指向 `PR-REPORT-*` / `RELEASE-*` / `ISSUE-*` 的「when changing」条目：只读**结论段或

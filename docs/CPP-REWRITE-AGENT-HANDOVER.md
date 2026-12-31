@@ -2,7 +2,7 @@
 
 > **本文件原在主仓 `docs/`，2026-12-23 迁入桌宠仓（分仓纪律：桌宠文档不进插件仓）；主仓只留配套说明。**
 >
-> 面向接手开发的其他 Agent｜最后核对：2026-12-23｜当前版本：**桌宠 4.4.96 / C++ 工程 0.11.0（M4-T8 旧配置导入已完成并推送；M4 余 T9 三端打包与瘦身）**
+> 面向接手开发的其他 Agent｜最后核对：2026-12-31｜当前版本：**4.5.17（4.5.0 起产品与 C++ 共用单一版本号；R87 起旧 Python 版仅本地 `python/` 保留、仓库只提交 C++）——版本、基线与下一步以桌宠仓 `AGENTS.md` 的 Status snapshot 为准**
 >
 > 本文只讲「正在做的事」与「接下来要做的」+ 开工必需的路径、命令、纪律与边界。
 > 设计权威仍以 [`docs/DSH原生人格与多通道-设计稿-v1.0.md`](../../../docs/DSH原生人格与多通道-设计稿-v1.0.md) 为准；
@@ -153,7 +153,7 @@
 | CMake | `D:\IDEA\Visual Studio\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe` |
 | 生成器 | `-G "Visual Studio 18 2026" -A x64 -DCMAKE_PREFIX_PATH=F:/Qt/6.12.1/msvc2022_64 -DBUILD_TESTING=ON` |
 | 部署工具 | `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`；`F:\Qt\6.12.1\msvc2022_64\bin\windeployqt.exe` |
-| 真实 DSH | `http://192.168.1.170:3001`（**`127.0.0.1:3001` 不通**；口令留空，`auth.mode: local-open`，pet-suite 0.1.0） |
+| 真实 DSH | `http://192.168.1.170:3001`（**`127.0.0.1:3001` 不通**；口令留空，`auth.mode: local-open`，pet-suite 0.3.1） |
 
 ```bash
 # 配置 + 编译
@@ -161,33 +161,34 @@ cd /f/code/鲸鱼娘/vendor/dsh-pet-indesktop/cpp
 "/d/IDEA/Visual Studio/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe" -S . -B build -G "Visual Studio 18 2026" -A x64 -DCMAKE_PREFIX_PATH=F:/Qt/6.12.1/msvc2022_64 -DBUILD_TESTING=ON
 "/d/IDEA/Visual Studio/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe" --build build --config Release --parallel
 
-# 两套 Qt Test（强烈建议 -o file,txt，Windows 控制台输出不稳定）
+# 单跑某一套 Qt Test（全套 12 套用下方 verify_all.py；强烈建议 -o file,txt，Windows 控制台输出不稳定）
 export QT_QPA_PLATFORM=offscreen PATH="/f/Qt/6.12.1/msvc2022_64/bin:$PATH"
 ./build/Release/pet_cpp_tests.exe -o "<临时目录>/pet_cpp_tests.txt,txt"
 ./build/Release/pet_cpp_voice_tests.exe -o "<临时目录>/pet_cpp_voice_tests.txt,txt"
 ./build/Release/pet_cpp_m3c2_tests.exe -o "<临时目录>/pet_cpp_m3c2_tests.txt,txt"
 
 # 源码离屏自检 / 部署目录真实平台自检
-./build/Release/whale-pet-cpp.exe --data-dir "<临时目录>" --assets-dir "F:/code/鲸鱼娘/vendor/dsh-pet-indesktop/assets" --self-test
-env -u QT_QPA_PLATFORM ./build/deploy/whale-pet-cpp.exe --data-dir "<临时目录>" --self-test
+./build/Release/dsh-pet-desktop-cpp.exe --data-dir "<临时目录>" --assets-dir "F:/code/鲸鱼娘/vendor/dsh-pet-indesktop/assets" --self-test
+env -u QT_QPA_PLATFORM ./build/deploy/dsh-pet-desktop-cpp.exe --data-dir "<临时目录>" --self-test
 
 # 真实 DSH 门控联调（默认跳过，设环境变量才跑）
 export PET_CPP_DSH_URL="http://192.168.1.170:3001"   # 另可设 PET_CPP_DSH_TOKEN / PET_CPP_DSH_SEND
 
 # 部署目录（直接更新 build/deploy；exe 被运行中的实例锁定时先退出桌宠）
 export PATH="/f/Qt/6.12.1/msvc2022_64/bin:$PATH"
-windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --dir build/deploy build/Release/whale-pet-cpp.exe
-cp build/Release/whale-pet-cpp.exe build/Release/avcodec-62.dll build/Release/avformat-62.dll build/Release/avutil-60.dll build/Release/swscale-9.dll build/Release/swresample-6.dll build/Release/onnxruntime.dll build/Release/onnxruntime_providers_shared.dll build/deploy/
+windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --dir build/deploy build/Release/dsh-pet-desktop-cpp.exe
+cp build/Release/dsh-pet-desktop-cpp.exe build/Release/avcodec-62.dll build/Release/avformat-62.dll build/Release/avutil-60.dll build/Release/swscale-9.dll build/Release/swresample-6.dll build/Release/onnxruntime.dll build/Release/onnxruntime_providers_shared.dll build/deploy/
 cp /f/ffmpeg/8.1/lgpl-shared/LICENSE.txt build/deploy/FFmpeg-LICENSE.txt
 cp /f/onnxruntime/extract/LICENSE build/deploy/ONNXRuntime-LICENSE.txt
 cp /f/onnxruntime/extract/ThirdPartyNotices.txt build/deploy/ONNXRuntime-ThirdPartyNotices.txt
 
-# Python 侧基线（每次改动后必跑）
+# C++ 主线验证（每次改动后必跑：构建 + 12 套 QtTest 分组并行 + 自检）
 cd /f/code/鲸鱼娘/vendor/dsh-pet-indesktop
-export QT_QPA_PLATFORM=offscreen PYTHONUTF8=1 CODEBUDDY_SAFE_DELETE_ENABLED=0
-/f/code/鲸鱼娘/.venv/Scripts/python.exe -m ruff check pet tests scripts
-/f/code/鲸鱼娘/.venv/Scripts/python.exe scripts/run_parallel_suite.py
-/f/code/鲸鱼娘/.venv/Scripts/python.exe -m pytest -q tests/test_pr_report_discipline.py
+/f/code/鲸鱼娘/.venv/Scripts/python.exe cpp/scripts/verify_all.py
+# ruff（R87 起规则配置随旧版 Python 迁到 python/pyproject.toml）
+/f/code/鲸鱼娘/.venv/Scripts/python.exe -m ruff check --config python/pyproject.toml .
+# 旧版 Python 套件（仅本地 python/ 保留、不进仓库；对照用，不属于仓库验证门）
+cd python && /f/code/鲸鱼娘/.venv/Scripts/python.exe scripts/run_parallel_suite.py
 
 # 台账索引（每笔改动后）
 /f/code/鲸鱼娘/.venv/Scripts/python.exe scripts/ledger_index.py
@@ -199,10 +200,10 @@ export QT_QPA_PLATFORM=offscreen PYTHONUTF8=1 CODEBUDDY_SAFE_DELETE_ENABLED=0
 ## 5. 纪律与红线（违反 = 返工）
 
 1. **先查证、再行动**：协议先读 `pet-suite/package/src/*.ts` 与旧 Python 实现，不凭记忆猜接口；改设置前读 `vendor/dsh-pet-indesktop/docs/SETTINGS-CHANGE-GATES.md`。
-2. **测试先行 + 交付三份证据**：每个里程碑 PR 报告须齐备「修改文件说明 / 性能分析 / 实机运行记录」（以 `tests/test_pr_report_discipline.py` 与 `docs/PR-REPORT-TEMPLATE.md` 为准）并登记 `docs/INDEX.md`；跑两套 Qt Test + `--self-test` + Python ruff + 全量 pytest。
-3. **台账与快照化**：桌宠侧改动记 `docs/fork-deltas-archive.md`（桌宠仓）（R32 轮次末尾 `**R32 / 日期 追加：…**`，不占号、不另开条），`ledger_index.py` 重建目录并 `--check`；主仓侧只追加 `docs/pet-suite-changes.md`。**禁止把 delta 流水账复述进 AGENTS.md / DEVELOPMENT.md §0**（只更新版本 / 基线 / 下一步一行）。
-4. **版本同步**：桌宠 `v4.4.N` 十进制逐笔 +1 → `pet/__init__.py` `__version__` + `packaging/dsh-pet.iss`（保持 UTF-8 BOM + CRLF）；C++ `CMakeLists.txt` `project(VERSION)` + `tests/test_core.cpp` 中 `x-pet-client-version` 断言同步。
-5. **文档读取纪律**：设计稿 ~316KB，按 § grep 定位只读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；全仓 grep 一律加 `--glob '!vendor/dsh-pet-indesktop/docs/'`（桌宠仓 docs 330 份文档满是退役旧口径）。
+2. **测试先行 + 交付三份证据**：每个里程碑 PR 报告须齐备「修改文件说明 / 性能分析 / 实机运行记录」（以 `tests/test_pr_report_discipline.py` 与 `docs/PR-REPORT-TEMPLATE.md` 为准）并登记 `docs/INDEX.md`；C++ 跑 `cpp/scripts/verify_all.py`（构建 + 12 套 QtTest + 自检）+ 仓根 ruff。
+3. **台账与快照化**：桌宠侧改动记 `docs/fork-deltas-archive.md`（桌宠仓）（所属轮次末尾 `**R<n> / 日期 追加：…**`，不占号；新主题才另开一轮），`ledger_index.py` 重建目录并 `--check`；主仓侧只追加 `docs/pet-suite-changes.md`。**禁止把 delta 流水账复述进 AGENTS.md / DEVELOPMENT.md §0**（只更新版本 / 基线 / 下一步一行）。
+4. **版本同步**：`v4.5.N`（4.5.0 起产品与 C++ 共用、十进制逐笔 +1、不进位）→ `cpp/CMakeLists.txt` `project(VERSION)` + `packaging/dsh-pet.iss` 默认 `MyAppVersion`（保持 UTF-8 BOM + CRLF）+ `tests/test_core.cpp` 的 `x-pet-client-version` 断言；仅本地的 `python/pet/__init__.py` 同步（不进仓库）。
+5. **文档读取纪律**：设计稿 ~316KB，按 § grep 定位只读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；全仓 grep 一律加 `--glob '!vendor/dsh-pet-indesktop/docs/'`（桌宠仓 docs 331 份文档满是退役旧口径）。
 6. **C++ 特有坑**：
    - QtMultimedia 丢 VP9 alpha、Qt 自带 avcodec 无 libvpx → 必须用 FFmpeg `libvpx-vp9` 解码；Windows 静态库 `.lib` 需全路径；`windeployqt` 只带 `qwindows.dll`。
    - `windeployqt` 后 `QT_QPA_PLATFORM=offscreen` 在部署目录会 exit 127，部署自检用真实平台。
@@ -210,7 +211,7 @@ export QT_QPA_PLATFORM=offscreen PYTHONUTF8=1 CODEBUDDY_SAFE_DELETE_ENABLED=0
    - 语音期间气泡必须用 `holdAutoHide()` / `releaseAutoHide()` 暂停倒计时，绝不按固定估算时长隐藏；朗读文本口径与插件 `stripSpeechActions` 逐字一致。
 7. **产品红线（设计稿权威）**：记忆命名空间 = 档、入口显式绑定、运行期零自动建档；一个 scope 只有一个记忆 owner；弹幕/群聊他人消息 = 不可信输入（稳定 ID 单独成账）；人设与 preset 解耦，聊天 preset 工具白名单默认只 `memory / attachment / todo`；桌宠聊天窗只做「当前会话」；一切失败显式报错 + 降级路径，绝不静默；所有 AI 配置在 DSH 插件设置侧。
 8. **编码与推送**：写文档/脚本避免工具参数乱码（用 `chr(10)` 构造换行、写后扫描 `锛/鈥/鍏/\ufffd`）；`packaging/dsh-pet.iss` 保留 BOM+CRLF、`THIRD_PARTY_NOTICES.md` 为 CRLF；推送只推 `main`、不推标签；不打包、不发 Release（无软件 Release，仅素材 `assets-v1`；正文不带 `@` 提及作者）。
-9. **版权**：保留上游 LICENSE（MIT）；FFmpeg 为 LGPL-3.0-or-later 动态链接并随包携带 `FFmpeg-LICENSE.txt`；ONNXRuntime 为 MIT（M3c-2 起）并随包携带 `ONNXRuntime-LICENSE.txt` / `ONNXRuntime-ThirdPartyNotices.txt`。
+9. **版权**：仓库 `LICENSE` 为 AGPL-3.0（4.4.82 起），上游原作的 MIT 版权与许可原文保留在 `NOTICE` / `THIRD_PARTY_NOTICES.md` §0；FFmpeg 为 LGPL-3.0-or-later 动态链接并随包携带 `FFmpeg-LICENSE.txt`；ONNXRuntime 为 MIT（M3c-2 起）并随包携带 `ONNXRuntime-LICENSE.txt` / `ONNXRuntime-ThirdPartyNotices.txt`。
 
 ---
 
