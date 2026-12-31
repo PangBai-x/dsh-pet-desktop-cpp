@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(whale_pet_cpp
-    VERSION 4.5.17
+project(dsh_pet_desktop_cpp
+    VERSION 4.5.18
     DESCRIPTION "鲸鱼娘桌宠 C++ (Qt 6) 重构版"
     LANGUAGES CXX)
 
@@ -523,21 +523,21 @@ function(pet_copy_onnxruntime_runtime target)
     endif()
 endfunction()
 
-qt_add_executable(whale_pet_cpp WIN32 src/main.cpp)
-set_target_properties(whale_pet_cpp PROPERTIES
+qt_add_executable(dsh_pet_desktop_cpp WIN32 src/main.cpp)
+set_target_properties(dsh_pet_desktop_cpp PROPERTIES
     OUTPUT_NAME "dsh-pet-desktop-cpp"
     WIN32_EXECUTABLE TRUE
 )
-target_link_libraries(whale_pet_cpp PRIVATE pet_cpp_core)
+target_link_libraries(dsh_pet_desktop_cpp PRIVATE pet_cpp_core)
 # Windows 资源管理器 / 快捷方式取 exe 内嵌图标；沿用旧版待机封面帧图标（app_icon.ico）
 if(WIN32)
-    target_sources(whale_pet_cpp PRIVATE src/platform/win/app_icon.rc)
-    target_include_directories(whale_pet_cpp PRIVATE src/platform/win)
+    target_sources(dsh_pet_desktop_cpp PRIVATE src/platform/win/app_icon.rc)
+    target_include_directories(dsh_pet_desktop_cpp PRIVATE src/platform/win)
 endif()
-pet_copy_ffmpeg_runtime(whale_pet_cpp)
-pet_copy_onnxruntime_runtime(whale_pet_cpp)
+pet_copy_ffmpeg_runtime(dsh_pet_desktop_cpp)
+pet_copy_onnxruntime_runtime(dsh_pet_desktop_cpp)
 if(MSVC)
-    target_compile_options(whale_pet_cpp PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+    target_compile_options(dsh_pet_desktop_cpp PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
 endif()
 
 include(CTest)

@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 430 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 431 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -443,6 +443,7 @@
 | R90 / 01-01 · 整体排查（续）——docs 计数校准（332 份 / 273KB） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 改桌宠不再连带插件仓——本仓补「只提交本仓」纪律、清除交接文档跨仓同步指示 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 整体排查（续）——交接文档两处旧口径 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-01 · 旧名标识退役 + 随包声明对齐（M4-T160，4.5.18） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3630,6 +3631,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **修正 2 处（`docs/CPP-REWRITE-AGENT-HANDOVER.md` §0.1，上一笔改写时沿用的旧句）**：① 「桌宠本地带 20 个上游 `v*` 标签，推上去会触发三端自动构建发布」——实为 20 个标签里 18 个是上游 `v*`（另 `assets-v1` / `desktop-pet`，远端只有 `assets-v1`），且本仓自 R87 起没有任何按 tag 触发的工作流（C++ CI 仅手动触发）；改为与 `UPSTREAM.md` 一致的说法，「不推标签」纪律不变。② 「C++ 数据目录 `%APPDATA%\dsh-pet-cpp`」是 4.5.1 硬改名前的旧目录，改为 `%APPDATA%\dsh-pet-desktop-cpp`（不读旧版目录）。
 - **核对通过**：工作树起点干净（本仓 `8c03e634`）；版本 4.5.17 三处一致；`verify_all.py --skip-build` 12 套 **317 passed / 4 skipped** + 自检 **112 PASS**；ruff（`--config python/pyproject.toml`）净；docs 332 份 / `INDEX.md` 279 KB 与 AGENTS 阅读纪律一致；当前文档相对链接 0 失效，`../../../` 跨仓链接已清零；跟踪文件敏感值 0 命中。
 - **未改、如实登记**：CMake 目标名 `whale_pet_cpp`、Win32 热键窗口类 `WhalePetCppHotkeyWindow`、macOS 包标识 `cn.whalepet.cpp`、`.desktop` 的 `Comment` 仍含旧名（同上一轮，是否统一待用户裁定）。产品代码零改动，未打包、未发 Release。
+
+**R90 / 2027-01-01 追加：旧名标识退役 + 随包声明对齐（M4-T160，4.5.18）**。用户口径「都改吧」（针对上一轮登记的待裁定项：CMake 工程名 / 热键窗口类 / macOS 包标识 / `.desktop` `Comment`，以及 `THIRD_PARTY_NOTICES.md` 第 3/5/6/8 节与 `.agents/skills/*` 的旧 Python 指针）。
+
+- **产品标识（4.5.18）**：CMake 工程 / 目标名 `whale_pet_cpp` → `dsh_pet_desktop_cpp`（产物名 `dsh-pet-desktop-cpp` 一直未变，这次只是内部名）；`RawInputHotkeys.cpp` 热键窗口类 `WhalePetCppHotkeyWindow` → `DshPetDesktopCppHotkeyWindow`；`package_posix.py` 的 `CFBundleIdentifier` `cn.whalepet.cpp` → `io.github.pangbaix.dsh-pet-desktop-cpp`；`.desktop` `Comment` → `DSH Pet Desktop (C++ / Qt 6)`。插件仓对这几个标识零引用（全仓扫描 0 命中），无跨仓契约影响；`test_core.cpp` 的请求头断言随版本改 `4.5.18`。
+- **随包声明补漏（核对部署目录时发现）**：上次实际打出的 `cpp/build/deploy` 里没有仓根 `NOTICE`、没有任何 Qt 许可文本，`LICENSE` 也只有 Windows 安装包靠 `.iss` 补（Linux / macOS 包不带）；而 `cpp/README.md` 写的是「windeployqt 会附 Qt 许可声明」——实测 aqt 解压的 Qt 前缀根目录没有 LICENSE 文件。修法：Qt 按 LGPL-3.0 动态链接，LGPLv3 / GPLv3 全文（取自 gnu.org，字节数与 sha256 已核）入仓 `cpp/packaging/Qt-LICENSE-{LGPLv3,GPLv3}.txt`；两个打包脚本新增 `step_project_notices()`，把仓根 `LICENSE`（→ `LICENSE.txt`）/ `NOTICE` 与两份 Qt 全文放进部署目录，连同 `THIRD_PARTY_NOTICES.md` 一起改为缺任一即中止；Windows 落安装目录、Linux 落 tar.gz 包根、macOS 落 `Contents/Resources/`。
+- **`THIRD_PARTY_NOTICES.md` 按 C++ 主线改写**（节号不变，两段 MIT 原文与改前逐字一致）：文首加适用范围与 C++ 包分发口径；§0 / §1 去掉 `_internal/` 与 APK 口径；§3 lunar-python 改为「C++ 只用其生成的查表数据（`FestivalTables.h`），运行期零依赖」；§4 语录路径改 `ProactiveData.cpp` 的 `kFestivalCn`（161 条）/ `kFestivalWest`（40 条），逐条核对为旧版两库子集；§5 受版权语录 C++ 仍内置（`kFestivalMovie` 27 / `kFestivalGame` 16 / `kFestivalSong` 8，均为旧版三库子集），按 C++ 实际条目重列来源表，§5.4 剥离方法改为 C++ 步骤；§6 OCR 保留模型表（五个带摘要的文件复核一致），Python 运行时依赖表降为「仅旧 Python 版」；§8 Android 标明不在本仓；§9 FFmpeg 改为裁剪版（LGPL-2.1-or-later，7 个 DLL）/ 完整版（LGPL-3.0-or-later，5 个 DLL）两种口径，并补 libvpx（BSD-3-Clause）/ winpthreads 许可全文；新增 §11 Qt 6。
+- **`.gitattributes`（新增）**：`resources/rapidocr_models/**` 与 Qt 许可全文设 `-text`——此前 `core.autocrlf=true` 让 `LICENSE.txt` / `MODEL_LICENSES.md` 在 Windows 检出时多出 203 / 162 个 CR 字节，与声明里登记的字节数和 sha256 对不上；现在任何平台检出的字节都与入库时一致。
+- **UI skill 指针**：`qt-ui-review` / `desktop-pet-ui-style` 两个 SKILL.md 与 `references/visual-system.md` 里的 `pet/*.py`、`scripts/capture_settings_pages.py` 指针改指 C++ UI（`cpp/src/ui/SettingsDialog.*` / `UiTheme.*`、`cpp/src/core/MenuIcons.*` 等），侧栏域改为 C++ 实际的九个页面，截图目录改指实际存在的 `iteration-8/9-*`；AGENTS 两条技能说明同步。
+- **未改、如实登记**：历史记录里的旧名保持原样（交接文档 §1.3 的 M3a 实测、README 文末版本注记、INDEX 对历史 PR 报告的描述、台账归档）；`packaging/dsh-pet.iss`（旧 Python 安装脚本，随 R87 留在仓根）仍引用旧 Python 产物名；`docs/ANDROID.md` / `docs/ONEDIR_PACKAGING.md` 仍是迁出前的旧版说明；`.gitignore` 里的 `android/*` 忽略行未清。
+- **验证**：`verify_all.py` 全量 **12 套 / 27 任务 / 317 passed / 4 skipped，自检 112 PASS**（改名 + bump 后构建 44.5s，复跑 30.0s）；产物内新窗口类 / 新工程名 / `4.5.18` 存在，旧名与 `4.5.17` 为 0；`--version` 输出 `dsh-pet-desktop-cpp 4.5.18`；`--self-test` 三次 112 PASS / 1.06–1.08s；`step_project_notices` 临时目录正例 + 缺 `NOTICE` 反例（exit 1）；ruff 净；台账 `--check` 一致。未打包、未发 Release（打包链改动只做了函数级隔离验证，全流程待下次出包实跑）。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

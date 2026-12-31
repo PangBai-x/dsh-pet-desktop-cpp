@@ -112,8 +112,12 @@ def step_deploy_common() -> None:
                 suffix = "-LICENSE.txt" if name == "LICENSE" else f"-{name}"
                 shutil.copy2(src, DEPLOY / f"{prefix}{suffix}")
     notices = pw.REPO_ROOT / "THIRD_PARTY_NOTICES.md"
-    if notices.exists():
-        shutil.copy2(notices, DEPLOY / "THIRD_PARTY_NOTICES.md")
+    if not notices.is_file():
+        pw.die(f"随包声明缺失：{notices}")
+    shutil.copy2(notices, DEPLOY / "THIRD_PARTY_NOTICES.md")
+    # 仓根 LICENSE / NOTICE 与 Qt LGPLv3 / GPLv3 全文（macOS 落 Contents/Resources/，
+    # Linux 落 tar.gz 包根）。
+    pw.step_project_notices()
 
 
 def step_selftest() -> None:
@@ -227,7 +231,7 @@ def step_macos(qt_bin: Path, version: str) -> None:
         '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
         '<plist version="1.0"><dict>\n'
         '  <key>CFBundleName</key><string>dsh-pet-desktop-cpp</string>\n'
-        '  <key>CFBundleIdentifier</key><string>cn.whalepet.cpp</string>\n'
+        '  <key>CFBundleIdentifier</key><string>io.github.pangbaix.dsh-pet-desktop-cpp</string>\n'
         f'  <key>CFBundleShortVersionString</key><string>{version}</string>\n'
         f'  <key>CFBundleVersion</key><string>{version}</string>\n'
         '  <key>CFBundleExecutable</key><string>dsh-pet-desktop-cpp</string>\n'

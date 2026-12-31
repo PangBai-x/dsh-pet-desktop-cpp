@@ -3,8 +3,9 @@
 
 流程：
   1. windeployqt 组装 `cpp/build/deploy`（Qt 运行库）；
-  2. 拷主程序 + FFmpeg 5 DLL + ONNXRuntime 2 DLL + 许可文件（FFmpeg / ONNXRuntime /
-     `THIRD_PARTY_NOTICES.md`）；
+  2. 拷主程序 + FFmpeg / ONNXRuntime DLL + 许可文件（FFmpeg / ONNXRuntime /
+     `THIRD_PARTY_NOTICES.md`；另有 `step_project_notices` 带仓根 `LICENSE` / `NOTICE` 与
+     Qt LGPLv3 / GPLv3 全文）；
   3. `resources/rapidocr_models` 随包拷到 `deploy/resources/rapidocr_models`
      （exe 旁，`OcrService` 首选解析位），生成并校验 `SHA256SUMS`；
   4. 部署目录真实平台 `--self-test` 冒烟（要求 exit 0）；
@@ -127,8 +128,33 @@ def step_files(ffmpeg_root: Path, onnx_extract: Path) -> None:
     shutil.copy2(onnx_extract / "ThirdPartyNotices.txt",
                  DEPLOY / "ONNXRuntime-ThirdPartyNotices.txt")
     notices = REPO_ROOT / "THIRD_PARTY_NOTICES.md"
-    if notices.exists():
-        shutil.copy2(notices, DEPLOY / "THIRD_PARTY_NOTICES.md")
+    if not notices.is_file():
+        die(f"随包声明缺失：{notices}")
+    shutil.copy2(notices, DEPLOY / "THIRD_PARTY_NOTICES.md")
+
+
+def step_project_notices() -> None:
+    """项目自身的许可 / 署名文件与 Qt 许可全文随包（M4-T160）。
+
+    - `LICENSE`（AGPL-3.0 全文）与 `NOTICE`：AGPL 要求随分发物附带许可全文，`NOTICE`
+      是 UPSTREAM.md 要求随发布物携带的署名文件（含原作 MIT 原文）。
+    - Qt 6 按 LGPL-3.0 动态链接：LGPLv3 是 GPLv3 的附加许可，两份全文都要给到接收者。
+      windeployqt / macdeployqt 只带运行库不带许可文本，aqt 解压的 Qt 前缀里也没有
+      LICENSE 文件，所以全文入仓 `cpp/packaging/Qt-LICENSE-*.txt`
+      （THIRD_PARTY_NOTICES.md 第 11 节）。
+    缺任一即中止打包，不静默出包。`package_posix.py` 复用本函数。
+    """
+    DEPLOY.mkdir(parents=True, exist_ok=True)
+    for src, name in (
+        (REPO_ROOT / "LICENSE", "LICENSE.txt"),
+        (REPO_ROOT / "NOTICE", "NOTICE"),
+        (CPP_ROOT / "packaging" / "Qt-LICENSE-LGPLv3.txt", "Qt-LICENSE-LGPLv3.txt"),
+        (CPP_ROOT / "packaging" / "Qt-LICENSE-GPLv3.txt", "Qt-LICENSE-GPLv3.txt"),
+    ):
+        if not src.is_file():
+            die(f"随包声明缺失：{src}")
+        shutil.copy2(src, DEPLOY / name)
+    print("[package] 许可/署名随包：LICENSE.txt、NOTICE、Qt-LICENSE-LGPLv3.txt、Qt-LICENSE-GPLv3.txt")
 
 
 def step_models() -> None:
@@ -283,6 +309,7 @@ def main() -> None:
 
     step_windeployqt(args.qt_bin)
     step_files(args.ffmpeg_root, args.onnx_license_dir)
+    step_project_notices()
     step_models()
     step_assets()
     step_selftest()

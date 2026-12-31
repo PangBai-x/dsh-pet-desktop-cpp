@@ -35,7 +35,7 @@
 | [`fork-deltas.md`](fork-deltas.md) | fork 改动台账**目录**（轮次 `R<n>` / D 编号一行一条，由 `scripts/ledger_index.py` 从归档卷生成，**不要手改**）；2026-12-17 前同帐也记了插件 / 主仓文档侧改动（历史保留）。 | 查「某个 fork 决策是哪一轮 / 哪一天做的」「当前版本 `v4.4.N` 对应哪笔 delta」时；改完归档卷跑 `python scripts/ledger_index.py` 后对照。 |
 | [`fork-deltas-archive.md`](fork-deltas-archive.md) | fork 改动台账**归档卷（桌宠侧唯一权威）**：按主题一条、只追加，每笔 delta 的完整叙事、验证证据与数字；追加段写成 `**R<n> / <日期> 追加：标题**`。 | **改桌宠源码要记一笔时**（写进所属轮次条目末尾，不另开号）；追溯某个 fork 行为的来龙去脉与实测基线时。 |
 | [`../CONTEXT.md`](../CONTEXT.md) | 领域术语表（Shared UX Contract / Settings System / Menu Action Model / Report Gate / Session-End Spawn Freeze 等）与禁用说法。 | 命名新概念、写设计文档、或需要确认"这个词在本项目里到底指什么"时；提案与既有术语冲突时必须先读。 |
-| [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | 第三方素材、组件**与随包分发的第三方二进制**的授权声明；本文件本身随桌面三端产物（`_internal/`）与 APK 资产分发。 | 新增/替换动画素材、图标、字体、第三方库，或**把任何第三方二进制（含内置音效）随包分发**时（后者另有构建期的 sha256/架构门与 `--add-data` 接线守卫，见 [`ONEDIR_PACKAGING.md`](ONEDIR_PACKAGING.md) 第一、四节与 [`ANDROID.md`](ANDROID.md)）；素材制作与入库流程见 [`ASSET-PIPELINE.md`](ASSET-PIPELINE.md)，新素材的来源署名必须同步回本文。 |
+| [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | 第三方素材、组件**与随包分发的第三方二进制**的授权声明；按 C++ 主线标注各节适用范围，本文件本身随 C++ 三端包分发（安装目录 / tar.gz 包根 / `.app/Contents/Resources/`）。 | 新增/替换动画素材、图标、字体、第三方库，或**把任何第三方二进制（含内置音效、Qt / FFmpeg / ONNXRuntime 运行库）随包分发**时（C++ 打包链 `cpp/scripts/package_windows.py` / `package_posix.py` 的 `step_files` / `step_project_notices` / `step_models` 缺声明即中止；旧 Python onedir 流水线的说明见 [`ONEDIR_PACKAGING.md`](ONEDIR_PACKAGING.md)）；素材制作与入库流程见 [`ASSET-PIPELINE.md`](ASSET-PIPELINE.md)，新素材的来源署名必须同步回本文。 |
 
 ---
 
@@ -148,6 +148,8 @@
 ---
 
 ## PR 报告存档
+
+- [旧名标识退役 + 随包声明对齐：CMake 工程名 / 热键窗口类 / macOS 包标识 / .desktop 改名，打包补带 LICENSE / NOTICE / Qt 许可全文，THIRD_PARTY_NOTICES 按 C++ 主线改写（2027-01-01，fork 4.5.18，M4-T160）](PR-REPORT-AUDIT-LEGACY-IDENTIFIERS-NOTICES-2027-01-01.md)：用户口径「都改吧」，落地上一轮登记的待裁定项——CMake 工程 / 目标名 `whale_pet_cpp` → `dsh_pet_desktop_cpp`（产物名不变）、`DshPetDesktopCppHotkeyWindow`、`io.github.pangbaix.dsh-pet-desktop-cpp`；核对部署目录发现**没有 `NOTICE`、没有任何 Qt 许可文本、Linux / macOS 包不带 `LICENSE`**，两个打包脚本新增 `step_project_notices()` 补齐并改为缺声明即中止；`THIRD_PARTY_NOTICES.md` 节号不变重写（受版权语录按 C++ 实际 27 / 16 / 8 条重列来源、新增 Qt 第 11 节、libvpx / winpthreads 全文）；`.gitattributes` 让第三方许可原文不做行尾转换；两个 UI skill 改指 C++ UI。证据：`verify_all.py` 317 passed / 4 skipped + 112 PASS、`--self-test` 三次 1.06–1.08s、产物字节扫描新名在 / 旧名零、`step_project_notices` 正反例、C++ 五张语录表逐条对旧版五库；未打包、未发 Release。
 
 - [整体排查善后：Hermes 桥默认事件路径随硬改名对齐 + C++ CI 产物通配符修正（2026-12-31，fork 4.5.17，不 bump）](PR-REPORT-AUDIT-INTEGRATIONS-CI-FOLLOWUP-2026-12-31.md)：两处改变运行行为的排查修正——`integrations/hermes-pet-bridge/_events_path()` 默认由旧 Python 目录 `dsh-pet-standalone-webm-chat` 改为 C++ 数据目录 `%APPDATA%/dsh-pet-desktop-cpp/agent-events/hermes.jsonl`（POSIX 对齐 `QStandardPaths::AppDataLocation`，插件版本 1.2.2）；`cpp-build-platforms.yml` artifact 通配符 `whale-pet-cpp-*` → `dsh-pet-desktop-cpp-*`（原与 `package_posix.py` 产物名不符，手动触发必在上传步失败）。证据：`verify_all.py` 317 passed / 4 skipped + 112 PASS、`_events_path()` 7.61 µs/call、三环境默认路径 + 端到端写盘实测、CI 通配符静态对账；如实登记仍含旧名的内部标识（CMake 目标名 / Win32 窗口类 / macOS 包标识 / .desktop Comment）待裁定。
 - [R77–R90 合并交付证据：未装 DSH 守卫 / 配图按角色隔离 / 仓库结构收口 / 气泡跟随（2026-12-31，fork 4.5.5–4.5.17，回顾补录）](PR-REPORT-CPP-4.5.5-4.5.17-2026-12-31.md)：14 笔提交合并三份证据——逐文件 numstat（实现 480 / 测试 402 / 文档 76 文件次，958 文件次、+6282 / −310706 行，含 R87 迁出旧 Python 733 文件）、性能实测（verify_all --skip-build 17.3s、4.5.5 复打 121,041,504 B、清理约 4.1 GB）、实机记录（12 套 QtTest 315–338 passed / 4 skipped + 自检 112 PASS）。

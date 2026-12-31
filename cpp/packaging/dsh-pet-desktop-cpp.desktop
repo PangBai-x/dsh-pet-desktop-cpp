@@ -2,7 +2,7 @@
 Type=Application
 Name=dsh-pet-desktop-cpp
 GenericName=Desktop Pet
-Comment=Whale Pet C++ (Qt 6)
+Comment=DSH Pet Desktop (C++ / Qt 6)
 Exec=dsh-pet-desktop-cpp
 Icon=dsh-pet-desktop-cpp
 Terminal=false

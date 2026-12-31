@@ -26,7 +26,7 @@ constexpr int kBaseHotkeyId = 0xA5D0;
 constexpr qint64 kDedupeMs = 250;
 
 #ifdef Q_OS_WIN
-constexpr wchar_t kWindowClassName[] = L"WhalePetCppHotkeyWindow";
+constexpr wchar_t kWindowClassName[] = L"DshPetDesktopCppHotkeyWindow";
 QHash<HWND, RawInputHotkeys *> &windowMap() {
     static QHash<HWND, RawInputHotkeys *> map;
     return map;

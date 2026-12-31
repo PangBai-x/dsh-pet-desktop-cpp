@@ -1,0 +1,4 @@
+# 第三方许可 / 声明原文按字节随包（THIRD_PARTY_NOTICES.md 第 6、11 节登记了来源与 sha256）：
+# 不做行尾转换，任何平台检出的字节都与入库时一致，打包脚本直接拷贝即与上游原文相同。
+resources/rapidocr_models/** -text
+cpp/packaging/Qt-LICENSE-*.txt -text
