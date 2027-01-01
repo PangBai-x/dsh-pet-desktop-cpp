@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 431 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 432 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -444,6 +444,7 @@
 | R90 / 01-01 · 改桌宠不再连带插件仓——本仓补「只提交本仓」纪律、清除交接文档跨仓同步指示 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 整体排查（续）——交接文档两处旧口径 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 旧名标识退役 + 随包声明对齐（M4-T160，4.5.18） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-01 · 整体排查（M4-T160 / 4.5.18 后）——安装脚本默认版本号与文档计数校准 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3641,6 +3642,12 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **UI skill 指针**：`qt-ui-review` / `desktop-pet-ui-style` 两个 SKILL.md 与 `references/visual-system.md` 里的 `pet/*.py`、`scripts/capture_settings_pages.py` 指针改指 C++ UI（`cpp/src/ui/SettingsDialog.*` / `UiTheme.*`、`cpp/src/core/MenuIcons.*` 等），侧栏域改为 C++ 实际的九个页面，截图目录改指实际存在的 `iteration-8/9-*`；AGENTS 两条技能说明同步。
 - **未改、如实登记**：历史记录里的旧名保持原样（交接文档 §1.3 的 M3a 实测、README 文末版本注记、INDEX 对历史 PR 报告的描述、台账归档）；`packaging/dsh-pet.iss`（旧 Python 安装脚本，随 R87 留在仓根）仍引用旧 Python 产物名；`docs/ANDROID.md` / `docs/ONEDIR_PACKAGING.md` 仍是迁出前的旧版说明；`.gitignore` 里的 `android/*` 忽略行未清。
 - **验证**：`verify_all.py` 全量 **12 套 / 27 任务 / 317 passed / 4 skipped，自检 112 PASS**（改名 + bump 后构建 44.5s，复跑 30.0s）；产物内新窗口类 / 新工程名 / `4.5.18` 存在，旧名与 `4.5.17` 为 0；`--version` 输出 `dsh-pet-desktop-cpp 4.5.18`；`--self-test` 三次 112 PASS / 1.06–1.08s；`step_project_notices` 临时目录正例 + 缺 `NOTICE` 反例（exit 1）；ruff 净；台账 `--check` 一致。未打包、未发 Release（打包链改动只做了函数级隔离验证，全流程待下次出包实跑）。
+
+**R90 / 2027-01-01 追加：整体排查（M4-T160 / 4.5.18 后）——安装脚本默认版本号与文档计数校准**。用户口径「整体检查项目，看有没有不对照和残留」。
+
+- **修正 2 处**：① `packaging/dsh-pet.iss` 默认 `MyAppVersion` 仍为 `4.5.17`（4.5.18 版本 bump 漏改；4.5.15 / 4.5.16 / 4.5.17 都随版同步，`package_windows.py` 构建时虽用 `/DMyAppVersion` 注入，默认值按「与 `__version__` 一致」纪律仍需同步）→ 改 `4.5.18`（保持 UTF-8 BOM 与既有换行）；② `AGENTS.md` 阅读纪律「约 332 份文件 / `docs/INDEX.md` 约 273KB」滞后于新报告 `PR-REPORT-AUDIT-LEGACY-IDENTIFIERS-NOTICES-2027-01-01.md`（docs 实测 **333 份 / 17,595,110 B（17MB）/ `INDEX.md` 280,472 B ≈ 274KB**）→ 同步为 333 份 / 274KB，`docs/CPP-REWRITE-AGENT-HANDOVER.md` §5.5 的 332 份一并改 333。
+- **核对通过**：两仓起点工作树干净（主仓 `79f8202` / 桌宠 `63f88b31`）；版本 `cpp/CMakeLists.txt` = `python/pet/__init__.py` = **4.5.18**（修后 `packaging/dsh-pet.iss` 亦 4.5.18），快照涵盖 4.4.78–4.5.18；178 份 PR 报告全部登记 `docs/INDEX.md`；R90 台账含 M4-T160 段（`--check` 一致，90 轮 / 432 段）；`cpp/README.md` 现状 M4-T160 / 4.5.18 一致；两仓 Markdown 相对链接 0 失效；ruff 净；`git diff --check` 干净。
+- **主仓同轮**：清掉快照下一步里残留的外部项目版本号（`4.4.70` / `4.4.72`）与 `pet-suite/package/README.md` 的外部测试文件名 / 外部版本对照；本仓详情见主仓 `docs/pet-suite-changes.md`。
 
 ## ▌语音与视觉（桌宠 + 插件）
 

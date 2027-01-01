@@ -375,9 +375,9 @@ exact breakpoint there; see `docs/agents/handoff.md`.
 
 ## Context pointers
 
-> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 332 份文件（17MB，绝大多数是上游编年史
+> **fork 阅读纪律（2026-12-04，控 token）**：`docs/` 下约 333 份文件（17MB，绝大多数是上游编年史
 > （PR 报告 / RELEASE 说明 / 截图），**不在自动注入链，但整读会很贵**——遵守三条：
-> ① `docs/INDEX.md`（约 273KB）只当检索目录用：`grep -n` 定位条目后只读目标文件，**不整读**；
+> ① `docs/INDEX.md`（约 274KB）只当检索目录用：`grep -n` 定位条目后只读目标文件，**不整读**；
 > ② 指向 `PR-REPORT-*` / `RELEASE-*` / `ISSUE-*` 的「when changing」条目：只读**结论段或
 > 目标小节**（`grep -n` 找到再 `Read offset/limit`），不整读；历史报告描述的是上游当时的
 > 决策与事实，**fork 现状以本仓 `docs/fork-deltas.md`（台账目录）为准，冲突时台账优先**；

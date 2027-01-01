@@ -202,7 +202,7 @@ cd python && /f/code/鲸鱼娘/.venv/Scripts/python.exe scripts/run_parallel_sui
 2. **测试先行 + 交付三份证据**：每个里程碑 PR 报告须齐备「修改文件说明 / 性能分析 / 实机运行记录」（以 `tests/test_pr_report_discipline.py` 与 `docs/PR-REPORT-TEMPLATE.md` 为准）并登记 `docs/INDEX.md`；C++ 跑 `cpp/scripts/verify_all.py`（构建 + 12 套 QtTest + 自检）+ 仓根 ruff。
 3. **台账与快照化**：本仓改动记 `docs/fork-deltas-archive.md`（所属轮次末尾 `**R<n> / 日期 追加：…**`，不占号；新主题才另开一轮），`python scripts/ledger_index.py` 重建目录并 `--check`；**不改主仓**。**禁止把 delta 流水账复述进 AGENTS.md 的 Status snapshot**（只更新版本 / 基线 / 下一步一行）。
 4. **版本同步**：`v4.5.N`（4.5.0 起产品与 C++ 共用、十进制逐笔 +1、不进位）→ `cpp/CMakeLists.txt` `project(VERSION)` + `packaging/dsh-pet.iss` 默认 `MyAppVersion`（保持 UTF-8 BOM + CRLF）+ `tests/test_core.cpp` 的 `x-pet-client-version` 断言；仅本地的 `python/pet/__init__.py` 同步（不进仓库）。
-5. **文档读取纪律**：本仓 `docs/` 332 份文档（上游编年史 / 报告，退役旧口径多）不整读——先 `grep -n` 定位再读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；查代码时 grep 避开 `docs/`。
+5. **文档读取纪律**：本仓 `docs/` 333 份文档（上游编年史 / 报告，退役旧口径多）不整读——先 `grep -n` 定位再读目标段；台账归档卷按 `R<n> /` 或 `D<n>（` 搜后只读该段；查代码时 grep 避开 `docs/`。
 6. **C++ 特有坑**：
    - QtMultimedia 丢 VP9 alpha、Qt 自带 avcodec 无 libvpx → 必须用 FFmpeg `libvpx-vp9` 解码；Windows 静态库 `.lib` 需全路径；`windeployqt` 只带 `qwindows.dll`。
    - `windeployqt` 后 `QT_QPA_PLATFORM=offscreen` 在部署目录会 exit 127，部署自检用真实平台。
