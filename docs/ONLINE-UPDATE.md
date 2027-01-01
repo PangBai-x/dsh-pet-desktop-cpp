@@ -47,7 +47,7 @@
 
 ## 4. 发布前清单
 
-1. 使用 [`ONEDIR_PACKAGING.md`](ONEDIR_PACKAGING.md) 生成对应变体的 Inno Setup 安装包。
+1. 按旧版 onedir 流水线生成对应变体的 Inno Setup 安装包（说明文档已随旧版删除；C++ 版用 `cpp/scripts/package_windows.py`）。
 2. 对每个安装包记录最终文件名、字节数和 SHA-256；不要对安装包重新压缩或改名后再计算摘要。
 3. 将 GitHub Release URL 与每个可用镜像 URL 写入结构化 manifest；确认 URL 指向直接文件而不是网页。
 4. 先用源码运行的测试夹具验证解析、镜像回退、大小校验、摘要校验和不可信源拒绝，再在 Windows 冻结版上实测安装器关闭旧进程并重启。
@@ -64,5 +64,5 @@
 
 - 设置入口和页面准入：[`SETTINGS-CHANGE-GATES.md`](SETTINGS-CHANGE-GATES.md)
 - 网络代理/VPN 排查：[`NETWORK-PROXY-AND-VPN-2026-09-22.md`](NETWORK-PROXY-AND-VPN-2026-09-22.md)
-- onedir 与安装包构建：[`ONEDIR_PACKAGING.md`](ONEDIR_PACKAGING.md)
+- onedir 与安装包构建：旧版说明文档已删除；C++ 版见 [`../cpp/README.md`](../cpp/README.md)「Windows 打包一条龙」
 - 若未来更新 DLC/插件目录，另读 [`PLUGIN-UPDATE-PROTOCOL.md`](plugin-phase-04-updates/PLUGIN-UPDATE-PROTOCOL.md)；该协议的原子激活/回滚模型不替代当前 Core 安装包更新。

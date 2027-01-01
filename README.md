@@ -59,15 +59,15 @@
 >
 > **Linux（x86_64）**：产物为 `dsh-pet-standalone-*-linux-x86_64.zip`（onedir 目录，解压即用），同样随 Releases 发布，见下文「Linux（x86_64）」。
 >
-> **GIF 变体**（旧版那个约 800 MB 的超大单文件，运行时会在 C 盘临时目录解压并可能残留缓存）自 v4.0.0 起不再默认发布；确有需要可按 [`docs/ONEDIR_PACKAGING.md`](docs/ONEDIR_PACKAGING.md) 的说明自行构建。
+> **GIF 变体**（旧版那个约 800 MB 的超大单文件，运行时会在 C 盘临时目录解压并可能残留缓存）自 v4.0.0 起不再默认发布；确有需要只能自行构建（旧版的打包说明已随旧版文档删除）。
 
 ## 安装、升级与卸载
 
 > 以下安装 / 升级 / 卸载、快速开始与功能概览等章节沿用旧版 Python 发行物（产品名 `dsh-pet-standalone`）的说明；当前主线 C++ 版（`dsh-pet-desktop-cpp`，数据目录 `%APPDATA%/dsh-pet-desktop-cpp`）的构建、运行与本地安装包见 [`cpp/README.md`](cpp/README.md) 与 `cpp/scripts/package_windows.py`。
 
 旧版曾带一个 Android 原生悬浮桌宠（本地测试版，支持 Android 8.0 及以上）；它的源码目录
-`android/` 已于 2026-12-30（R87）从本仓库删除，本仓不再构建 APK。[Android 说明](docs/ANDROID.md)
-与 [Android 交付报告](docs/PR-REPORT-ANDROID-PET-2026-10-15.md) 保留为当时的历史记录。
+`android/` 已于 2026-12-30（R87）从本仓库删除，本仓不再构建 APK；
+[Android 交付报告](docs/PR-REPORT-ANDROID-PET-2026-10-15.md) 保留为当时的历史记录。
 
 ### Windows：安装包（setup.exe）
 
@@ -149,7 +149,7 @@ python -m pip install -r requirements.txt
 python -m pet        # Windows 也可直接双击 run.bat（实际执行 pythonw -m pet）
 ```
 
-旧版源码入口默认包含 Chat 能力；可在本地配置中关闭聊天。历史环境准备、依赖清单与常用命令见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §1.2 与附录 A。
+旧版源码入口默认包含 Chat 能力；可在本地配置中关闭聊天。（旧版的环境准备与常用命令说明已随旧版文档删除，以本地 `python/` 目录内的文件为准。）
 
 ### 升级
 
@@ -344,7 +344,7 @@ python scripts/cleanup_mei_cache.py --delete
 ### 性能与内存治理
 
 - **多宠共用一条解码链**：多只桌宠是同一进程内的多窗，同角色多窗共用一条进程内解码链（不再是每只一个解码进程），长时运行内存稳定、不再单调上涨；隐藏后暂停动画解码与活动定时器（隐藏时 CPU 接近 0）。机制与平台无关，且没有开关。
-- 其余项（首帧缓存预算、启动与内存降载、频闪根因等）与**各轮的实测数字、口径**（命令 + 环境 + 样本量）见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §10.2 与 [`docs/INDEX.md`](docs/INDEX.md) 的 PR 报告存档（PR #76、内存专项）。
+- 其余项（首帧缓存预算、启动与内存降载、频闪根因等）与**各轮的实测数字、口径**（命令 + 环境 + 样本量）见 [`docs/INDEX.md`](docs/INDEX.md) 的 PR 报告存档（PR #76、内存专项）；原先汇总它们的 `docs/DEV-HANDOVER.md` §10.2 已随旧版文档删除。
 
 ### 单进程多开与共享解码
 
@@ -632,7 +632,7 @@ assets/characters/<character_id>/manifest.json
 
 ## 已知限制
 
-- 当前发布只提供 WebM Chat 变体（2026-12-18 起三端只发 Chat 版，无 Chat 版已删除）；GIF 变体（Windows/macOS/Linux）自 v4.0.0 起不再发布——包体约 800 MB，构建、上传与下载成本过高。确有需要的用户请按 [`docs/ONEDIR_PACKAGING.md`](docs/ONEDIR_PACKAGING.md) 自行构建（先运行 `python scripts/convert_to_gif.py --force --clean` 生成素材）。
+- 当前发布只提供 WebM Chat 变体（2026-12-18 起三端只发 Chat 版，无 Chat 版已删除）；GIF 变体（Windows/macOS/Linux）自 v4.0.0 起不再发布——包体约 800 MB，构建、上传与下载成本过高。确有需要只能自行构建（旧版的打包说明已随旧版文档删除）。
 - 安装包未做代码签名，首次运行时 SmartScreen 可能出现提示，需手动放行；macOS 同样未签名，需 Gatekeeper 放行（右键打开）。
 - 当前 macOS 发布只提供 Apple Silicon（arm64）的 onedir .app；Intel Mac 请源码运行或自行构建。
 - Linux 发布只提供 x86_64 的 onedir 目录包（WebM Chat 变体），需自行安装少量系统库（见「Linux（x86_64）」一节）；建议在 X11 桌面使用，Wayland 会话下透明/置顶表现取决于桌面合成器。
@@ -712,7 +712,7 @@ DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-B
 
 - [`AGENTS.md`](AGENTS.md)：**工程纪律的权威出处**——项目结构、变更纪律、CI 成本纪律、架构红线、"Context pointers"（改哪块必须先读哪份文档）。
 - [`docs/INDEX.md`](docs/INDEX.md)：**全文档入口索引**，每份文档一句话 + 何时必读；找文档先查它，新文档必须在此登记并互链。
-- [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md)：本地运行、改配置、加功能、跑测试、重新打包的流程，外加 §10 的 `pet/` 模块一览、Harness 启动器机制、性能与内存治理口径、坑位清单（自带基线日期，其中的行数/用例数按当时实测算，改动后以实际为准）。
+- （`docs/DEV-HANDOVER.md` 已于 2027-01-02 随旧版文档删除：它描述的是迁出前的旧版 Python 工程；旧版的模块一览与常用命令以本地 `python/` 目录为准。）
 - [`CONTEXT.md`](CONTEXT.md)：领域术语表（Shared UX Contract / Settings System / Menu Action Model 等）。
 
 改对应代码前的必读文档（完整触发表见 `AGENTS.md` 的 "Context pointers"）：
@@ -720,19 +720,18 @@ DeepSeek 余额显示（气泡/小部件思路）参考了 [MeteorNOX/DeepSeek-B
 - [`docs/WINDOW_PY_SPLIT_GUIDE.md`](docs/WINDOW_PY_SPLIT_GUIDE.md)：改 `pet/window.py` 前必读（只许瘦不许胖）。
 - [`docs/SETTINGS-CHANGE-GATES.md`](docs/SETTINGS-CHANGE-GATES.md)：新增/改动任何设置项前必读。
 - [`docs/ASSET-PIPELINE.md`](docs/ASSET-PIPELINE.md)：做/换动画素材（绿幕源视频 → 透明 WebM）与新增角色前必读。
-- [`docs/ONEDIR_PACKAGING.md`](docs/ONEDIR_PACKAGING.md)：打包流水线、随包资产与构建门。
 - [`docs/PR-REPORT-TEMPLATE.md`](docs/PR-REPORT-TEMPLATE.md) / [`docs/ACCEPTANCE_TESTS.md`](docs/ACCEPTANCE_TESTS.md) / [`docs/BUILD-CI-FAILURE-NOTES-2026-08.md`](docs/BUILD-CI-FAILURE-NOTES-2026-08.md)：PR 报告模板 / 三条验收路径该跑哪些测试 / 三平台打包 CI 的坑与解法汇总（CI 红了先去这里找同类记录）。
 - [`docs/PR-MERGE-LESSONS-2026-09-12.md`](docs/PR-MERGE-LESSONS-2026-09-12.md)：合并 PR 前必读（叠放 PR 冲突、两个 PR 合并后才越线的预算/红线、时序测试 flake 纪律）。
 
 ### 提交前必过的门（硬要求）
 
-硬要求本身不在本页重复，两处权威出处：[`AGENTS.md`](AGENTS.md)（变更纪律 / CI 成本纪律 / 架构红线 / "Context pointers"）与 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §8（PR 流程、三份交付证据的判定标准、变更门禁清单）。
+硬要求本身不在本页重复，权威出处：[`AGENTS.md`](AGENTS.md)（变更纪律 / CI 成本纪律 / 架构红线 / "Context pointers" / Delivery evidence discipline）；三份交付证据的判定标准在 [`docs/PR-REPORT-TEMPLATE.md`](docs/PR-REPORT-TEMPLATE.md)（原 `DEV-HANDOVER.md` §8 的细则已并入该模板）。
 
 一句话版：**推送前过本地三道门**（`ruff` → 全量 `pytest` → 受影响时序测试族高负载复跑 3 遍）；**每个 PR 交三份证据**（修改文件说明 + 实测性能分析 + 实机运行记录，报告写入 `docs/PR-REPORT-<主题>-<YYYY-MM-DD>.md` 并在 [`docs/INDEX.md`](docs/INDEX.md) 登记；纯文档/文案改动可只保留第 1 条，但要在 PR 描述里写明豁免理由）；**架构红线与行数预算**由 `tests/test_architecture.py` 机器守卫（常量值与每次校准的日期、理由都在该文件里，**改前读它，不要照抄别处的旧数字**）；**新增配置键三处登记**（默认值 dict + `reload()` 白名单 + `tests/test_config_schema.py` 快照）。
 
 ### 开发结构
 
-`pet/` 模块一览（含各模块职责）、Harness 启动器机制、性能与内存治理口径，统一收在 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §10 与本页 [性能与内存治理](#性能与内存治理) 一节。
+旧版的 `pet/` 模块一览（含各模块职责）与 Harness 启动器机制原收在 `docs/DEV-HANDOVER.md` §10（已随旧版文档删除，以本地 `python/` 为准）；性能与内存治理见本页 [性能与内存治理](#性能与内存治理) 一节。
 
 拆代码前先读：[`docs/WINDOW_PY_SPLIT_GUIDE.md`](docs/WINDOW_PY_SPLIT_GUIDE.md)（`window.py` 处于「只许瘦不许胖」的增量拆分公约下）、[`docs/SETTINGS-CHANGE-GATES.md`](docs/SETTINGS-CHANGE-GATES.md)（设置项准入/准出）。
 
@@ -752,7 +751,6 @@ python -m compileall pet packaging scripts
 
 - 该跑哪几个文件（设置窗口 / DSH Bridge / Qt 生命周期三条验收路径的精确命令）见 [`docs/ACCEPTANCE_TESTS.md`](docs/ACCEPTANCE_TESTS.md)；全量套件的规模与三端 CI 状态以实际运行为准，不要照抄历史数字。
 - 时序测试的写法纪律（事件同步 + 宽预算，禁止固定 sleep、赌目录枚举顺序、用 monotonic 绝对值做回拨算术）见 `AGENTS.md` 与 [`docs/PR-MERGE-LESSONS-2026-09-12.md`](docs/PR-MERGE-LESSONS-2026-09-12.md)。
-- 人工验证真实窗口（不设 `offscreen` 直接跑 `python -m pet`）时的自查清单见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §10.4。
 
 ### 打包发布
 
@@ -768,7 +766,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build_onedir.ps1 -Variant webm-
 
 macOS / Linux 用 `scripts/build_macos.sh` / `scripts/build_linux.sh`（与 CI 共用）；打包入口为 `packaging/pet_entry.py`（无 Chat 入口 `pet_entry_no_chat.py` 已随无 Chat 变体一并删除）。
 
-完整的构建门（编码自检、包体瘦身、Qt 排他、产物 TTS 自检等）、Inno Setup 各变体的编译命令、GIF 变体与三端 CI 构建方式见 [`docs/ONEDIR_PACKAGING.md`](docs/ONEDIR_PACKAGING.md)；打包流程与冒烟要求见 [`docs/DEV-HANDOVER.md`](docs/DEV-HANDOVER.md) §7；历史 onefile 产物的大小与 SHA-256 记录见 [`docs/BUILD_ARTIFACTS-2026-08-22.md`](docs/BUILD_ARTIFACTS-2026-08-22.md)。
+旧版的构建门说明、Inno Setup 各变体编译命令与打包冒烟要求（原 `docs/ONEDIR_PACKAGING.md`、`docs/DEV-HANDOVER.md` §7）已随旧版文档删除；历史 onefile 产物的大小与 SHA-256 记录见 [`docs/BUILD_ARTIFACTS-2026-08-22.md`](docs/BUILD_ARTIFACTS-2026-08-22.md)。
 
 ## 历史版本说明
 

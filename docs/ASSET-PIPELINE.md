@@ -3,8 +3,7 @@
 > **用途**：从零制作/替换桌宠动画素材（绿幕源视频 → 透明 WebM）、生成 GIF 变体、把新角色入库。
 > **来源**：本文承接自 `README.md` 的「素材生成教学（从零制作动画素材）」「重新生成 GIF」「新增角色」三节
 > （2026-10-15 下沉，正文逐字保留，只补了首尾的入口与互链）。
-> **互链**：[`../README.md`](../README.md)「动画素材与自定义角色」（用户侧：换角色、热加载）、
-> [`ONEDIR_PACKAGING.md`](ONEDIR_PACKAGING.md)（GIF 变体怎么进包）、[`INDEX.md`](INDEX.md)（全文档入口）。
+> **互链**：[`../README.md`](../README.md)「动画素材与自定义角色」（用户侧：换角色、热加载）、[`INDEX.md`](INDEX.md)（全文档入口）。
 > **素材版权**：动画素材源自参考项目 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)，
 > 授权与署名见 [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) 与 [`../LICENSE`](../LICENSE)；
 > 新增/替换素材时请同步维护这两处声明。
@@ -121,8 +120,7 @@ python scripts/convert_to_gif.py --force --clean
 (Get-ChildItem assets/characters_gif -Recurse -Filter *.gif).Count
 ```
 
-两者应当相同；还应检查相对路径是否一一对应。GIF 变体自 v4.0.0 起不再随默认发布，如何进包见
-[`ONEDIR_PACKAGING.md`](ONEDIR_PACKAGING.md)。
+两者应当相同；还应检查相对路径是否一一对应。GIF 变体自 v4.0.0 起不再随默认发布（旧版的进包说明已随旧版文档删除）。
 
 ---
 

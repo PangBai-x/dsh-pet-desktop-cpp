@@ -332,7 +332,7 @@ APK，也没有它的源码（`android/`、`scripts/export_android_assets.py` �
 - 旧 APK 资产里同时分发本文件与 `android/NOTICE.txt`，Apache-2.0 全文见
   `android/LICENSE-APACHE-2.0.txt`；手机使用的 WebP 动画与图标由第 2 节角色素材派生，
   继续保留其署名和个人非商业使用限制。
-  迁出前的工具与验收说明见 [Android 文档](docs/ANDROID.md)。
+  迁出前的工具与验收说明已不在本仓（原 `docs/ANDROID.md`，2027-01-02 删除）。
 
 ## 9. C++ 重构版随包运行库：FFmpeg（LGPL，M1 起）
 

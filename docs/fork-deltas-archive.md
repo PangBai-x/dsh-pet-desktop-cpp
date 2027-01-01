@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 433 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 434 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -446,6 +446,7 @@
 | R90 / 01-01 · 旧名标识退役 + 随包声明对齐（M4-T160，4.5.18） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 整体排查（M4-T160 / 4.5.18 后）——安装脚本默认版本号与文档计数校准 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-02 · 整体排查——旧版遗留文档的「现行规范」口径、README 下载 / Android 说明与 PR 报告纪律测试去向 | 2027-01-02 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-02 · 用户裁定「全做」——旧版文件删除 + PR 报告纪律检查入仓 | 2027-01-02 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3659,6 +3660,13 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **`.gitignore`**：删掉 `android/*` 与 `dist-android/` 六行目录级忽略（对象已不存在于本仓与本机），保留 `*.keystore` / `*.jks`。
 - **核对通过**：`verify_all.py --skip-build` 12 套 **317 passed / 4 skipped**，自检 **112 PASS**；ruff 净；178 份 PR 报告全部登记 `docs/INDEX.md`；敏感值 0 命中；`git diff --check` 干净；现行文档相对链接 0 失效。
 - **未改、如实登记**：全仓 Markdown 相对链接共 45 处失效，全部在上游编年史与旧版规范文档里（指向 R87 迁出的 `pet/` / `tests/` / `scripts/` / `.scratch/` 文件，集中在 `SETTINGS-REDESIGN-Q4-…`（32）、`DSH-BRIDGE-PET-EVENT-CONTRACT-…`（5）、`ONEDIR_PACKAGING.md`（3）与四份历史报告（5））——历史记录按原样保留，不改写。`docs/ANDROID.md` / `ONEDIR_PACKAGING.md` / `STABLE_BUILDS.md`、`docs/DEV-HANDOVER.md`、`packaging/dsh-pet.iss` 这些旧版文件是否从仓库删除，仍待用户裁定。纯文档改动，不 bump 版本（4.5.18），未打包、未发 Release。
+
+**R90 / 2027-01-02 追加：用户裁定「全做」——旧版文件删除 + PR 报告纪律检查入仓**。用户口径「全做」（针对上一段登记的三项待裁定：宿主跟进 rc.2 / 旧版文件删除 / 报告纪律机器校验；宿主一项在插件仓，记那边的变更记录）。
+
+- **删除 5 份旧版文件**（用户裁定）：`docs/ANDROID.md`、`docs/ONEDIR_PACKAGING.md`、`docs/STABLE_BUILDS.md`、`docs/DEV-HANDOVER.md`、`packaging/dsh-pet.iss`——都只描述 R87 迁出前的旧版 Python 工程（Android 客户端 / PyInstaller onedir 流水线 / onefile 稳定版冻结 / 旧版开发交接 / 旧版安装脚本）。连带修掉现行文件里的全部入链：README 11 处、AGENTS 5 处、INDEX 删 4 行 + 7 处行内提及、`THIRD_PARTY_NOTICES.md` 1 处、`ASSET-PIPELINE.md` 2 处、`ONLINE-UPDATE.md` 2 处、`CPP-REWRITE-AGENT-HANDOVER.md` 5 处；`DEV-HANDOVER.md` §8.3 的三份证据判定标准表并入 `PR-REPORT-TEMPLATE.md` 头部，AGENTS 的「细则」指针改指模板。`packaging/pet_entry.py`（旧版 PyInstaller 入口）不在裁定清单内，保留。
+- **`scripts/check_pr_reports.py`（新增）**：把随旧版代码迁出的 `tests/test_pr_report_discipline.py` 移植成仓内纯标准库脚本（不依赖 pytest），规则与断言文案照搬、参数化改循环；任一检查项不过即退出码 1 并逐条列出。AGENTS / 模板头 / INDEX / 交接文档同步改为「提交前跑一次」。本仓实测：生效日后的 **170 份报告**全部通过；反例（临时目录里造 7 处违规：模板缺两节、模板未登记、AGENTS 缺两节、报告缺三节且未登记）全部抓到、退出码 1。
+- **核对通过**：`verify_all.py --skip-build` 12 套 **317 passed / 4 skipped**，自检 **112 PASS**；ruff 净；`git diff --check` 干净；敏感值 0；现行文档相对链接 0 失效；docs 计数 333 → **329 份 / 17.5MB**、`INDEX.md` **272KB**（AGENTS 阅读纪律与交接文档同步）。
+- **未改、如实登记**：全仓 Markdown 相对链接失效数由 45 升到 **60**——历史文档里指向这五份文件的链接随删除变成断链，历史记录不改写。纯文档 + 脚本改动，不 bump 版本（4.5.18），未打包、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
