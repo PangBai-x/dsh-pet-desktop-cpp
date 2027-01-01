@@ -196,7 +196,10 @@ after — timers/threads/hotkeys/precaches stay off). Gating tests:
 落地形式：报告写入 `docs/PR-REPORT-<主题>-<YYYY-MM-DD>.md`，在 `docs/INDEX.md`
 的「PR 报告存档」登记（新文档入场规则），PR 描述放摘要 + 链接。
 `tests/test_pr_report_discipline.py` 对本日期之后的报告强制校验四个必备章节与索引
-登记；历史报告豁免。**豁免**：纯文档/文案/依赖版本号这类不改变运行行为的改动，
+登记；历史报告豁免。**2027-01-02 校准**：该测试已随旧版代码在 R87 迁入本地
+`python/tests/`，不在本仓；本地副本以 `python/` 为仓根、找不到 `docs/`，现为 5 failed / 2
+skipped。本仓报告因此只能人工对照——模板三个必备章节 + `docs/INDEX.md`「PR 报告存档」登记
+（同一套规则指向本仓 `docs/` 核对：生效日后的 170 份报告全部通过）。**豁免**：纯文档/文案/依赖版本号这类不改变运行行为的改动，
 可只保留第 1 条，但必须在 PR 描述里写明豁免理由。
 
 ## CI cost discipline (learned 2026-09-06, PR76 CI loop)
@@ -383,8 +386,10 @@ exact breakpoint there; see `docs/agents/handoff.md`.
 > 决策与事实，**fork 现状以本仓 `docs/fork-deltas.md`（台账目录）为准，冲突时台账优先**；
 > ③ 残留排查 / 口径对齐类全仓 grep 一律加 `--glob '!docs/'`（上游历史文档里的旧口径
 > ——3080、音乐域、灵动岛、本地 LLM 等——会被大量命中，全部不是 fork 现状）。
-> 活规范文档（`ONEDIR_PACKAGING` / `STABLE_BUILDS` / `AGENT_LINK_PROTOCOL` / `ASSET-PIPELINE`）是
-> 「怎么做」的现行规范，改动前照常读。**例外：`SETTINGS-CHANGE-GATES` 只读规范段（准入 / 准入记录 /
+> 活规范文档（`AGENT_LINK_PROTOCOL` / `ASSET-PIPELINE`）是「怎么做」的现行规范，改动前照常读；
+> `ONEDIR_PACKAGING` / `STABLE_BUILDS` 自 R87 起只适用于本地 `python/` 旧版（PyInstaller onedir 与
+> 稳定版冻结，文件头已标「历史文档」），C++ 主线的打包与发布口径见 `cpp/README.md`「构建与测试」与 `UPSTREAM.md`。
+> **例外：`SETTINGS-CHANGE-GATES` 只读规范段（准入 / 准入记录 /
 > 准出，约 80 行）和「变更记录」里带 D 编号的 fork 条目**——其余约八成是上游 2026-10 的历史记录，所涉
 > 模块（音乐 / 游戏帧率 / 灵动岛 / 子宠 / harness 自启等）多已在 fork 退役，仅在追溯某条历史决策时读。
 
@@ -395,8 +400,8 @@ exact breakpoint there; see `docs/agents/handoff.md`.
   ffmpeg spawning (`webm_clip` reader/first-frame/meta/exe probes), warm
   scheduling, or anything that runs during Windows shutdown/logoff
   (`session_watcher`, `match_shutdown`, `AppShell._on_session_end`).
-- Read `docs/ONEDIR_PACKAGING.md` when changing PyInstaller specs, bundled
-  resources, or platform build scripts. **三端出包一律照脚本走，不要手写 PyInstaller 命令**：
+- （旧版，仅本地 `python/`；下列脚本已不在本仓）Read `docs/ONEDIR_PACKAGING.md` when changing
+  PyInstaller specs, bundled resources, or the legacy platform build scripts. **旧版三端出包一律照脚本走，不要手写 PyInstaller 命令**：
   - Windows（安装包 / 绿色包）：`scripts/build_onedir.ps1 -Variant webm-chat`（2026-12-18 起三端只发
     Chat 变体，无 Chat 的 `webm` / `gif` 变体与 `packaging/pet_entry_no_chat.py` 已删除；`gif-chat`
     仅本地调试）会自动调用
@@ -409,6 +414,7 @@ exact breakpoint there; see `docs/agents/handoff.md`.
     `readelf`/`otool` 与必需清单硬校验；macOS 在 `codesign` 之前）。**不要绕过脚本直接
     `python -m PyInstaller`**，否则会打出未瘦身的超重包。
   - 三条 `build-*.yml` 的主套件重试只在退出码 139（原生崩溃）时触发一次，真实测试失败不重试。
+  - C++ 主线的出包不在此列：`python cpp/scripts/package_windows.py` / `package_posix.py`（见 `cpp/README.md`）。
 - Read `docs/PR-REPORT-FRAMESEQ-ALPHA-FLOOR-2026-10-16.md` when changing the
   frame-sequence encode grade or unblend chain
   (`pet/frameseq_provision.py`: `ENCODER_DESC` / `UNBLEND_MARK` / `unblend_v3` /
@@ -424,7 +430,8 @@ exact breakpoint there; see `docs/agents/handoff.md`.
   > **D52（fork）**：灵动岛与游戏帧率采集已整体退役——`pet/island/`、PresentMon 后端
   > （`resources/presentmon/`）、`scripts/verify_presentmon.py`、`pet/fps_permission.py`
   > 与相关构建门均已删除。上面这条「改 game-FPS 链路前必读」在 fork 中不适用。
-- Read `docs/STABLE_BUILDS.md` when changing release/build workflows.
+- （旧版，仅本地 `python/`）Read `docs/STABLE_BUILDS.md` when changing the legacy release/build
+  workflows. 本仓现行发布纪律见 `UPSTREAM.md`（只推 `main`、不推标签、无软件 Release）。
 - Read `docs/CONTEXT-MENU-RESEARCH-AND-REFACTOR-2026-08-25.md` when changing
   context-menu structure, styling, interaction, or platform behavior.
 - Read `docs/SETTINGS-CHANGE-GATES.md` before adding, moving, removing, or

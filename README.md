@@ -38,9 +38,9 @@
 
 ## 下载与版本选择
 
-> 本节为旧版 Python 发行物的历史下载说明；当前主线 C++ 版（`cpp/`）的构建与安装包生成见 [`cpp/README.md`](cpp/README.md) 与 `cpp/scripts/package_windows.py`。
+> 本节是旧版 Python 发行物的历史下载说明：下文列出的安装包已随 2026-12-22 撤回的旧 Release 一并下架，Releases 页目前只有素材 `assets-v1`，没有可下载的软件安装包。当前主线 C++ 版（`cpp/`）尚未发布 Release，构建与本地安装包生成见 [`cpp/README.md`](cpp/README.md) 与 `cpp/scripts/package_windows.py`。
 
-正式发布时请以 [Releases](https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases) 页面实际上传的文件为准。当前推荐下载的 Windows 产物如下：
+正式发布时请以 [Releases](https://github.com/PangBai-x/dsh-pet-desktop-cpp/releases) 页面实际上传的文件为准。旧版当时发布的 Windows 产物如下（已下架，仅作历史参考）：
 
 | 版本 | 安装包（setup.exe） | 绿色版（zip） | 适合场景 |
 |---|---|---|---|
@@ -65,9 +65,9 @@
 
 > 以下安装 / 升级 / 卸载、快速开始与功能概览等章节沿用旧版 Python 发行物（产品名 `dsh-pet-standalone`）的说明；当前主线 C++ 版（`dsh-pet-desktop-cpp`，数据目录 `%APPDATA%/dsh-pet-desktop-cpp`）的构建、运行与本地安装包见 [`cpp/README.md`](cpp/README.md) 与 `cpp/scripts/package_windows.py`。
 
-Android 原生悬浮桌宠已提供本地测试版构建入口，支持 Android 8.0 及以上。
-安装、功能边界和构建步骤见 [Android 说明](docs/ANDROID.md)，实际验证范围见
-[Android 交付报告](docs/PR-REPORT-ANDROID-PET-2026-10-15.md)。测试 APK 不作为正式发布附件。
+旧版曾带一个 Android 原生悬浮桌宠（本地测试版，支持 Android 8.0 及以上）；它的源码目录
+`android/` 已于 2026-12-30（R87）从本仓库删除，本仓不再构建 APK。[Android 说明](docs/ANDROID.md)
+与 [Android 交付报告](docs/PR-REPORT-ANDROID-PET-2026-10-15.md) 保留为当时的历史记录。
 
 ### Windows：安装包（setup.exe）
 
@@ -627,7 +627,7 @@ assets/characters/<character_id>/manifest.json
 - OpenAI 兼容接口的错误响应、网络异常和空响应会转换为界面错误状态，并保留用户消息供重试。
 - 模型输出按 Markdown 渲染但**不渲染原始 HTML**；不要把不可信的模型输出当作脚本执行。
 - 「看看屏幕」与主动识屏的截图只在内存中处理并直接发给你配置的模型服务商，不写入本地文件；本项目的服务端不存在，也不会收到你的数据。
-- 截图上的**本地提取文字（OCR）不上云**：识别模型随包携带、离线运行、在子进程里跑（用完即退），图片与识别结果都不出本机；走网络的只有你主动选的「翻译」与「问问肥鱼」。
+- 截图上的**本地提取文字（OCR）不上云**：识别模型随包携带、离线运行、在本机进程内完成（每次识别完即释放引擎），图片与识别结果都不出本机；走网络的只有你主动选的「翻译」与「问问肥鱼」。
 - **开了代理 / VPN 的用户**：桌宠的联网功能对「系统代理」的反应各不相同——歌词取词会因此超时失效，更新检查却只有走代理才通，本地服务（本机 TTS、DSH 联动）要求保留 `localhost;127.*` 绕过。逐条实测与推荐设置见 [`docs/NETWORK-PROXY-AND-VPN-2026-09-22.md`](docs/NETWORK-PROXY-AND-VPN-2026-09-22.md)。
 
 ## 已知限制

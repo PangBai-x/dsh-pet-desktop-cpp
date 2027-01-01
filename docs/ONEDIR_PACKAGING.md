@@ -11,6 +11,8 @@ AIGC:
 
 # onedir 打包流水线（绿色版 zip + Inno Setup 安装包）
 
+> **历史文档（2027-01-02 标注）**：本文描述旧版 Python 的 PyInstaller onedir 流水线；相关源码与脚本已于 2026-12-30（R87）移出本仓库（仅本地 `python/` 保留），文中的 `scripts/…`、`tests/…`、`pet/…` 路径在本仓多已不存在。C++ 主线的打包见 [`cpp/README.md`](../cpp/README.md)。
+
 Android 原生测试包使用独立 Gradle 工程，共用角色素材；其工具链、资源导出和
 验收见 [Android 悬浮桌宠](ANDROID.md)，不使用下述 PyInstaller 流程。
 

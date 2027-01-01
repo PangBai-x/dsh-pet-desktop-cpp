@@ -90,15 +90,9 @@ packaging/build_variant.py
 node_modules/
 dist-onedir-alt/
 
-# Android tools, signing material, and generated outputs
-android/.gradle/
-android/.kotlin/
-android/hs_err_pid*.log
-android/local.properties
-android/**/build/
+# 签名材料永不入库（Android 客户端已于 R87 移出本仓，其目录级忽略随之删除）
 *.keystore
 *.jks
-dist-android/
 
 # 素材包构建产物（发布门输出，发布到 Release 后即可删）
 dist-packs/

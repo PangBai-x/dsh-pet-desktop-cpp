@@ -7,8 +7,8 @@
 > **三条硬要求**（2026-09-22 起，见 [`../AGENTS.md`](../AGENTS.md) 的
 > Delivery evidence discipline 与 [`DEV-HANDOVER.md`](DEV-HANDOVER.md) §8.3）：
 > 标题必须逐字包含「**修改文件说明**」「**性能分析**」「**实机运行记录**」三节。
-> [`../tests/test_pr_report_discipline.py`](../tests/test_pr_report_discipline.py)
-> 会对本日期之后的报告强制校验。**纯文档/文案/依赖版本号这类不改变运行行为的
+> 原由 `tests/test_pr_report_discipline.py` 机器校验；该测试已随旧版代码移出本仓（R87，
+> 2027-01-02 校准），现在提交前按本节人工对照。**纯文档/文案/依赖版本号这类不改变运行行为的
 > 改动**可只保留第一节，但必须在 PR 描述里写明豁免理由。
 >
 > 后续轮次在**同一文档追加新章节**（「第二轮改进」「第九轮修正」），保留新旧对照，

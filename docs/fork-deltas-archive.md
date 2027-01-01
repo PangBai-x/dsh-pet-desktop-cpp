@@ -8,7 +8,7 @@
 <!-- ledger:timeline:start -->
 ## 按编号时间线
 
-共 432 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
+共 433 段，按日期排。「版本」只认标题里写了的：旧标题里的 `whale.N`（2026-12-14 起的写法是 `v4.4.N`，对照 `whale.N` = `v4.4.N`）；标题里没写的（插件 / 文档侧改动，或追加时没把版本写进标题）记 —。
 「所属轮次」= 这一段在归档卷里所在的 `### ▌R<n>` 条目。首段只用编号；「补记」「追加」的行在名字后面带这一段的标题（标题行里的原文，可以照着搜），名字全表唯一。
 
 | 编号 | 日期 | 所属轮次 | 版本 |
@@ -445,6 +445,7 @@
 | R90 / 01-01 · 整体排查（续）——交接文档两处旧口径 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 旧名标识退役 + 随包声明对齐（M4-T160，4.5.18） | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 | R90 / 01-01 · 整体排查（M4-T160 / 4.5.18 后）——安装脚本默认版本号与文档计数校准 | 2027-01-01 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
+| R90 / 01-02 · 整体排查——旧版遗留文档的「现行规范」口径、README 下载 / Android 说明与 PR 报告纪律测试去向 | 2027-01-02 | R90 气泡跟随桌宠拖拽（对齐旧版 SpriteBubbleFollower，4.5.17） | — |
 <!-- ledger:timeline:end -->
 
 ## ▌桌宠侧（vendor 为主）
@@ -3648,6 +3649,16 @@ passed**（含两文件其余用例，无连带破坏）；ruff 全绿。全量�
 - **修正 2 处**：① `packaging/dsh-pet.iss` 默认 `MyAppVersion` 仍为 `4.5.17`（4.5.18 版本 bump 漏改；4.5.15 / 4.5.16 / 4.5.17 都随版同步，`package_windows.py` 构建时虽用 `/DMyAppVersion` 注入，默认值按「与 `__version__` 一致」纪律仍需同步）→ 改 `4.5.18`（保持 UTF-8 BOM 与既有换行）；② `AGENTS.md` 阅读纪律「约 332 份文件 / `docs/INDEX.md` 约 273KB」滞后于新报告 `PR-REPORT-AUDIT-LEGACY-IDENTIFIERS-NOTICES-2027-01-01.md`（docs 实测 **333 份 / 17,595,110 B（17MB）/ `INDEX.md` 280,472 B ≈ 274KB**）→ 同步为 333 份 / 274KB，`docs/CPP-REWRITE-AGENT-HANDOVER.md` §5.5 的 332 份一并改 333。
 - **核对通过**：两仓起点工作树干净（主仓 `79f8202` / 桌宠 `63f88b31`）；版本 `cpp/CMakeLists.txt` = `python/pet/__init__.py` = **4.5.18**（修后 `packaging/dsh-pet.iss` 亦 4.5.18），快照涵盖 4.4.78–4.5.18；178 份 PR 报告全部登记 `docs/INDEX.md`；R90 台账含 M4-T160 段（`--check` 一致，90 轮 / 432 段）；`cpp/README.md` 现状 M4-T160 / 4.5.18 一致；两仓 Markdown 相对链接 0 失效；ruff 净；`git diff --check` 干净。
 - **主仓同轮**：清掉快照下一步里残留的外部项目版本号（`4.4.70` / `4.4.72`）与 `pet-suite/package/README.md` 的外部测试文件名 / 外部版本对照；本仓详情见主仓 `docs/pet-suite-changes.md`。
+
+**R90 / 2027-01-02 追加：整体排查——旧版遗留文档的「现行规范」口径、README 下载 / Android 说明与 PR 报告纪律测试去向**。用户口径「整体检查看有没有不对照和残留」。
+
+- **承接另一会话的未提交改动**：工作区里有一笔 2027-01-01 04:46 写入、未提交的修正（`.iss` 默认版本号 4.5.18、docs 计数 333 份 / 274KB、台账一段）。本轮核对后原样单独提交（`a9e7e68d`）：`.iss` 工作副本行尾恢复 BOM+CRLF，版本四处一致（CMake / 测试断言 / `.iss` / 本地 `python/pet/__init__.py`），台账 `--check` 一致。其中 `.iss` 版本号是上一轮 4.5.18 bump 的漏改，由该笔补上。
+- **README 三处**：① 「下载与版本选择」仍写「当前推荐下载的 Windows 产物」并列 `dsh-pet-standalone-setup.exe` 等——这些文件已随 2026-12-22 撤回的旧 Release 下架，Releases 只剩素材 `assets-v1`；改为「已下架，仅作历史参考」并在节首说明现状（C++ 版尚未发布 Release）。② 「Android 原生悬浮桌宠已提供本地测试版构建入口」——源码 `android/` 已在 R87 从仓库删除；改为历史说明。③ 隐私一节「OCR 在子进程里跑（用完即退）」是旧 Python 的实现方式，C++ 主线是进程内推理、每次识别后释放引擎；按实际改。
+- **旧版文档仍被当作「现行规范」**：`AGENTS.md` 的阅读纪律把 `ONEDIR_PACKAGING` / `STABLE_BUILDS` 列为活规范，Context pointers 两条「改动前必读」指向已不在本仓的 PyInstaller 脚本；`docs/INDEX.md` 对 `ANDROID.md` / `ONEDIR_PACKAGING.md` / `STABLE_BUILDS.md` 的「何时必读」同样写成现行。统一改为：三份文档文件头加「历史文档」标注（说明 R87 迁出与现行口径所在），AGENTS / INDEX 同步指明它们只适用于本地 `python/` 旧版，并补上 C++ 主线的对应入口（`cpp/README.md`、`cpp/scripts/package_*.py`、`UPSTREAM.md`）。文档本身不删。
+- **PR 报告纪律的机器校验已不在本仓**：`AGENTS.md` / `INDEX.md` / 模板头都写「`tests/test_pr_report_discipline.py` 强制校验」，但该测试随旧版代码在 R87 迁入本地 `python/tests/`；本地副本以 `python/` 为仓根、找不到 `docs/`，实跑 **5 failed / 2 skipped**。三处改为如实说明「现在靠人工对照」。顺带把同一套规则指向本仓 `docs/` 跑了一遍（临时脚本，不入库）：模板 / 规范文档 / 生效日后的 **170 份报告**全部通过（三个必备章节 + INDEX 登记）。
+- **`.gitignore`**：删掉 `android/*` 与 `dist-android/` 六行目录级忽略（对象已不存在于本仓与本机），保留 `*.keystore` / `*.jks`。
+- **核对通过**：`verify_all.py --skip-build` 12 套 **317 passed / 4 skipped**，自检 **112 PASS**；ruff 净；178 份 PR 报告全部登记 `docs/INDEX.md`；敏感值 0 命中；`git diff --check` 干净；现行文档相对链接 0 失效。
+- **未改、如实登记**：全仓 Markdown 相对链接共 45 处失效，全部在上游编年史与旧版规范文档里（指向 R87 迁出的 `pet/` / `tests/` / `scripts/` / `.scratch/` 文件，集中在 `SETTINGS-REDESIGN-Q4-…`（32）、`DSH-BRIDGE-PET-EVENT-CONTRACT-…`（5）、`ONEDIR_PACKAGING.md`（3）与四份历史报告（5））——历史记录按原样保留，不改写。`docs/ANDROID.md` / `ONEDIR_PACKAGING.md` / `STABLE_BUILDS.md`、`docs/DEV-HANDOVER.md`、`packaging/dsh-pet.iss` 这些旧版文件是否从仓库删除，仍待用户裁定。纯文档改动，不 bump 版本（4.5.18），未打包、未发 Release。
 
 ## ▌语音与视觉（桌宠 + 插件）
 
